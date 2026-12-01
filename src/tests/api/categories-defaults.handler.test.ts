@@ -74,25 +74,42 @@ describe('POST /api/categories/defaults (real handler)', () => {
 		});
 	}
 
-	it('is not idempotent: a second call creates duplicate defaults', async () => {
-		await POST(
+	it('is idempotent: a second call returns the same six defaults without duplicates', async () => {
+		const first = await POST(
 			createRequestEvent({ method: 'POST', url: '/api/categories/defaults', user: seededUser })
 		);
 		const second = await POST(
 			createRequestEvent({ method: 'POST', url: '/api/categories/defaults', user: seededUser })
 		);
 
-		const body = await second.json();
-		expect(body.categories).toHaveLength(6);
+		const firstBody = await first.json();
+		const secondBody = await second.json();
+		expect(secondBody.categories).toHaveLength(6);
+		expect(secondBody.categories.map((c: { id: string }) => c.id).sort()).toEqual(
+			firstBody.categories.map((c: { id: string }) => c.id).sort()
+		);
 
 		const rows = await testDb.db
 			.select()
 			.from(habitCategory)
 			.where(eq(habitCategory.userId, seededUser.id));
-		expect(rows).toHaveLength(12);
-		expect(
-			rows.filter((row) => row.name === 'Health')
-		).toHaveLength(2);
+		expect(rows).toHaveLength(6);
+	});
+
+	it('only inserts the defaults a user is missing', async () => {
+		await testDb.db
+			.insert(habitCategory)
+			.values({ userId: seededUser.id, name: 'Health', description: 'existing', isDefault: true });
+
+		const response = await POST(callAs(seededUser));
+		expect((await response.json()).categories).toHaveLength(6);
+
+		const health = await testDb.db
+			.select()
+			.from(habitCategory)
+			.where(and(eq(habitCategory.userId, seededUser.id), eq(habitCategory.name, 'Health')));
+		expect(health).toHaveLength(1);
+		expect(health[0].description).toBe('existing');
 	});
 
 	it('scopes inserted categories to the calling user', async () => {

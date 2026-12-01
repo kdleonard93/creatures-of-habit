@@ -5,6 +5,8 @@ import { hashPassword } from '$lib/utils/password';
 import { db } from '$lib/server/db';
 import * as table from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
+import { validateNewPassword } from '$lib/shared/validation/password';
 
 export const load: PageServerLoad = async ({ params }) => {
   // Validate token on page load
@@ -24,7 +26,12 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions = {
-  default: async ({ request, params }) => {
+  default: async (event) => {
+    const { request, params } = event;
+    // One budget per client across all tokens (the path holds the token, so the
+    // default path-based key would give every guessed token a fresh budget).
+    await rateLimit(event, RateLimitPresets.AUTH, perUserKey('reset-password'));
+
     const formData = await request.formData();
     const password = formData.get('password') as string | null;
     const confirmPassword = formData.get('confirmPassword') as string | null;
@@ -33,8 +40,9 @@ export const actions = {
       return fail(400, { message: 'All fields are required' });
     }
     
-    if (password.length < 8) {
-      return fail(400, { message: 'Password must be at least 8 characters long' });
+    const policyError = validateNewPassword(password);
+    if (policyError) {
+      return fail(400, { message: policyError });
     }
     
     if (password !== confirmPassword) {

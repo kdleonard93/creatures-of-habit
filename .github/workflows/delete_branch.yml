@@ -6,24 +6,22 @@ on:
 
 jobs:
   cleanup:
-    permissions: write-all
+    # Deleting a ref needs contents:write only.
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
-    if: github.event.pull_request.merged == true
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Delete branch
-        uses: actions/github-script@v6
+        uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo
             const branch = context.payload.pull_request.head.ref
-            console.log(`Deleting ${branch}...`)
-            if (branch !== 'main' && branch !== 'master') {
-              return github.rest.git.deleteRef({
-                owner,
-                repo,
-                ref: 'heads/' + branch
-              })
-            } else {
+            if (branch === 'main' || branch === 'master') {
               console.log(`Not deleting ${branch} because it is a protected branch.`)
+              return
             }
+            console.log(`Deleting ${branch}...`)
+            return github.rest.git.deleteRef({ owner, repo, ref: 'heads/' + branch })

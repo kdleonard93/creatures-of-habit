@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { createClient, type Client } from '@libsql/client';
+import type { Client } from '@libsql/client';
+import { createScriptClient } from './lib/dbTarget';
 
 /**
  * Apply the additive schema changes introduced by the audit to the configured
@@ -54,9 +55,7 @@ async function hasIndex(client: Client, name: string): Promise<boolean> {
 
 async function main() {
 	const apply = process.argv.includes('--apply');
-	const url = process.env.TURSO_DATABASE_URL || process.env.LOCAL_DATABASE_URL;
-	if (!url) throw new Error('Set TURSO_DATABASE_URL or LOCAL_DATABASE_URL');
-	const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+	const { client } = createScriptClient();
 
 	const statements: string[] = [];
 	for (const plan of COLUMNS) {

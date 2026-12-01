@@ -69,6 +69,11 @@ describe('POST /api/character/boost-stat (real handler)', () => {
 		expect(response.status).toBe(400);
 	});
 
+	it('returns 400 for a fractional point value', async () => {
+		const response = await POST(boostEvent({ stat: 'strength', points: 0.5 }, cookies));
+		expect(response.status).toBe(400);
+	});
+
 	it('returns 400 for an invalid stat type', async () => {
 		const created = await seedCreature(testDb.db, owner.id);
 		await seedStats(created.id, 3);

@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { habit, habitCategory, habitFrequency } from '$lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
@@ -56,7 +57,9 @@ export const GET = (async ({ locals, params }) => {
 }) satisfies RequestHandler;
 
 // PUT - Update a habit
-export const PUT = (async ({ locals, params, request }) => {
+export const PUT = (async (event) => {
+   const { locals, params, request } = event;
+   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
    const session = await locals.auth();
    
    if (!session?.user) {
@@ -151,7 +154,9 @@ export const PUT = (async ({ locals, params, request }) => {
 }) satisfies RequestHandler;
 
 // DELETE - Soft delete a habit
-export const DELETE = (async ({ locals, params }) => {
+export const DELETE = (async (event) => {
+   const { locals, params } = event;
+   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
    const session = await locals.auth();
    
    if (!session?.user) {

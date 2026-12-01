@@ -1,3 +1,4 @@
+import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { GET, POST } from '../../routes/api/habits/+server';
 import { POST as completeHabit } from '../../routes/api/habits/[id]/complete/+server';
@@ -372,14 +373,19 @@ describe('habits API handlers (real)', () => {
 			experienceEarned: 10
 		});
 
-		await expect(
-			testDb.db.insert(habitCompletion).values({
+		const duplicate = await testDb.db
+			.insert(habitCompletion)
+			.values({
 				habitId: seeded.id,
 				userId: user.id,
 				completedAt: today,
 				experienceEarned: 10
 			})
-		).rejects.toThrow(/unique/i);
+			.then(
+				() => null,
+				(error: unknown) => error
+			);
+		expect(isUniqueConstraintError(duplicate)).toBe(true);
 	});
 
 	it('resets the streak after a missed day', async () => {

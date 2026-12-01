@@ -1,9 +1,12 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { getDailyQuest } from '$lib/server/services/questService';
 import * as auth from '$lib/server/auth';
 
-export const GET: RequestHandler = async ({ cookies }) => {
+export const GET: RequestHandler = async (event) => {
+    const { cookies } = event;
+    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
         const sessionId = cookies.get(auth.sessionCookieName);
         if (!sessionId) {

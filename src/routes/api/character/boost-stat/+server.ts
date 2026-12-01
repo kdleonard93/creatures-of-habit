@@ -36,8 +36,8 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Stat and points are required' }, { status: 400 });
         }
 
-        if (typeof points !== 'number' || points <= 0) {
-            return json({ error: 'Points must be a positive number' }, { status: 400 });
+        if (typeof points !== 'number' || !Number.isInteger(points) || points <= 0) {
+            return json({ error: 'Points must be a positive whole number' }, { status: 400 });
         }
 
         if (source !== undefined && source !== 'boost' && source !== 'level') {

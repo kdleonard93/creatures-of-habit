@@ -190,7 +190,7 @@ export interface EmailVerificationService {
 
 export interface Cache {
     get<T>(key: string): Promise<T | null>;
-    set(key: string, value: any, ttlMs: number): Promise<void>;
+    set(key: string, value: unknown, ttlMs: number): Promise<void>;
     delete(key: string): Promise<void>;
     clear(): Promise<void>;
 }

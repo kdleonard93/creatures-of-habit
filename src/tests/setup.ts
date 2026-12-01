@@ -2,7 +2,6 @@ import '@testing-library/jest-dom';
 import { vi } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import './svelte.d.ts';
 
 // Test isolation guard: tests must never touch the production Turso database.
 // `.env` holds live credentials, and `dotenv` won't override keys that already
