@@ -26,7 +26,7 @@ export default defineConfig({
 			TRUST_PROXY: 'false'
 		},
 		deps: {
-		  inline: [/bits-ui/, /lucide-svelte/]
+		  inline: [/bits-ui/, /@lucide\/svelte/]
 		}
 	}
 });

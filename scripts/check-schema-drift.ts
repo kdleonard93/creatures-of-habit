@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { createClient } from '@libsql/client';
+import { createScriptClient } from './lib/dbTarget';
 
 /**
  * Report schema drift between the code's expected columns and the configured
@@ -18,9 +18,7 @@ const EXPECTED: Record<string, string[]> = {
 const REQUIRED_INDEX = 'unique_habit_completion_day';
 
 async function main() {
-	const url = process.env.TURSO_DATABASE_URL || process.env.LOCAL_DATABASE_URL;
-	if (!url) throw new Error('Set TURSO_DATABASE_URL or LOCAL_DATABASE_URL');
-	const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+	const { client } = createScriptClient();
 
 	let drift = false;
 	for (const [table, columns] of Object.entries(EXPECTED)) {

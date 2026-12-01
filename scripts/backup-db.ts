@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { createClient } from '@libsql/client';
+import { createScriptClient } from './lib/dbTarget';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -23,9 +23,8 @@ function quote(value: unknown): string {
 }
 
 async function main() {
-	const url = process.env.TURSO_DATABASE_URL || process.env.LOCAL_DATABASE_URL;
-	if (!url) throw new Error('Set TURSO_DATABASE_URL or LOCAL_DATABASE_URL');
-	const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+	const { client, target } = createScriptClient();
+	const url = target.remote ? new URL(target.url).host : target.url;
 
 	const objects = await client.execute(
 		"SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END, name"

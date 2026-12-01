@@ -2,6 +2,7 @@ import { db } from '$lib/server/db';
 import { questInstances, questTemplates, questQuestions, questAnswers, creatureStats, creature } from '$lib/server/db/schema';
 import { and, eq, isNull, gte, lte, sql, or, desc, asc } from 'drizzle-orm';
 import { formatDateOnly } from '$lib/utils/date';
+import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { generateQuestQuestions as generateQuestionTemplates } from '$lib/utils/questHelpers';
 import { getLevelFromXp } from '$lib/server/xp';
 import type { CreatureStats } from '$lib/types';
@@ -325,7 +326,7 @@ export async function answerQuestion(
         });
     } catch (error) {
         // Handle unique constraint violation
-        if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+        if (isUniqueConstraintError(error)) {
             throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
         }
         throw error;
@@ -481,8 +482,8 @@ export async function spendStatBoostPoints(
     points: number,
     source: StatPointSource = 'boost'
 ) {
-    if (points <= 0) {
-        throw new QuestError('Points must be positive', 400, 'INVALID_POINTS');
+    if (!Number.isInteger(points) || points <= 0) {
+        throw new QuestError('Points must be a positive whole number', 400, 'INVALID_POINTS');
     }
 
     const validStats = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];

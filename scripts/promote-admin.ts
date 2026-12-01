@@ -7,12 +7,12 @@
  *   pnpm tsx scripts/promote-admin.ts <email>            # grant admin
  *   pnpm tsx scripts/promote-admin.ts <email> --demote   # revoke admin
  *
- * Reads the database connection from the environment (TURSO_DATABASE_URL, or
- * LOCAL_DATABASE_URL for a local file) so no secret is ever hardcoded.
+ * Targets the local database by default; pass --remote to change production.
+ * Credentials come from the environment, so no secret is ever hardcoded.
  */
 
 import 'dotenv/config';
-import { createClient } from '@libsql/client';
+import { createScriptClient } from './lib/dbTarget';
 import { drizzle } from 'drizzle-orm/libsql';
 import { eq } from 'drizzle-orm';
 import * as schema from '../src/lib/server/db/schema';
@@ -22,19 +22,11 @@ const demote = args.includes('--demote');
 const email = args.find((arg) => !arg.startsWith('--'));
 
 if (!email) {
-	console.error('Usage: pnpm tsx scripts/promote-admin.ts <email> [--demote]');
+	console.error('Usage: pnpm tsx scripts/promote-admin.ts <email> [--demote] [--remote]');
 	process.exit(1);
 }
 
-const dbUrl = process.env.TURSO_DATABASE_URL || process.env.LOCAL_DATABASE_URL;
-const authToken = process.env.TURSO_AUTH_TOKEN;
-
-if (!dbUrl) {
-	console.error('Missing database configuration. Set TURSO_DATABASE_URL or LOCAL_DATABASE_URL.');
-	process.exit(1);
-}
-
-const client = createClient({ url: dbUrl, ...(authToken ? { authToken } : {}) });
+const { client } = createScriptClient();
 const db = drizzle(client, { schema });
 
 const normalizedEmail = email.trim().toLowerCase();

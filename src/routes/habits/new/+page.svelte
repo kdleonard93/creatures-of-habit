@@ -6,9 +6,6 @@
 
     export let data: PageData;
 
-    console.log('Page Data:', data);
-    console.log('Categories:', data.categories);
-
     async function handleSubmit(data: HabitData) {
         const response = await fetch('/api/habits', {
             method: 'POST',

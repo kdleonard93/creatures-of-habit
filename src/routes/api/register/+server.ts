@@ -7,23 +7,25 @@ import { generateSessionToken, createSession, setSessionTokenCookie, createEmail
 import { eq } from 'drizzle-orm';
 import { hashPassword } from '$lib/utils/password';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { isUniqueConstraintError } from '$lib/server/db/errors';
 import type { RegistrationData } from '$lib/types';
 import { CreatureClass as CreatureClassEnum, CreatureRace as CreatureRaceEnum } from '$lib/types';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
 import { INITIAL_STAT_POINTS } from '$lib/server/xp/stats';
 
 import { z } from 'zod';
+import { passwordSchema } from '$lib/shared/validation/password';
 
 const registrationSchema = z.object({
   email: z.string().email('Invalid email format').max(255),
   username: z.string().min(3).max(30).regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, underscores, and hyphens'),
-  password: z.string().min(8).max(72, 'Password must be less than 72 characters'),
+  password: passwordSchema,
   confirmPassword: z.string(),
   age: z.number().int().min(13).max(120).optional(),
   creature: z.object({
     name: z.string().min(2).max(50).regex(/^[a-zA-Z0-9 '.,-]+$/),
-    class: z.string(),
-    race: z.string(),
+    class: z.enum(Object.values(CreatureClassEnum) as [string, ...string[]]),
+    race: z.enum(Object.values(CreatureRaceEnum) as [string, ...string[]]),
     stats: z.object({
     strength: z.number().int().min(8).max(15),
     dexterity: z.number().int().min(8).max(15),
@@ -163,17 +165,14 @@ export const POST: RequestHandler = async (event) => {
     }
     
     // Handle database unique constraint violations
-    if (error && typeof error === 'object' && 'message' in error) {
-      const message = String(error.message).toLowerCase();
-      if (message.includes('unique') || message.includes('constraint')) {
-        return json(
-          { 
-            success: false, 
-            error: 'An account with this email or username already exists.' 
-          }, 
-          { status: 400 }
-        );
-      }
+    if (isUniqueConstraintError(error)) {
+      return json(
+        {
+          success: false,
+          error: 'An account with this email or username already exists.'
+        },
+        { status: 400 }
+      );
     }
     
     return json(

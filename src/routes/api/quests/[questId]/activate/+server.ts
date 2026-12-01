@@ -1,10 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { activateQuest, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
 import * as auth from '$lib/server/auth';
 
-export const POST: RequestHandler = async ({ params, cookies }) => {
+export const POST: RequestHandler = async (event) => {
+    const { params, cookies } = event;
+    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
         const sessionId = cookies.get(auth.sessionCookieName);
         if (!sessionId) {

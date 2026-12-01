@@ -6,7 +6,7 @@ interface CacheEntry<T> {
 }
 
 export class MemoryCache implements Cache {
-    private store = new Map<string, CacheEntry<any>>();
+    private store = new Map<string, CacheEntry<unknown>>();
 
     constructor(cleanupIntervalMs: number = 5 * 60 * 1000) {
         // Run cleanup periodically to remove expired entries
@@ -39,7 +39,7 @@ export class MemoryCache implements Cache {
         return entry.value as T;
     }
 
-    async set(key: string, value: any, ttlMs: number): Promise<void> {
+    async set(key: string, value: unknown, ttlMs: number): Promise<void> {
         this.store.set(key, {
             value,
             expiry: Date.now() + ttlMs

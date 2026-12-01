@@ -19,10 +19,6 @@
   } from "$lib/client/xp";
   import { toast } from "svelte-sonner";
 
-  const { onComplete } = $props<{
-    onComplete: (data: RegistrationData) => void;
-  }>();
-
   // State management with runes
   let currentStep = $state(1);
   let isSubmitting = $state(false);
@@ -250,7 +246,6 @@
       });
 
       const data = await response.json();
-      console.info("Registration response:", data);
       
       if (response.ok && data.success) {
         toast.success('Account created successfully!', { duration: 4000 });
@@ -266,16 +261,10 @@
           errors.email = "👎 This email is already registered. Please use a different email or try logging in.";
           toast.error('Email already registered', { duration: 4000 });
         } 
-        else if (data.error.toLowerCase().includes("username already taken") || 
-                data.error.toLowerCase().includes("username exists") ||
-                data.error.toLowerCase().includes("username is taken")) {
+        else if (data.error.toLowerCase().includes("username is already taken") ||
+                data.error.toLowerCase().includes("username already taken")) {
           errors.username = "👎 This username is already taken. Please choose a different username.";
           toast.error('Username already taken', { duration: 4000 });
-          
-          // If the server provides suggestions, display them
-          if (data.suggestions && data.suggestions.length > 0) {
-            errors.username += ` Some available options: ${data.suggestions.slice(0, 3).join(", ")}`;
-          }
         } 
         else {
           errors.general = data.error || "Registration failed";

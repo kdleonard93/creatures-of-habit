@@ -1,10 +1,13 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { habit } from '$lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
 
-export const DELETE = (async ({ locals, params }) => {
+export const DELETE = (async (event) => {
+    const { locals, params } = event;
+    await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
     const session = await locals.auth();
     
     if (!session?.user) {

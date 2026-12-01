@@ -4,6 +4,7 @@ import { db } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { rateLimit, RateLimitPresets, getClientIP } from '$lib/server/rateLimit';
+import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { z } from 'zod';
 
 /**
@@ -123,16 +124,13 @@ export const POST: RequestHandler = async (event) => {
         }
 
         // Handle database unique constraint violations
-        if (error && typeof error === 'object' && 'message' in error) {
-            const message = String(error.message).toLowerCase();
-            if (message.includes('unique') || message.includes('constraint')) {
-                return json({
-                    success: true,
-                    message: 'You\'re already on our waitlist! We\'ll notify you when we launch.',
-                    alreadySignedUp: true,
-                    redirectTo: '/waitlist/thank-you'
-                });
-            }
+        if (isUniqueConstraintError(error)) {
+            return json({
+                success: true,
+                message: 'You\'re already on our waitlist! We\'ll notify you when we launch.',
+                alreadySignedUp: true,
+                redirectTo: '/waitlist/thank-you'
+            });
         }
 
         return json({
