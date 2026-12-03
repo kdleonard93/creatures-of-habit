@@ -1,5 +1,6 @@
 import { runDailyTrackerCleanup } from './cleanup';
 import { logger } from '$lib/utils/logger';
+import { captureServerException } from '$lib/server/observability';
 
 interface ScheduledTask {
   name: string;
@@ -51,6 +52,7 @@ class TaskScheduler {
           logger.error(`Error in scheduled task ${task.name}`, {
             error: error instanceof Error ? error.message : String(error)
           });
+          captureServerException(error, { operation: `scheduler.${task.name}` }, null);
         }
       }, task.interval);
 

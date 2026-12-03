@@ -6,7 +6,6 @@ on:
 
 jobs:
   cleanup:
-    # Deleting a ref needs contents:write only.
     permissions:
       contents: write
     runs-on: ubuntu-latest

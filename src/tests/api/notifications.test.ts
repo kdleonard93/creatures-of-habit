@@ -3,8 +3,6 @@ import { POST } from '../../routes/api/notifications/+server';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore, RateLimitPresets } from '$lib/server/rateLimit';
 
-// Mock the notification service: these tests cover the handler contract, not
-// email delivery (see services/notificationService tests for that).
 vi.mock('$lib/server/services/notificationService', () => ({
     sendNotification: vi.fn()
 }));
@@ -76,7 +74,6 @@ describe('POST /api/notifications', () => {
             session: {},
             headers: { 'content-type': 'application/json' }
         });
-        // Replace the request with one carrying an invalid JSON body.
         Object.defineProperty(event, 'request', {
             value: new Request('http://localhost/api/notifications', {
                 method: 'POST',

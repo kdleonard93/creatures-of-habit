@@ -1,11 +1,4 @@
-/**
- * Database error helpers.
- *
- * drizzle-orm 0.44+ wraps driver failures in a `DrizzleQueryError` whose
- * `message` is "Failed query: <sql>" and whose `cause` holds the original
- * libSQL error. Matching on the top-level message therefore misses constraint
- * violations, so walk the cause chain instead.
- */
+// drizzle 0.44+ wraps driver errors; the libSQL error is in `cause`.
 
 const MAX_CAUSE_DEPTH = 5;
 
@@ -21,10 +14,6 @@ function* errorChain(error: unknown): Generator<{ message: string; code?: string
     }
 }
 
-/**
- * True when the error (or any error in its `cause` chain) is a SQLite UNIQUE
- * or PRIMARY KEY constraint violation.
- */
 export function isUniqueConstraintError(error: unknown): boolean {
     for (const { message, code } of errorChain(error)) {
         if (code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {

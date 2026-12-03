@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { rateLimit, RateLimitPresets, getClientIP } from '$lib/server/rateLimit';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { z } from 'zod';
+import { captureServerException } from '$lib/server/observability';
 
 /**
  * Server-side validation for waitlist submissions. `website` is the honeypot and
@@ -133,6 +134,7 @@ export const POST: RequestHandler = async (event) => {
             });
         }
 
+        captureServerException(error, { operation: 'waitlist.submit' });
         return json({
             success: false,
             error: 'An unexpected error occurred. Please try again.'

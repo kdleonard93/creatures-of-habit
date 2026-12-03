@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { invalidateOtherSessionsAndReissueCookie } from '$lib/server/auth';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { validateNewPassword } from '$lib/shared/validation/password';
+import { captureServerException } from '$lib/server/observability';
 
 export const load: PageServerLoad = async ({ locals }) => {
     if (!locals.session) {
@@ -86,6 +87,7 @@ export const actions = {
             };
         } catch (error) {
             console.error('Password update error:', error);
+            captureServerException(error, { operation: 'settings.password_change' });
             return fail(500, {
                 message: 'An error occurred while updating your password'
             });

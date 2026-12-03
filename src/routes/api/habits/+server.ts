@@ -5,6 +5,7 @@ import { habit, habitCategory, habitFrequency, habitStreak } from '$lib/server/d
 import { eq, and } from 'drizzle-orm';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { habitWriteSchema, firstZodMessage } from '$lib/server/validation/habit';
+import { captureServerException } from '$lib/server/observability';
 
 /** A provided category must belong to the session user. See S-1. */
 async function categoryBelongsToUser(categoryId: string, userId: string): Promise<boolean> {
@@ -54,6 +55,7 @@ export const GET = (async (event) => {
         return json({ habits: habitsWithParsedFrequency });
     } catch (error) {
         console.error('Error fetching habits:', error);
+        captureServerException(error, { operation: 'habits.list' });
         return json({ error: 'Failed to fetch habits' }, { status: 500 });
     }
 }) satisfies RequestHandler;
@@ -132,6 +134,7 @@ export const POST = (async (event) => {
         return json({ habit: newHabit });
     } catch (error) {
         console.error('Error creating habit:', error);
+        captureServerException(error, { operation: 'habits.create' });
         return json({ error: 'Failed to create habit' }, { status: 500 });
     }
 }) satisfies RequestHandler;

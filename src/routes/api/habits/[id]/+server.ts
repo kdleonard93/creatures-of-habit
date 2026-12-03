@@ -9,6 +9,7 @@ import {
 	habitArchiveSchema,
 	firstZodMessage
 } from '$lib/server/validation/habit';
+import { captureServerException } from '$lib/server/observability';
 
 /** A provided category must belong to the session user. See S-1. */
 async function categoryBelongsToUser(categoryId: string, userId: string): Promise<boolean> {
@@ -52,6 +53,7 @@ export const GET = (async ({ locals, params }) => {
        return json({ habit: foundHabit });
    } catch (error) {
        console.error('Error fetching habit:', error);
+       captureServerException(error, { operation: 'habits.get' });
        return json({ error: 'Failed to fetch habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;
@@ -149,6 +151,7 @@ export const PUT = (async (event) => {
        return json({ habit: updatedHabit });
    } catch (error) {
        console.error('Error updating habit:', error);
+       captureServerException(error, { operation: 'habits.update' });
        return json({ error: 'Failed to update habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;
@@ -179,6 +182,7 @@ export const DELETE = (async (event) => {
        return json({ success: true });
    } catch (error) {
        console.error('Error deleting habit:', error);
+       captureServerException(error, { operation: 'habits.archive' });
        return json({ error: 'Failed to delete habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;

@@ -15,6 +15,7 @@ import { INITIAL_STAT_POINTS } from '$lib/server/xp/stats';
 
 import { z } from 'zod';
 import { passwordSchema } from '$lib/shared/validation/password';
+import { captureServerException } from '$lib/server/observability';
 
 const registrationSchema = z.object({
   email: z.string().email('Invalid email format').max(255),
@@ -175,11 +176,12 @@ export const POST: RequestHandler = async (event) => {
       );
     }
     
+    captureServerException(error, { operation: 'auth.register' });
     return json(
-      { 
-        success: false, 
-        error: 'An unexpected error occurred during registration. Please try again.' 
-      }, 
+      {
+        success: false,
+        error: 'An unexpected error occurred during registration. Please try again.'
+      },
       { status: 500 }
     );
   }

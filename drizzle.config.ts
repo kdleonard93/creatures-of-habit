@@ -1,11 +1,7 @@
 import { defineConfig } from 'drizzle-kit';
 import 'dotenv/config';
 
-/**
- * drizzle-kit targets the LOCAL database by default, even when `.env` holds
- * the production Turso credentials. Set DB_TARGET=remote to run against Turso
- * (the `db:*:remote` scripts do this), e.g. `pnpm db:migrate:remote`.
- */
+// Local database by default. DB_TARGET=remote (the db:*:remote scripts) uses Turso.
 const remote = process.env.DB_TARGET === 'remote';
 
 const url = remote ? process.env.TURSO_DATABASE_URL : process.env.LOCAL_DATABASE_URL || 'file:local.db';

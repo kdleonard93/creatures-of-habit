@@ -4,20 +4,18 @@
 	import Footer from '$lib/components/Footer.svelte';
 	import { Toaster } from 'svelte-sonner';
 	import type { LayoutData } from './$types';
-	import posthog from 'posthog-js';
-	import { afterNavigate } from '$app/navigation';
 	import { browser } from '$app/environment';
+	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 
 	const props = $props<{ data: LayoutData }>();
 	const {children} = props;
 
 	let timezoneSyncAttempted = false;
 
-	if (browser) {
-		afterNavigate(() => {
-        posthog.capture('$pageview');
-    });
-  }
+	$effect(() => {
+		if (!browser) return;
+		syncAnalyticsIdentity(props.data.user ?? null);
+	});
 
 	$effect(() => {
 		// Sync the browser's IANA time zone to the server once so scheduling and

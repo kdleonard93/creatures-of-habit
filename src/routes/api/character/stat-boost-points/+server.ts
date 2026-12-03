@@ -9,6 +9,7 @@ import { getEffectiveStats } from '$lib/server/xp';
 import { getAvailableLevelPoints, getLevelStatPoints } from '$lib/shared/stats';
 import { equipmentDefinitions } from '$lib/data/equipment';
 import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
+import { captureServerException } from '$lib/server/observability';
 
 export const GET: RequestHandler = async ({ cookies }) => {
     try {
@@ -111,6 +112,7 @@ export const GET: RequestHandler = async ({ cookies }) => {
         });
     } catch (error) {
         console.error('Error getting stat boost points:', error);
+        captureServerException(error, { operation: 'character.stat_boost_points' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };

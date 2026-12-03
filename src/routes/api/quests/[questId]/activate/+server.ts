@@ -4,6 +4,7 @@ import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { activateQuest, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
 import * as auth from '$lib/server/auth';
+import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
     const { params, cookies } = event;
@@ -36,6 +37,7 @@ export const POST: RequestHandler = async (event) => {
             error: error instanceof Error ? error.message : String(error),
             questId: params.questId
         });
+        captureServerException(error, { operation: 'quests.activate' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };
