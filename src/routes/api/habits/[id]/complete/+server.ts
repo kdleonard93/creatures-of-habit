@@ -22,6 +22,7 @@ import { DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
 import { formatSqliteTimestamp } from '$lib/utils/date';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
     await rateLimit(event, RateLimitPresets.API);
@@ -202,6 +203,7 @@ export const POST: RequestHandler = async (event) => {
             habitId: event.params.id,
             userId: userId
         });
+        captureServerException(error, { operation: 'habits.complete' });
         return json({ error: 'Failed to complete habit' }, { status: 500 });
     }
 };

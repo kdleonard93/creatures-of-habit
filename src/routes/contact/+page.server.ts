@@ -7,6 +7,7 @@ import type { ContactFormData } from "$lib/types";
 import { contacts } from "$lib/server/db/schema";
 import { rateLimit, RateLimitPresets } from "$lib/server/rateLimit";
 import { z } from "zod";
+import { captureServerException } from '$lib/server/observability';
 
 const resendToken = process.env.RESEND_API_KEY;
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'no-reply@digitaldopamine.dev';
@@ -98,6 +99,7 @@ export const actions = {
       };
     } catch (error) {
       console.error("Failed to send message:", error);
+      captureServerException(error, { operation: 'contact.submit' });
       return fail(500, {
         error: "Failed to send message. Please try again later.",
         data: formData,

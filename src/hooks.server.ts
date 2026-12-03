@@ -5,12 +5,9 @@ import { initializeScheduler } from '$lib/server/tasks/scheduler';
 import { logger } from '$lib/utils/logger';
 import { setSecurityHeaders } from '$lib/server/securityHeaders';
 import { getVerificationGate } from '$lib/server/verification';
-import { PostHog } from 'posthog-node';
-import { getPostHogKey, posthogServerConfig } from '$lib/plugins/PostHog';
+import { captureServerException } from '$lib/server/observability';
+import { isPostHogProxyPath, proxyToPostHog } from '$lib/server/posthogProxy';
 import { randomBytes } from 'node:crypto';
-
-const posthogKey = getPostHogKey();
-const posthogClient = posthogKey ? new PostHog(posthogKey, posthogServerConfig) : null;
 
 // Initialize the task scheduler when the server starts
 try {
@@ -20,9 +17,15 @@ try {
     logger.error('Failed to initialize task scheduler', {
         error: error instanceof Error ? error.message : String(error)
     });
+    captureServerException(error, { operation: 'scheduler.init' }, null);
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
+    // PostHog proxy skips auth and security headers.
+    if (isPostHogProxyPath(event.url.pathname)) {
+        return proxyToPostHog(event);
+    }
+
     // Generate a nonce for CSP inline scripts
     const nonce = randomBytes(16).toString('base64');
     event.locals.nonce = nonce;
@@ -96,20 +99,10 @@ export const handle: Handle = async ({ event, resolve }) => {
 };
 
 export const handleError: HandleServerError = async ({ error, status, event }) => {
-    // Capture only unexpected server failures. Expected 4xx responses
-    // (400/401/403/404/405/409/422/429) are not errors and only add noise.
-    // See docs/audit-backlog.md O-1.
-    if (status < 500 || !posthogClient) {
+    // Expected 4xx responses are not errors.
+    if (status < 500) {
         return;
     }
 
-    posthogClient.captureException(error, event?.locals?.user?.id, {
-        status_code: status,
-        environment: process.env.NODE_ENV,
-        ...(process.env.APP_RELEASE ? { release: process.env.APP_RELEASE } : {}),
-        route: event?.route?.id,
-        method: event?.request?.method,
-        path: event?.url?.pathname
-    });
+    captureServerException(error, { status_code: status, source: 'handleError' }, event);
 };
-  

@@ -108,7 +108,6 @@ describe('NotificationManager', () => {
     });
     
     it('should work with plugins', async () => {
-        // Minimal plugin: the manager should forward every notification to it.
         const emailPlugin: NotificationPlugin = { send: () => {} };
         
         // Spy on plugin method

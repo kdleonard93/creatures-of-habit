@@ -7,6 +7,7 @@ import * as table from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { validateNewPassword } from '$lib/shared/validation/password';
+import { captureServerException } from '$lib/server/observability';
 
 export const load: PageServerLoad = async ({ params }) => {
   // Validate token on page load
@@ -28,8 +29,7 @@ export const load: PageServerLoad = async ({ params }) => {
 export const actions = {
   default: async (event) => {
     const { request, params } = event;
-    // One budget per client across all tokens (the path holds the token, so the
-    // default path-based key would give every guessed token a fresh budget).
+    // Keyed per client, not per path, since the path contains the token.
     await rateLimit(event, RateLimitPresets.AUTH, perUserKey('reset-password'));
 
     const formData = await request.formData();
@@ -75,6 +75,7 @@ export const actions = {
       await auth.invalidatePasswordResetToken(tokenId);
     } catch (error) {
       console.error('Password reset error:', error);
+      captureServerException(error, { operation: 'auth.reset_password' });
       return fail(500, { message: 'An error occurred. Please try again.' });
     }
     

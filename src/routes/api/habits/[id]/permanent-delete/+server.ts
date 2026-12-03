@@ -4,6 +4,7 @@ import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { habit } from '$lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
+import { captureServerException } from '$lib/server/observability';
 
 export const DELETE = (async (event) => {
     const { locals, params } = event;
@@ -25,6 +26,7 @@ export const DELETE = (async (event) => {
         return json({ success: true });
     } catch (error) {
         console.error('Error permanently deleting habit:', error);
+        captureServerException(error, { operation: 'habits.permanent_delete' });
         return json({ error: 'Failed to delete habit' }, { status: 500 });
     }
 }) satisfies RequestHandler;

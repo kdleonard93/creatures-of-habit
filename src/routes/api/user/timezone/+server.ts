@@ -5,6 +5,7 @@ import { user } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { logger } from '$lib/utils/logger';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { captureServerException } from '$lib/server/observability';
 
 /**
  * Persist the browser's IANA time zone so scheduling and the daily tracker use
@@ -50,6 +51,7 @@ export const POST: RequestHandler = async (event) => {
 			error: error instanceof Error ? error.message : String(error),
 			userId: session.user.id
 		});
+		captureServerException(error, { operation: 'user.timezone' });
 		return json({ error: 'Failed to update timezone' }, { status: 500 });
 	}
 };

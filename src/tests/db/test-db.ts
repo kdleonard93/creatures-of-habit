@@ -76,8 +76,7 @@ async function ensureSchemaStatements(): Promise<string[]> {
 		stdio: 'pipe',
 		env: {
 			...process.env,
-			// Point drizzle.config.ts (local target) at the throwaway file and
-			// blank the Turso credentials so they are never touched.
+			// Never touch Turso.
 			DB_TARGET: 'local',
 			LOCAL_DATABASE_URL: `file:${target}`,
 			TURSO_DATABASE_URL: '',

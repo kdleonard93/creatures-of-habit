@@ -5,6 +5,7 @@ import { db } from '$lib/server/db';
 import { questInstances, questQuestions, questAnswers } from '$lib/server/db/schema';
 import { and, eq } from 'drizzle-orm';
 import * as auth from '$lib/server/auth';
+import { captureServerException } from '$lib/server/observability';
 
 export const GET: RequestHandler = async (event) => {
     const { params, cookies } = event;
@@ -65,6 +66,7 @@ export const GET: RequestHandler = async (event) => {
         });
     } catch (error) {
         console.error('Error getting quest progress:', error);
+        captureServerException(error, { operation: 'quests.progress' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };

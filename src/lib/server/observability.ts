@@ -1,0 +1,110 @@
+// Shared server PostHog client for error tracking and server events.
+import { PostHog } from 'posthog-node';
+import type { RequestEvent } from '@sveltejs/kit';
+import { building } from '$app/environment';
+import { getRequestEvent } from '$app/server';
+import { getPostHogKey, POSTHOG_INGEST_HOST } from '$lib/plugins/PostHog';
+
+export const releaseTag: string | undefined =
+	process.env.APP_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || undefined;
+
+export const environmentTag: string = process.env.NODE_ENV ?? 'development';
+
+let client: PostHog | null | undefined;
+
+function createClient(): PostHog | null {
+	const key = getPostHogKey();
+	// Never send real events during builds or tests.
+	if (!key || building || process.env.VITEST) {
+		return null;
+	}
+
+	const instance = new PostHog(key, {
+		host: POSTHOG_INGEST_HOST,
+		enableExceptionAutocapture: true
+	});
+
+	// Flush queued events on redeploy.
+	process.once('sveltekit:shutdown', () => {
+		void instance.shutdown(5000);
+	});
+
+	return instance;
+}
+
+export function getPostHogServer(): PostHog | null {
+	if (client === undefined) {
+		client = createClient();
+	}
+	return client;
+}
+
+function currentRequestEvent(): RequestEvent | null {
+	try {
+		return getRequestEvent();
+	} catch {
+		// Outside a request (scheduler, startup).
+		return null;
+	}
+}
+
+function baseProperties(): Record<string, unknown> {
+	return {
+		environment: environmentTag,
+		...(releaseTag ? { release: releaseTag } : {})
+	};
+}
+
+function requestProperties(event: RequestEvent | null): Record<string, unknown> {
+	if (!event) return {};
+	return {
+		route: event.route?.id ?? undefined,
+		method: event.request?.method,
+		path: event.url?.pathname
+	};
+}
+
+/** Report an unexpected failure (5xx only). User and route come from the current request. */
+export function captureServerException(
+	error: unknown,
+	context: Record<string, unknown> = {},
+	event: RequestEvent | null = currentRequestEvent()
+): void {
+	const ph = getPostHogServer();
+	if (!ph) return;
+
+	const userId = (event?.locals as { user?: { id?: string } | null } | undefined)?.user?.id;
+	try {
+		ph.captureException(error, userId, {
+			...baseProperties(),
+			...requestProperties(event),
+			...context
+		});
+	} catch (captureError) {
+		console.error('PostHog captureException failed:', captureError);
+	}
+}
+
+/** Without a distinctId the event is personless, so it creates no PostHog person. */
+export function captureServerEvent(
+	eventName: string,
+	properties: Record<string, unknown> = {},
+	distinctId?: string
+): void {
+	const ph = getPostHogServer();
+	if (!ph) return;
+
+	try {
+		ph.capture({
+			distinctId: distinctId ?? `server_${crypto.randomUUID()}`,
+			event: eventName,
+			properties: {
+				...baseProperties(),
+				...properties,
+				...(distinctId ? {} : { $process_person_profile: false })
+			}
+		});
+	} catch (captureError) {
+		console.error('PostHog capture failed:', captureError);
+	}
+}

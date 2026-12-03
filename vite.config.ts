@@ -1,8 +1,19 @@
 import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
 
+const release = process.env.VITE_APP_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || '';
+
+// Source maps only when uploading to PostHog; the upload deletes them.
+const uploadSourceMaps = Boolean(process.env.POSTHOG_CLI_API_KEY);
+
 export default defineConfig({
 	plugins: [sveltekit()],
+	define: {
+		'import.meta.env.VITE_APP_RELEASE': JSON.stringify(release)
+	},
+	build: {
+		sourcemap: uploadSourceMaps
+	},
 	server: {
 		port: 5175,
 		strictPort: true
@@ -25,8 +36,10 @@ export default defineConfig({
 			LOCAL_DATABASE_URL: 'file:./local-test.db',
 			TRUST_PROXY: 'false'
 		},
-		deps: {
-		  inline: [/bits-ui/, /@lucide\/svelte/]
+		server: {
+			deps: {
+				inline: [/bits-ui/, /@lucide\/svelte/]
+			}
 		}
 	}
 });

@@ -20,12 +20,7 @@ const categoryColumns = {
   description: schema.habitCategory.description
 };
 
-/**
- * Ensure the user has the default category set and return it.
- *
- * Idempotent: only defaults the user does not already have are inserted, so
- * repeated calls no longer create duplicate rows. See docs/audit-backlog.md S-4.
- */
+// Idempotent: inserts only the defaults the user is missing.
 export const POST: RequestHandler = async (event) => {
   const session = await event.locals.auth();
 

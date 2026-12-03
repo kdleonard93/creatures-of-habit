@@ -7,8 +7,7 @@
  *   pnpm tsx scripts/promote-admin.ts <email>            # grant admin
  *   pnpm tsx scripts/promote-admin.ts <email> --demote   # revoke admin
  *
- * Targets the local database by default; pass --remote to change production.
- * Credentials come from the environment, so no secret is ever hardcoded.
+ * Local database by default; pass --remote for production.
  */
 
 import 'dotenv/config';

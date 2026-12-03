@@ -135,12 +135,7 @@ export function getClientIP(event: RequestEvent): string {
 	return event.getClientAddress();
 }
 
-/**
- * Key generator that buckets by signed-in user (falling back to client IP for
- * anonymous requests) and a fixed scope name. Use it for authenticated routes
- * whose path contains an id, so `/api/habits/a` and `/api/habits/b` share one
- * budget instead of each getting a fresh one.
- */
+/** One budget per user (or IP) per scope, regardless of ids in the path. */
 export function perUserKey(scope: string): (event: RequestEvent) => string {
 	return (event) => {
 		const userId = (event.locals as { user?: { id?: string } | null }).user?.id;
@@ -174,19 +169,16 @@ export const RateLimitPresets = {
 		windowMs: 60 * 60 * 1000,
 		message: 'Too many waitlist submissions.'
 	},
-	/** Changing a password while signed in: slows current-password guessing. */
 	PASSWORD_CHANGE: {
 		maxRequests: 5,
 		windowMs: 15 * 60 * 1000,
 		message: 'Too many password change attempts.'
 	},
-	/** Client-triggered notifications; email sends cost money and reputation. */
 	NOTIFICATION: {
 		maxRequests: 10,
 		windowMs: 60 * 60 * 1000,
 		message: 'Too many notifications sent.'
 	},
-	/** Quest gameplay endpoints (daily, activate, answer, progress). */
 	QUEST: {
 		maxRequests: 60,
 		windowMs: 15 * 60 * 1000,

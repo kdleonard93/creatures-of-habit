@@ -1,7 +1,6 @@
 name: Continuous Integration
 
-# PRs run CI for every branch; pushes run it again only on master (the default
-# branch), so a branch with an open PR is not tested twice per push.
+# All PRs, plus pushes to master.
 on:
   push:
     branches: [ master ]
@@ -23,7 +22,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       - name: Install pnpm
-        # Version comes from the packageManager field in package.json.
         uses: pnpm/action-setup@v4
       - name: Setup Node.js
         uses: actions/setup-node@v4

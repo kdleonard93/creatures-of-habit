@@ -3,6 +3,7 @@ import { dev } from '$app/environment';
 import type { RequestHandler } from './$types';
 import { resetDailyQuest } from '$lib/server/services/questService';
 import * as auth from '$lib/server/auth';
+import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async ({ cookies }) => {
     // Only allow in development mode
@@ -30,6 +31,7 @@ export const POST: RequestHandler = async ({ cookies }) => {
         return json({ message: result.message });
     } catch (error) {
         console.error('Error resetting daily quest:', error);
+        captureServerException(error, { operation: 'quests.reset' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };
