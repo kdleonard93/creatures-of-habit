@@ -3,7 +3,7 @@ import { createScriptClient } from './lib/dbTarget';
 
 /**
  * Report schema drift between the code's expected columns and the configured
- * database (which, with the default .env, is production Turso).
+ * database. Targets the local database by default; pass --remote for Turso.
  *
  * Read-only. Run with: pnpm exec tsx scripts/check-schema-drift.ts
  */
