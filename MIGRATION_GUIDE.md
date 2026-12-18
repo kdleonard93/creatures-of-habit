@@ -1,142 +1,80 @@
-# Habit Lifecycle Migration Guide
+# Database Migration Guide
 
-This guide explains how to safely run the migration that un-archives habits with completion history.
+Current workflow for schema changes on Creatures of Habit. The old one-time "un-archive habits with completion history" migration and its `db:migrate:unarchive*` scripts have been removed. The migration chain was later squashed into a single verified baseline.
 
-## Overview
+## Safety rules
 
-The migration corrects the `isArchived` flag which was previously used for both completion tracking and deletion. After this migration:
+- `drizzle.config.ts` and every script in `scripts/` target the **local** database by default, even when `.env` contains Turso credentials. Production requires an explicit remote flag or `DB_TARGET=remote`.
+- Never run `drizzle-kit push` against production. Use forward migrations and review the SQL.
+- Never edit an applied migration file. Add a new one.
+- Back up before applying a migration to production.
+- Deploys do not run migrations. Apply migrations manually after a backup.
 
-- **Habits with completions** → Restored to active (they were incorrectly archived)
-- **Habits without completions** → Remain archived (truly deleted by user)
-- **All user data** → Preserved, no deletions
+## Local workflow
 
-## Step 1: Preview the Migration (DRY RUN)
-
-First, run the dry-run to see exactly what will happen:
-
-```bash
-pnpm db:migrate:unarchive:dryrun
-```
-
-This will show:
-- ✅ How many habits will be restored
-- 🗑️ How many habits will remain deleted
-- 📋 Specific habit names and IDs
-- 📈 Completion counts for each habit
-
-**Example output:**
-```
-🔍 DRY RUN: Analyzing migration impact...
-
-📊 Analyzing habit completion data...
-   Found 12 habits with completion history
-
-🔍 Finding archived habits with completion history...
-   Found 8 archived habits to restore
-
-📋 MIGRATION IMPACT SUMMARY
-═══════════════════════════════════════════════════════════
-
-✅ Habits to be RESTORED: 8
-   Habits:
-   • Morning Jog (ID: abc123)
-   • Read 30 mins (ID: def456)
-   ...
-
-🗑️  Habits to REMAIN DELETED: 2
-   Habits:
-   • Old Habit (ID: xyz789)
-   ...
-
-✨ NEXT STEPS
-
-✅ Migration is safe to run!
-   Run: pnpm db:migrate:unarchive
-```
-
-## Step 2: Run the Actual Migration
-
-Once you've reviewed the dry-run output and confirmed it looks correct:
+1. Update `src/lib/server/db/schema.ts`.
+2. Generate and check a migration:
 
 ```bash
-pnpm db:migrate:unarchive
+pnpm db:generate
+pnpm db:check
 ```
 
-This will:
-1. Un-archive all habits with completion history
-2. Verify the update was successful
-3. Show a summary of restored habits
-
-**Example output:**
-```
-🔄 Starting migration: Un-archive habits with completions...
-
-📊 Analyzing habit completion data...
-   Found 12 habits with completion history
-
-🔍 Finding archived habits with completion history...
-   Found 8 archived habits to restore
-
-📋 Habits to be restored:
-   • Morning Jog (ID: abc123)
-   • Read 30 mins (ID: def456)
-   ...
-
-🔧 Restoring habits...
-✅ Successfully restored 8 habits
-
-🔍 Verifying restoration...
-✅ Verification passed: All habits successfully restored
-
-🎉 Migration complete!
-   • Habits with completion history are now active
-   • Truly deleted habits (no completions) remain archived
-   • All user data is preserved
-```
-
-## Safety Guarantees
-
-✅ **No data deletion** - Only the `isArchived` flag is modified
-✅ **Reversible** - You can manually re-archive habits if needed
-✅ **User data preserved** - All completions, XP, levels, streaks remain intact
-✅ **Dry-run first** - Always preview before running the actual migration
-
-## Troubleshooting
-
-### Migration failed with database error
-
-Check that:
-1. Your database connection is working: `pnpm db:check`
-2. You have the latest schema: `pnpm db:push`
-3. No other processes are accessing the database
-
-### Want to undo the migration?
-
-You can manually re-archive specific habits using the database studio:
+3. Review the generated SQL in `migrations/` and the snapshot in `migrations/meta/`.
+4. Apply locally:
 
 ```bash
-pnpm db:studio
+pnpm db:migrate
 ```
 
-Then find habits and set `isArchived` back to `true` if needed.
+5. Run the test suite. Tests replay the real migration chain into throwaway databases via `src/tests/db/test-db.ts`, so a broken migration fails there.
 
-## When to Run This Migration
+Current baseline: one migration, `migrations/0000_boring_toxin.sql`, with matching snapshot and journal. `pnpm db:check` reports no drift.
 
-- ✅ After deploying the habit lifecycle redesign
-- ✅ For existing users who have completed habits
-- ✅ Before enabling the new frequency-based activation UI
-- ⏸️ Can be run anytime - it's safe and non-destructive
+## Preview / production workflow
 
-## Related Changes
+1. Write a logical backup to `.test-artifacts/backups/` (read-only against source):
 
-This migration is part of the habit lifecycle redesign:
-- Habits now stay active based on frequency (daily, weekly, custom)
-- Completion no longer archives habits
-- Only user deletion archives habits
-- New visual indicators show when habits are inactive
-- Real-time countdown timers show when habits will be available again
-- All habit types reset at midnight (not at exact completion time)
-- Custom habits show countdown to next active day
-- Weekly habits reset at midnight of day 7 (not exact completion time)
-- Daily habits show countdown to next midnight
-- Restored habits can be completed immediately if active on that day
+```bash
+pnpm db:backup --remote
+```
+
+2. Check schema state and drift (read-only):
+
+```bash
+pnpm db:check-drift --remote
+```
+
+3. If applying the audit additive changes to an existing database (columns and one unique index, no drops), preview first and then apply:
+
+```bash
+pnpm db:apply-additive --remote          # dry run
+pnpm db:apply-additive --remote --apply  # execute
+```
+
+4. Apply queued Drizzle migrations to Turso:
+
+```bash
+pnpm db:migrate:remote
+```
+
+5. Browse production only if needed:
+
+```bash
+pnpm db:studio:remote
+```
+
+## Rollback
+
+- Prefer additive, backward-compatible changes so rolling application code back is enough.
+- Otherwise write and rehearse a manual reverse SQL migration on a copy before applying.
+- Worst case restore the logical dump into a fresh database and repoint `TURSO_DATABASE_URL`. Record the snapshot time because data written after it is lost.
+
+## Related commands
+
+- `pnpm db:seed:quests [--remote]`: seed quest templates.
+- `pnpm db:seed:dev-user`: create/reset a verified local dev account.
+- `pnpm db:local`: run a local Turso dev server against `local.db`.
+- `pnpm tsx scripts/promote-admin.ts <email> [--demote] [--remote]`: grant or revoke admin.
+
+See `docs/environments-and-deploy.md` for environment variable details and database targeting.

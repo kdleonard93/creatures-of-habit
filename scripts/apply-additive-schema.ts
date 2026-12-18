@@ -7,9 +7,9 @@ import { createScriptClient } from './lib/dbTarget';
  * database. Additive only: it adds columns and one unique index. It never drops
  * or rewrites a table, so existing data is preserved.
  *
- * DANGER: with the default .env this targets PRODUCTION Turso. Snapshot the
- * database first (Turso point-in-time restore or `turso db dump`). Dry-run is
- * the default; pass --apply to execute.
+ * Targets the local database by default; pass --remote for Turso. Snapshot the
+ * target first (for example `pnpm db:backup --remote` or `turso db dump`).
+ * Dry-run is the default; pass --apply to execute.
  *
  *   pnpm exec tsx scripts/apply-additive-schema.ts            # dry run
  *   pnpm exec tsx scripts/apply-additive-schema.ts --apply    # execute
