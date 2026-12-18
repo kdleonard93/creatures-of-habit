@@ -6,7 +6,7 @@
     import { Label } from "$lib/components/ui/label";
     import { toast } from 'svelte-sonner';
     import type {ContactFormData} from "$lib/types";
-    import posthog from 'posthog-js';
+    import { captureClientEvent } from '$lib/client/analytics';
 
     // Initialize form data with the proper type
     let formData = $state<ContactFormData>({name: '', email: '', message: ''});
@@ -39,17 +39,9 @@
                     return async ({ result, update }) => {
                         isSubmitting = false;
                         if (result.type === 'success') {
-                            // Track successful form submission in PostHog
-                            posthog.capture('contact_form_submitted', {
-                                email_domain: formData.email.includes('@') ? formData.email.split('@')[1] : 'invalid',
-                                timestamp: new Date().toISOString(),
-                                name: formData.name,
-                                message: formData.message,
-                                $set: {
-                                    email: formData.email,
-                                    name: formData.name,
-                                    last_contacted: new Date().toISOString()
-                                }
+                            // No PII: domain only.
+                            captureClientEvent('contact_form_submitted', {
+                                email_domain: formData.email.includes('@') ? formData.email.split('@')[1] : 'invalid'
                             });
 
                             formData = {name: '', email: '', message: ''};

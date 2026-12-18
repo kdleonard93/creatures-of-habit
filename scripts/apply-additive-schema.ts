@@ -1,14 +1,15 @@
 import 'dotenv/config';
-import { createClient, type Client } from '@libsql/client';
+import type { Client } from '@libsql/client';
+import { createScriptClient } from './lib/dbTarget';
 
 /**
  * Apply the additive schema changes introduced by the audit to the configured
  * database. Additive only: it adds columns and one unique index. It never drops
  * or rewrites a table, so existing data is preserved.
  *
- * DANGER: with the default .env this targets PRODUCTION Turso. Snapshot the
- * database first (Turso point-in-time restore or `turso db dump`). Dry-run is
- * the default; pass --apply to execute.
+ * Targets the local database by default; pass --remote for Turso. Snapshot the
+ * target first (for example `pnpm db:backup --remote` or `turso db dump`).
+ * Dry-run is the default; pass --apply to execute.
  *
  *   pnpm exec tsx scripts/apply-additive-schema.ts            # dry run
  *   pnpm exec tsx scripts/apply-additive-schema.ts --apply    # execute
@@ -54,9 +55,7 @@ async function hasIndex(client: Client, name: string): Promise<boolean> {
 
 async function main() {
 	const apply = process.argv.includes('--apply');
-	const url = process.env.TURSO_DATABASE_URL || process.env.LOCAL_DATABASE_URL;
-	if (!url) throw new Error('Set TURSO_DATABASE_URL or LOCAL_DATABASE_URL');
-	const client = createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+	const { client } = createScriptClient();
 
 	const statements: string[] = [];
 	for (const plan of COLUMNS) {

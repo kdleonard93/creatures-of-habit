@@ -1,253 +1,100 @@
 # Habit Frequency Testing Guide
 
-This guide provides both automated and manual testing procedures to verify habit frequency logic.
+Manual and automated checks for habit scheduling, status, completion, and streaks. The current model is schedule-based, not a cooldown.
 
-## Automated Tests
+## Domain rules being tested
 
-Run the comprehensive unit tests:
+- Daily habits are due every day.
+- Weekly habits are due on the weekday of their `startDate` each week. There is no stored weekly weekday; it is derived from `startDate`.
+- Custom habits are due on their selected weekdays (0 = Sunday).
+- Completing a habit on a day it is not scheduled is rejected with 400 and does not advance the streak.
+- A completed habit shows as completed for today and becomes active again on its next scheduled day.
+- A streak advances only when the previous completion was on the previous scheduled occurrence; a missed scheduled occurrence resets it to 1 on the next completion.
+- Day keys are computed in the user's stored IANA timezone (`user.timezone`), falling back to UTC. Storage stays `YYYY-MM-DD` with no timezone marker.
+
+## Automated tests
+
+Run the focused suites:
 
 ```bash
-pnpm test src/tests/habitStatus.test.ts
+pnpm exec vitest run src/tests/habitStatus.test.ts src/tests/server/streaks/schedule.test.ts src/tests/api/habits-complete-timezone.handler.test.ts src/tests/utils/dailyHabitTracker.test.ts
 ```
 
-### What the Tests Cover
+What they cover:
 
-**Daily Habits:**
-- ✅ Always active by frequency
-- ✅ Inactive when completed today
-- ✅ Active again at midnight (next day)
+- `habitStatus.test.ts`: daily/weekly/custom active-today logic, completed-today handling, next active date, availability messages, timezone-aware days.
+- `server/streaks/schedule.test.ts`: `isScheduledOn`, previous/next scheduled date, `computeStreakUpdate` advancement and reset, timezone date conversion.
+- `api/habits-complete-timezone.handler.test.ts`: completion uses the user's timezone near a UTC midnight boundary, rejects non-scheduled days, and falls back to UTC when timezone is missing.
+- `utils/dailyHabitTracker.test.ts`: tracker entries and cleanup use the user's timezone.
 
-**Weekly Habits:**
-- ✅ Active if never completed
-- ✅ Inactive for 6 days after completion
-- ✅ Active at midnight of day 7 (not at exact completion time)
-- ✅ Correct countdown (4, 3, 2, 1 days to midnight)
-- ✅ Proper availability messages
-- ✅ Real-time countdown display
+Run the full suite with `pnpm test` and coverage with `pnpm test:coverage`.
 
-**Custom Habits:**
-- ✅ Active only on selected days (e.g., Mon, Fri, Sat)
-- ✅ Inactive on non-selected days
-- ✅ Inactive when completed on active day
-- ✅ Active again on next selected day
-- ✅ Correct next active date calculation
+## Manual testing
 
-## Manual Testing Procedures
+Start the dev server with a verified local account (`pnpm dev`, `pnpm db:migrate`, `pnpm db:seed:quests`, `pnpm db:seed:dev-user`). Make sure the browser timezone is synced by loading the app once while signed in; `user.timezone` should be populated.
 
-### Test 1: Daily Habits Reset at Midnight
+### Test 1: Daily habit
 
-**Objective:** Verify daily habits become available again at midnight and show real-time countdown.
+1. Create a daily habit starting today.
+2. It appears active today. Complete it.
+3. It shows completed/disabled for today with a countdown to the next day in the user's timezone.
+4. Refresh: still completed today (completion row `completed_at` is today's user-local date).
+5. Simulate the next day by changing the completion date in `pnpm db:studio` (or use the timezone test) and refresh: the habit is active again.
+6. Posting `/api/habits/:id/complete` twice for the same day: second call returns 400 `Habit already completed today` and does not add XP.
 
-**Steps:**
-1. Create a daily habit
-2. Complete the habit (should show trophy + shade out)
-3. Verify button is disabled
-4. Check countdown timer shows "Available in: Xh Ym Zs"
-5. **Option A - Wait for midnight:**
-   - Watch countdown decrease in real-time
-   - At midnight (00:00 local time), countdown disappears
-   - Refresh the page
-   - Habit should be active again
-6. **Option B - Simulate with database:**
-   ```bash
-   # Connect to your database
-   pnpm db:studio
-   
-   # Find the habit_completion record
-   # Change completedAt to yesterday's date
-   # Refresh the app - habit should be active
-   ```
+### Test 2: Weekly habit
 
-**Expected Results:**
-- ✅ Completed today: Shaded, disabled, shows trophy + countdown timer
-- ✅ Countdown updates every second (real-time)
-- ✅ At midnight: Countdown disappears, habit becomes active
-- ✅ Next day: Active, enabled, no trophy
+1. Create a weekly habit with `startDate` on a chosen weekday (for example a Friday).
+2. On that weekday it is active (if not completed).
+3. Complete it; it shows completed today and its next active date is the same weekday next week.
+4. On other weekdays it shows unavailable with the next scheduled date and cannot be completed through the API (400 `Habit is not scheduled for today`).
+5. Change `startDate` in the database if you want to test a different assigned weekday.
 
----
+### Test 3: Custom habit
 
-### Test 2: Weekly Habits Have 7-Day Cooldown (Reset at Midnight)
+1. Create a custom habit with selected days (for example Mon, Fri, Sat). Custom creation requires at least one day.
+2. On a selected day, before completion: active, no countdown.
+3. After completion on a selected day: shows completed and next active date/countdown.
+4. On a non-selected day: unavailable, shows availability message with selected days and next active date.
+5. On the next selected day: active again.
 
-**Objective:** Verify weekly habits are inactive for 7 days after completion and reset at midnight of day 7.
+### Test 4: Streaks
 
-**Steps:**
-1. Create a weekly habit
-2. Complete the habit on Friday 11:00 PM
-3. Note the current date
-4. Verify the countdown shows "Available in: Xd Yh Zm" (real-time)
-5. Countdown should reach midnight of next Friday (7 days later)
-6. **Simulate time progression:**
-   ```bash
-   # Open database studio
-   pnpm db:studio
-   
-   # Find your habit completion record
-   # Test different dates:
-   
-   # Day 1: Set completedAt to 1 day ago
-   # Expected: "Available in: 4d 23h 59m" (to midnight of day 7)
-   
-   # Day 3: Set completedAt to 3 days ago
-   # Expected: "Available in: 2d 23h 59m", shaded, disabled
-   
-   # Day 6: Set completedAt to 6 days ago
-   # Expected: "Available in: 0d 23h 59m" (almost midnight), shaded, disabled
-   
-   # Day 7 after midnight: Set completedAt to 7 days ago
-   # Expected: Active, enabled, no countdown
-   ```
+1. Create a habit and complete it on consecutive scheduled occurrences. The streak increases by one each time and XP uses the pre-completion streak multiplier.
+2. Skip a scheduled occurrence, then complete on the next scheduled occurrence. The streak returns to 1 and `longest_streak` keeps the previous maximum.
+3. Completing on a non-scheduled day is rejected and leaves streak/completion untouched.
 
-**Expected Results:**
-- ✅ Day 0-6: Shaded, disabled, real-time countdown showing
-- ✅ Countdown shows time to midnight of day 7 (not exact completion time)
-- ✅ Day 7 at midnight: Countdown disappears, habit becomes active
-- ✅ Day 7+: Active, enabled, no countdown
+## Quick database inspection
 
----
-
-### Test 3: Custom Habits Active on Specific Days (with Real-Time Countdown)
-
-**Objective:** Verify custom habits are only active on selected days and show accurate countdown to next active day.
-
-**Setup:**
-1. Create a custom habit with specific days (e.g., Monday, Friday, Saturday)
-2. Note which days are selected
-
-**Test Scenario A - Active Day (e.g., Monday, not completed):**
-1. On Monday, habit should be active (no countdown)
-2. Button is enabled
-3. Can complete immediately
-4. After completion: Shows trophy + "Available on: Mon, Fri, Sat" + countdown to Friday
-
-**Test Scenario B - Active Day (e.g., Monday, completed):**
-1. After completing on Monday
-2. Shows trophy + countdown to next active day (Friday)
-3. Countdown shows "Available in: Xd Yh Zm" (real-time, updates every second)
-4. Button is disabled
-5. Habit remains inactive until Friday midnight
-
-**Test Scenario C - Inactive Day (e.g., Tuesday):**
-1. On Tuesday, habit should be shaded out
-2. Shows "Available on: Mon, Fri, Sat" + countdown to Friday
-3. Button is disabled
-4. Cannot complete
-
-**Test Scenario D - Next Active Day (e.g., Friday):**
-1. Completed on Monday
-2. On Friday, habit should be active again
-3. Countdown disappears
-4. Can complete again
-5. Shows as active (not shaded)
-
-**Simulate with Database:**
-```bash
-pnpm db:studio
-
-# Test Monday (day 1):
-# Set completedAt to current Monday
-# Expected: Shaded, shows availability message
-
-# Test Tuesday (day 2):
-# Expected: Shaded, shows availability message
-
-# Test Friday (day 5):
-# Remove completion record or set to previous week
-# Expected: Active, can complete
-```
-
-**Expected Results:**
-- ✅ Active days (Mon/Fri/Sat): Can complete when not completed today
-- ✅ Inactive days (Sun/Tue/Wed/Thu): Always shaded, always disabled
-- ✅ After completion: Shaded until next active day
-- ✅ Shows correct availability message
-
----
-
-## Quick Database Testing Script
-
-For rapid testing without waiting for real time to pass:
+Column names are snake_case in SQLite. Example with `pnpm db:studio` or the SQLite CLI:
 
 ```sql
--- Find your habit
-SELECT * FROM habit WHERE title = 'Your Habit Name';
+SELECT id, user_id, timezone FROM user;
 
--- Find completions
-SELECT * FROM habit_completion WHERE habitId = 'your-habit-id';
-
--- Test daily habit (simulate yesterday)
-UPDATE habit_completion 
-SET completedAt = date('now', '-1 day')
-WHERE habitId = 'your-habit-id';
-
--- Test weekly habit (simulate 3 days ago)
-UPDATE habit_completion 
-SET completedAt = date('now', '-3 days')
-WHERE habitId = 'your-habit-id';
-
--- Test weekly habit (simulate 7 days ago - should be active)
-UPDATE habit_completion 
-SET completedAt = date('now', '-7 days')
-WHERE habitId = 'your-habit-id';
-
--- Delete completion to test fresh state
-DELETE FROM habit_completion WHERE habitId = 'your-habit-id';
+SELECT id, title, start_date, difficulty FROM habit;
+SELECT * FROM habit_frequency;
+SELECT * FROM habit_completion ORDER BY completed_at DESC;
+SELECT * FROM habit_streak;
+SELECT * FROM daily_habit_tracker ORDER BY date DESC;
 ```
 
----
+Useful manual simulation: delete a completion or update `completed_at`, `last_completed_at`, and daily tracker `date` together so the stored status remains consistent.
 
-## Verification Checklist
+## Verification checklist
 
-After running tests, verify:
-
-- [ ] Daily habits reset at midnight with real-time countdown
-- [ ] Weekly habits show correct countdown to midnight of day 7
-- [ ] Weekly habits reset at midnight (not exact completion time)
-- [ ] Weekly habits become active at midnight on day 7
-- [ ] Custom habits only active on selected days
-- [ ] Custom habits show no countdown when active today (not completed)
-- [ ] Custom habits show countdown to next active day when completed
-- [ ] Custom habits inactive on non-selected days
-- [ ] All habits shade out when completed
-- [ ] All habits disable button when inactive
-- [ ] Trophy icon shows when completed
-- [ ] Availability messages are accurate
-- [ ] Real-time countdown updates every second
-- [ ] Countdown disappears when habit becomes active
-- [ ] Cannot double-complete any habit
-- [ ] XP and streaks still work correctly
-
----
+- [ ] Daily habits are due every day and unavailable after completing today.
+- [ ] Weekly habits are due only on the `startDate` weekday.
+- [ ] Custom habits are due only on selected weekdays and require at least one day.
+- [ ] Completed habits show completed state for the user's local day and next scheduled date after that.
+- [ ] Non-scheduled completion returns 400 and awards no XP.
+- [ ] Double completion returns 400 and awards no XP.
+- [ ] Streak increments on the previous scheduled occurrence and resets after a miss.
+- [ ] XP uses the streak multiplier from before the completion.
+- [ ] Day keys switch at the user's local midnight, not server or UTC midnight (quests are still UTC).
+- [ ] Dashboard progress includes the completion and updates after `invalidateAll()`.
 
 ## Troubleshooting
 
-**Issue: Tests fail with import errors**
-```bash
-# Make sure dependencies are installed
-pnpm install
-
-# Run tests with verbose output
-pnpm test src/tests/habitStatus.test.ts -- --reporter=verbose
-```
-
-**Issue: Manual tests don't reflect changes**
-- Clear browser cache
-- Hard refresh (Cmd+Shift+R or Ctrl+Shift+F5)
-- Check database changes were saved
-- Verify you're testing the correct habit
-
-**Issue: Timezone problems**
-- All dates are stored in YYYY-MM-DD format (no timezone)
-- Server uses server's local date for "today"
-- Completions are date-based, not timestamp-based
-
----
-
-## Success Criteria
-
-All tests pass when:
-1. ✅ Automated tests pass: `pnpm test src/tests/habitStatus.test.ts`
-2. ✅ Daily habits work correctly in production
-3. ✅ Weekly habits show accurate countdown
-4. ✅ Custom habits respect day selection
-5. ✅ No double completions possible
-6. ✅ UI updates correctly after completion
+- If dates look off, check `user.timezone` and whether the browser synced it through `POST /api/user/timezone`.
+- Tests use throwaway files under `.test-artifacts/` and never touch `local.db` or Turso; use `pnpm db:studio` for the local dev database only.
+- For verbose output, run `pnpm exec vitest run src/tests/habitStatus.test.ts --reporter=verbose`.

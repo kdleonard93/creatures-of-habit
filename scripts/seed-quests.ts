@@ -4,29 +4,12 @@
  * Script to seed quest templates into the database
  */
 
-import 'dotenv/config';
-import { createClient } from '@libsql/client';
 import { drizzle } from 'drizzle-orm/libsql';
+import { createScriptClient } from './lib/dbTarget';
 import * as schema from '../src/lib/server/db/schema';
 
 // Target the local database by default. Pass --remote to seed Turso.
-const remote = process.argv.includes('--remote');
-const dbUrl = remote
-    ? process.env.TURSO_DATABASE_URL
-    : process.env.LOCAL_DATABASE_URL || 'file:local.db';
-const authToken = remote ? process.env.TURSO_AUTH_TOKEN : undefined;
-
-if (!dbUrl) {
-    console.error('Missing database URL. Set LOCAL_DATABASE_URL, or TURSO_DATABASE_URL with --remote.');
-    process.exit(1);
-}
-if (remote && !authToken) {
-    console.error('--remote requires TURSO_AUTH_TOKEN.');
-    process.exit(1);
-}
-
-console.log(`Target database: ${dbUrl}`);
-const client = createClient({ url: dbUrl, ...(authToken ? { authToken } : {}) });
+const { client } = createScriptClient();
 const db = drizzle(client, { schema });
 
 const { questTemplates } = schema;

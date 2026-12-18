@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NotificationManager } from '../../lib/notifications/NotificationManager';
-import { EmailNotificationPlugin } from '../../lib/plugins/EmailNotificationPlugin';
+import type { NotificationPlugin } from '../../lib/notifications/NotificationManager';
 import { get } from 'svelte/store';
 import { notifications } from '../../lib/notifications/NotificationStore';
 import { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
@@ -108,8 +108,7 @@ describe('NotificationManager', () => {
     });
     
     it('should work with plugins', async () => {
-        // Create mock plugin
-        const emailPlugin = new EmailNotificationPlugin();
+        const emailPlugin: NotificationPlugin = { send: () => {} };
         
         // Spy on plugin method
         const emailSpy = vi.spyOn(emailPlugin, 'send');

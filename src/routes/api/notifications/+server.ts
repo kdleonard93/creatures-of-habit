@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { sendNotification } from '$lib/server/services/notificationService';
 import type { NotificationChannel, NotificationCategory } from '$lib/types';
 
@@ -10,8 +11,22 @@ export const POST: RequestHandler = async (event) => {
         return json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { type, channel, category, subject, message, habitTitle } = body;
+    await rateLimit(event, RateLimitPresets.NOTIFICATION, perUserKey('notifications'));
+
+    let body: Record<string, unknown>;
+    try {
+        body = (await request.json()) ?? {};
+    } catch {
+        return json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    const { type, channel, category, subject, message, habitTitle } = body as {
+        type?: string;
+        channel?: NotificationChannel;
+        category?: NotificationCategory;
+        subject?: string;
+        message?: string;
+        habitTitle?: string;
+    };
 
     let notificationChannel: NotificationChannel;
     let notificationCategory: NotificationCategory | undefined;
@@ -24,7 +39,7 @@ export const POST: RequestHandler = async (event) => {
             notificationChannel = 'email';
             notificationCategory = 'reminder';
         } else {
-            notificationChannel = type;
+            notificationChannel = type as NotificationChannel;
         }
     } else {
         return json(
@@ -33,11 +48,15 @@ export const POST: RequestHandler = async (event) => {
         );
     }
 
-    if (!subject || !message) {
+    if (!subject || !message || typeof subject !== 'string' || typeof message !== 'string') {
         return json(
             { error: 'Missing required fields: subject, message' },
             { status: 400 }
         );
+    }
+
+    if (subject.length > 200 || message.length > 2000 || (habitTitle && String(habitTitle).length > 200)) {
+        return json({ error: 'Notification content is too long' }, { status: 400 });
     }
 
     const validChannels: NotificationChannel[] = ['email', 'push', 'in-app'];

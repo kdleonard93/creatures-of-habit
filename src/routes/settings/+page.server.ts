@@ -6,6 +6,8 @@ import { user, userPreferences } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '$lib/utils/password';
 import { invalidateOtherSessionsAndReissueCookie } from '$lib/server/auth';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
+import { validateNewPassword } from '$lib/shared/validation/password';
 
 export const load: PageServerLoad = async ({ locals }) => {
     const authSession = await locals.auth();
@@ -30,6 +32,8 @@ export const actions: Actions = {
             return fail(401, { message: 'Unauthorized' });
         }
 
+        await rateLimit(event, RateLimitPresets.PASSWORD_CHANGE, perUserKey('password-change'));
+
         const data = await request.formData();
         const currentPassword = data.get('currentPassword');
         const newPassword = data.get('newPassword');
@@ -38,8 +42,9 @@ export const actions: Actions = {
             return fail(400, { message: 'Missing required fields' });
         }
 
-        if (newPassword.toString().length < 8) {
-            return fail(400, { message: 'Password must be at least 8 characters long' });
+        const policyError = validateNewPassword(newPassword.toString());
+        if (policyError) {
+            return fail(400, { message: policyError });
         }
 
         const foundUser = await db.query.user.findFirst({

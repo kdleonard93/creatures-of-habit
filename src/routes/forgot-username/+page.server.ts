@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { Resend } from "resend";
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { escapeHtml } from '$lib/utils/html';
+import { captureServerException } from '$lib/server/observability';
 
 const resendToken = process.env.RESEND_API_KEY;
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
@@ -74,14 +75,22 @@ export const actions = {
         // See docs/audit-backlog.md A-4.
         if (error) {
           console.error('Failed to send username email:', error);
+          captureServerException(new Error(`Resend send failed: ${error.message}`), {
+            operation: 'auth.forgot_username_email',
+            resend_error: error.name
+          });
           return fail(500, { message: 'Failed to send email. Please try again later.' });
         }
       } catch (error) {
         console.error('Failed to send username email:', error);
+        captureServerException(error, { operation: 'auth.forgot_username_email' });
         return fail(500, { message: 'Failed to send email. Please try again later.' });
       }
     } else {
       console.info('Email sending skipped - Resend API key not configured');
+      captureServerException(new Error('RESEND_API_KEY is not configured'), {
+        operation: 'auth.forgot_username_email'
+      });
       return fail(500, { message: 'Email service not configured. Please contact support.' });
     }
 

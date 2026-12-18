@@ -6,6 +6,9 @@ import * as table from '$lib/server/db/schema';
 import { verifyPassword, hashPassword } from '$lib/utils/password';
 import { eq } from 'drizzle-orm';
 import { invalidateOtherSessionsAndReissueCookie } from '$lib/server/auth';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
+import { validateNewPassword } from '$lib/shared/validation/password';
+import { captureServerException } from '$lib/server/observability';
 
 export const load: PageServerLoad = async ({ locals }) => {
     if (!locals.session) {
@@ -18,33 +21,34 @@ export const actions = {
     default: async (event) => {
         const { request, locals } = event;
         if (!locals.session) {
-            console.info('No session found, redirecting to login');
             throw redirect(302, '/login');
         }
+
+        await rateLimit(event, RateLimitPresets.PASSWORD_CHANGE, perUserKey('password-change'));
 
         const formData = await request.formData();
         const currentPassword = formData.get('currentPassword');
         const newPassword = formData.get('newPassword');
         const confirmPassword = formData.get('confirmPassword');
 
-        console.info('Password change attempt for user:', locals.session.userId);
-
         if (!currentPassword || !newPassword || !confirmPassword) {
-            console.info('Missing required fields');
             return fail(400, {
                 message: 'All fields are required'
             });
         }
 
         if (newPassword !== confirmPassword) {
-            console.info('Passwords do not match');
             return fail(400, {
                 message: 'New passwords do not match'
             });
         }
 
+        const policyError = validateNewPassword(newPassword.toString());
+        if (policyError) {
+            return fail(400, { message: policyError });
+        }
+
         try {
-            // Get user from database
             const [user] = await db
                 .select({
                     id: table.user.id,
@@ -53,15 +57,12 @@ export const actions = {
                 .from(table.user)
                 .where(eq(table.user.id, locals.session.userId));
 
-            console.info('User found:', user ? 'yes' : 'no');
-
             if (!user) {
                 return fail(404, {
                     message: 'User not found'
                 });
             }
 
-            // Verify current password
             const validPassword = await verifyPassword(user.passwordHash, currentPassword.toString());
             if (!validPassword) {
                 return fail(400, {
@@ -69,10 +70,8 @@ export const actions = {
                 });
             }
 
-            // Hash new password
             const newHashedPassword = await hashPassword(newPassword.toString());
 
-            // Update password in database
             await db
                 .update(table.user)
                 .set({ passwordHash: newHashedPassword })
@@ -82,14 +81,13 @@ export const actions = {
             // the settings page. See docs/audit-backlog.md A-1.
             await invalidateOtherSessionsAndReissueCookie(event, locals.session.userId, locals.session);
 
-            console.info('Password updated successfully');
-
             return {
                 success: true,
                 message: 'Password updated successfully'
             };
         } catch (error) {
             console.error('Password update error:', error);
+            captureServerException(error, { operation: 'settings.password_change' });
             return fail(500, {
                 message: 'An error occurred while updating your password'
             });
