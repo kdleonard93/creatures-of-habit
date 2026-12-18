@@ -12,9 +12,14 @@ export const POST = async (event: RequestEvent) => {
 		windowMs: 60 * 60 * 1000
 	});
 	
-	const { email } = await event.request.json();
-	
-	if (!email) {
+	let email: unknown;
+	try {
+		({ email } = (await event.request.json()) ?? {});
+	} catch {
+		return json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
+	}
+
+	if (!email || typeof email !== 'string') {
 		return json({ success: false, error: 'Email is required' }, { status: 400 });
 	}
 	

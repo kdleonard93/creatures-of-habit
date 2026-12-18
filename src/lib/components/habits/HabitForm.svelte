@@ -6,6 +6,7 @@
 	import * as Select from '$lib/components/ui/select';
 	import type { Selected } from 'bits-ui';
 	import type { HabitData, HabitFrequency, HabitDifficulty } from '$lib/types';
+	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 
 	const {
 		onSubmit,
@@ -22,7 +23,8 @@
 		description: '',
 		frequency: 'daily',
 		difficulty: 'medium' as const,
-		startDate: new Date().toISOString().split('T')[0],
+		// Local day, not UTC: in the evening the UTC date is already tomorrow.
+		startDate: getDateOnlyInTimeZone(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone),
 		categoryId: categories?.[0]?.id, // Set default category if available
 		customFrequency: {
 			days: []

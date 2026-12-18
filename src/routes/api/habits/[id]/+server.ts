@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { habit, habitCategory, habitFrequency } from '$lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
@@ -8,6 +9,7 @@ import {
 	habitArchiveSchema,
 	firstZodMessage
 } from '$lib/server/validation/habit';
+import { captureServerException } from '$lib/server/observability';
 
 /** A provided category must belong to the session user. See S-1. */
 async function categoryBelongsToUser(categoryId: string, userId: string): Promise<boolean> {
@@ -51,12 +53,15 @@ export const GET = (async ({ locals, params }) => {
        return json({ habit: foundHabit });
    } catch (error) {
        console.error('Error fetching habit:', error);
+       captureServerException(error, { operation: 'habits.get' });
        return json({ error: 'Failed to fetch habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;
 
 // PUT - Update a habit
-export const PUT = (async ({ locals, params, request }) => {
+export const PUT = (async (event) => {
+   const { locals, params, request } = event;
+   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
    const session = await locals.auth();
    
    if (!session?.user) {
@@ -146,12 +151,15 @@ export const PUT = (async ({ locals, params, request }) => {
        return json({ habit: updatedHabit });
    } catch (error) {
        console.error('Error updating habit:', error);
+       captureServerException(error, { operation: 'habits.update' });
        return json({ error: 'Failed to update habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;
 
 // DELETE - Soft delete a habit
-export const DELETE = (async ({ locals, params }) => {
+export const DELETE = (async (event) => {
+   const { locals, params } = event;
+   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
    const session = await locals.auth();
    
    if (!session?.user) {
@@ -174,6 +182,7 @@ export const DELETE = (async ({ locals, params }) => {
        return json({ success: true });
    } catch (error) {
        console.error('Error deleting habit:', error);
+       captureServerException(error, { operation: 'habits.archive' });
        return json({ error: 'Failed to delete habit' }, { status: 500 });
    }
 }) satisfies RequestHandler;

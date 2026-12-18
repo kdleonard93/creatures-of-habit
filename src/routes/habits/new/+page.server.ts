@@ -36,7 +36,6 @@ export const load: PageServerLoad = async ({ locals, fetch }) => {
             }
 
             const data = await response.json();
-            console.info('Created categories:', data.categories);
             return {
                 categories: data.categories
             };

@@ -1,11 +1,15 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { questInstances, questQuestions, questAnswers } from '$lib/server/db/schema';
 import { and, eq } from 'drizzle-orm';
 import * as auth from '$lib/server/auth';
+import { captureServerException } from '$lib/server/observability';
 
-export const GET: RequestHandler = async ({ params, cookies }) => {
+export const GET: RequestHandler = async (event) => {
+    const { params, cookies } = event;
+    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
         const sessionId = cookies.get(auth.sessionCookieName);
         if (!sessionId) {
@@ -62,6 +66,7 @@ export const GET: RequestHandler = async ({ params, cookies }) => {
         });
     } catch (error) {
         console.error('Error getting quest progress:', error);
+        captureServerException(error, { operation: 'quests.progress' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };

@@ -4,6 +4,7 @@ import { spendStatBoostPoints, QuestError } from '$lib/server/services/questServ
 import { logger } from '$lib/utils/logger';
 import * as auth from '$lib/server/auth';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
     await rateLimit(event, RateLimitPresets.API);
@@ -36,8 +37,8 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Stat and points are required' }, { status: 400 });
         }
 
-        if (typeof points !== 'number' || points <= 0) {
-            return json({ error: 'Points must be a positive number' }, { status: 400 });
+        if (typeof points !== 'number' || !Number.isInteger(points) || points <= 0) {
+            return json({ error: 'Points must be a positive whole number' }, { status: 400 });
         }
 
         if (source !== undefined && source !== 'boost' && source !== 'level') {
@@ -60,6 +61,7 @@ export const POST: RequestHandler = async (event) => {
         logger.error('Error boosting stat:', {
             error: error instanceof Error ? error.message : String(error)
         });
+        captureServerException(error, { operation: 'character.boost_stat' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };

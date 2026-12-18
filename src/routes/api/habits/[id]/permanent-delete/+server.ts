@@ -1,10 +1,14 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { habit } from '$lib/server/db/schema';
 import { eq, and } from 'drizzle-orm';
+import { captureServerException } from '$lib/server/observability';
 
-export const DELETE = (async ({ locals, params }) => {
+export const DELETE = (async (event) => {
+    const { locals, params } = event;
+    await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
     const session = await locals.auth();
     
     if (!session?.user) {
@@ -22,6 +26,7 @@ export const DELETE = (async ({ locals, params }) => {
         return json({ success: true });
     } catch (error) {
         console.error('Error permanently deleting habit:', error);
+        captureServerException(error, { operation: 'habits.permanent_delete' });
         return json({ error: 'Failed to delete habit' }, { status: 500 });
     }
 }) satisfies RequestHandler;

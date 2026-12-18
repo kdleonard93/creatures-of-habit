@@ -27,10 +27,11 @@ function getXpRequiredForLevel(level: number): number {
 - `GROWTH_EXPONENT` controls how sharply XP requirements increase.
 - We use `level - 1` so that level 1 always starts at 0 XP.
 
-This formula is implemented in both:
+This formula is implemented once in the shared module:
 
-- `src/lib/server/xp/calculations.ts`
-- `src/lib/client/xp/calculations.ts`
+- `src/lib/shared/xp/calculations.ts` (single source of truth)
+- `src/lib/server/xp/calculations.ts` (re-export)
+- `src/lib/client/xp/calculations.ts` (re-export)
 
 ## Sample Progression
 
@@ -57,7 +58,9 @@ Observations:
 
 ## Helper Functions
 
-All helpers live alongside the formula in `src/lib/server/xp/calculations.ts` and `src/lib/client/xp/calculations.ts`.
+All helpers live alongside the formula in `src/lib/shared/xp/calculations.ts`, re-exported by `src/lib/server/xp` and `src/lib/client/xp`. Keep server and client imports pointed at the shared module or its re-exports; do not add another implementation.
+
+The curve shape itself is still awaiting owner validation (monotonicity, pacing, and no level cap); see `docs/open-questions.md`.
 
 ### `getXpRequiredForLevel(level)`
 
@@ -152,9 +155,9 @@ pnpm test -- src/tests/utils/calculations.test.ts
 
 ## Migration Notes
 
-If XP formulas change again in the future:
+If XP formulas change in the future:
 
-- Keep server and client formulas in sync.
+- Change the shared module only and keep the server/client re-exports.
 - Update this document with the new progression table.
-- Update `calculations.test.ts` to match new expected thresholds.
+- Update `src/tests/utils/calculations.test.ts` to match new expected thresholds.
 - Consider whether existing user XP should be remapped or if level shifts are acceptable.

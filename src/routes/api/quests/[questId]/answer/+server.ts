@@ -1,10 +1,14 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { answerQuestion, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
 import * as auth from '$lib/server/auth';
+import { captureServerException } from '$lib/server/observability';
 
-export const POST: RequestHandler = async ({ params, request, cookies }) => {
+export const POST: RequestHandler = async (event) => {
+    const { params, request, cookies } = event;
+    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
         const sessionId = cookies.get(auth.sessionCookieName);
         if (!sessionId) {
@@ -53,6 +57,7 @@ export const POST: RequestHandler = async ({ params, request, cookies }) => {
             error: error instanceof Error ? error.message : String(error),
             questId: params.questId
         });
+        captureServerException(error, { operation: 'quests.answer' });
         return json({ error: 'Internal server error' }, { status: 500 });
     }
 };

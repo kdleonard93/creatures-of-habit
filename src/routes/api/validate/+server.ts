@@ -4,6 +4,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
 import { eq, sql } from 'drizzle-orm';
+import { captureServerException } from '$lib/server/observability';
 
 // Rate limiting implementation
 const rateLimiter = {
@@ -144,6 +145,7 @@ export const GET = async (event: RequestEvent) => {
     }
   } catch (error) {
     console.error('Validation error:', error);
+    captureServerException(error, { operation: 'validate' });
 
     return json(
       { 

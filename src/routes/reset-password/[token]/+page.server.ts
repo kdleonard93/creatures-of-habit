@@ -5,6 +5,9 @@ import { hashPassword } from '$lib/utils/password';
 import { db } from '$lib/server/db';
 import * as table from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
+import { validateNewPassword } from '$lib/shared/validation/password';
+import { captureServerException } from '$lib/server/observability';
 
 export const load: PageServerLoad = async ({ params }) => {
   // Validate token on page load
@@ -24,7 +27,11 @@ export const load: PageServerLoad = async ({ params }) => {
 };
 
 export const actions = {
-  default: async ({ request, params }) => {
+  default: async (event) => {
+    const { request, params } = event;
+    // Keyed per client, not per path, since the path contains the token.
+    await rateLimit(event, RateLimitPresets.AUTH, perUserKey('reset-password'));
+
     const formData = await request.formData();
     const password = formData.get('password') as string | null;
     const confirmPassword = formData.get('confirmPassword') as string | null;
@@ -33,8 +40,9 @@ export const actions = {
       return fail(400, { message: 'All fields are required' });
     }
     
-    if (password.length < 8) {
-      return fail(400, { message: 'Password must be at least 8 characters long' });
+    const policyError = validateNewPassword(password);
+    if (policyError) {
+      return fail(400, { message: policyError });
     }
     
     if (password !== confirmPassword) {
@@ -67,6 +75,7 @@ export const actions = {
       await auth.invalidatePasswordResetToken(tokenId);
     } catch (error) {
       console.error('Password reset error:', error);
+      captureServerException(error, { operation: 'auth.reset_password' });
       return fail(500, { message: 'An error occurred. Please try again.' });
     }
     
