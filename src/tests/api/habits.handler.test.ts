@@ -388,13 +388,13 @@ describe('habits API handlers (real)', () => {
 		expect(isUniqueConstraintError(duplicate)).toBe(true);
 	});
 
-	it('resets the streak after a missed day', async () => {
+	it('resets the streak and does not apply the old streak XP bonus after a missed day', async () => {
 		const created = await POST(
 			createRequestEvent({
 				method: 'POST',
 				url: '/api/habits',
 				user,
-				body: { title: 'Journal', difficulty: 'easy', frequency: 'daily', startDate: '2026-01-01' }
+				body: { title: 'Journal', difficulty: 'hard', frequency: 'daily', startDate: '2026-01-01' }
 			})
 		);
 		const { habit: createdHabit } = await created.json();
@@ -403,7 +403,7 @@ describe('habits API handlers (real)', () => {
 		const threeDaysAgo = addDays(today, -3);
 		await testDb.db
 			.update(habitStreak)
-			.set({ currentStreak: 3, longestStreak: 5, lastCompletedAt: `${threeDaysAgo} 12:00:00` })
+			.set({ currentStreak: 10, longestStreak: 10, lastCompletedAt: `${threeDaysAgo} 12:00:00` })
 			.where(eq(habitStreak.habitId, createdHabit.id));
 
 		const response = await completeHabit(
@@ -415,13 +415,49 @@ describe('habits API handlers (real)', () => {
 			})
 		);
 		expect(response.status).toBe(200);
+		const body = await response.json();
+		// Hard base XP is 40; a broken 10-day streak must NOT pay the 1.5x (60 XP) bonus.
+		expect(body.experienceEarned).toBe(40);
 
 		const [streak] = await testDb.db
 			.select()
 			.from(habitStreak)
 			.where(eq(habitStreak.habitId, createdHabit.id));
 		expect(streak.currentStreak).toBe(1);
-		expect(streak.longestStreak).toBe(5);
+		expect(streak.longestStreak).toBe(10);
+	});
+
+	it('rejects completing archived, inactive, not-yet-started, or ended habits', async () => {
+		const today = toDateOnly(new Date());
+		const archived = await seedHabit(testDb.db, user.id, { title: 'Archived', isArchived: true });
+		const inactive = await seedHabit(testDb.db, user.id, { title: 'Inactive', isActive: false });
+		const future = await seedHabit(testDb.db, user.id, {
+			title: 'Future',
+			startDate: addDays(today, 2)
+		});
+		const ended = await seedHabit(testDb.db, user.id, {
+			title: 'Ended',
+			startDate: '2026-01-01',
+			endDate: addDays(today, -1)
+		});
+
+		for (const [target, expected] of [
+			[archived, /archived/i],
+			[inactive, /not active/i],
+			[future, /not started/i],
+			[ended, /ended/i]
+		] as const) {
+			const res = await completeHabit(
+				createRequestEvent({
+					method: 'POST',
+					url: `/api/habits/${target.id}/complete`,
+					params: { id: target.id },
+					user
+				})
+			);
+			expect(res.status).toBe(400);
+			expect((await res.json()).error).toMatch(expected);
+		}
 	});
 
 	it('rejects completing a weekly habit on a non-assigned day', async () => {

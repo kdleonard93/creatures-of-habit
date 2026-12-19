@@ -64,16 +64,32 @@ describe('dashboard/+page.server.ts', () => {
 		});
 
 		const data = (await load(event as never)) as {
-			user: { id: string };
+			user: Record<string, unknown>;
 			creature: { name: string } | null;
 			habits: Array<{ title: string }>;
 			progressStats: { total: number; completed: number };
 		};
 
 		expect(data.user.id).toBe(user.id);
+		expect(data.user).not.toHaveProperty('passwordHash');
+		expect(data.user).not.toHaveProperty('isAdmin');
 		expect(data.creature?.name).toBe('Sparky');
 		expect(data.habits).toHaveLength(1);
 		expect(data.habits[0].title).toBe('Read a book');
 		expect(data.progressStats.total).toBe(1);
+	});
+
+	it('load throws 404 (not 500) when the session user row is missing', async () => {
+		const event = createRequestEvent({
+			url: '/dashboard',
+			user: {
+				id: 'missing-user-id',
+				username: 'ghost',
+				email: 'ghost@example.com',
+				emailVerified: true
+			}
+		});
+
+		await expect(load(event as never)).rejects.toMatchObject({ status: 404 });
 	});
 });

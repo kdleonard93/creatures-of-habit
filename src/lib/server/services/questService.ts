@@ -59,8 +59,12 @@ export async function getDailyQuest(userId: string) {
     
     // Check if user already has a quest for today
     const existingQuest = await db
-        .select()
+        .select({
+            quest: questInstances,
+            difficulty: questTemplates.difficulty
+        })
         .from(questInstances)
+        .leftJoin(questTemplates, eq(questInstances.templateId, questTemplates.id))
         .where(
             and(
                 eq(questInstances.userId, userId),
@@ -71,7 +75,10 @@ export async function getDailyQuest(userId: string) {
         .limit(1);
 
     if (existingQuest.length > 0) {
-        return existingQuest[0];
+        return {
+            ...existingQuest[0].quest,
+            difficulty: existingQuest[0].difficulty ?? null
+        };
     }
 
     // Generate a new quest for today
@@ -111,7 +118,10 @@ async function generateDailyQuest(userId: string) {
     // Generate 5 questions for this quest
     await generateQuestQuestions(questInstance.id, userId);
 
-    return questInstance;
+    return {
+        ...questInstance,
+        difficulty: template.difficulty
+    };
 }
 
 /**

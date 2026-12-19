@@ -17,8 +17,16 @@ export function isPostHogProxyPath(pathname: string): boolean {
 // /ingest/static and /ingest/array go to the assets host; everything else to ingestion.
 export function resolvePostHogUpstream(url: URL): URL {
 	const path = url.pathname.slice(POSTHOG_PROXY_PATH.length) || '/';
+	// Block protocol-relative (//host) and backslash paths that override the base origin.
+	if (!path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
+		throw new Error('Invalid PostHog proxy path');
+	}
 	const isAsset = path.startsWith('/static/') || path.startsWith('/array/');
-	const upstream = new URL(path, isAsset ? POSTHOG_ASSETS_HOST : POSTHOG_INGEST_HOST);
+	const base = isAsset ? POSTHOG_ASSETS_HOST : POSTHOG_INGEST_HOST;
+	const upstream = new URL(path, base);
+	if (upstream.origin !== base) {
+		throw new Error('Invalid PostHog proxy upstream origin');
+	}
 	upstream.search = url.search;
 	return upstream;
 }
@@ -27,7 +35,12 @@ export async function proxyToPostHog(
 	event: RequestEvent,
 	fetchImpl: typeof fetch = fetch
 ): Promise<Response> {
-	const upstream = resolvePostHogUpstream(event.url);
+	let upstream: URL;
+	try {
+		upstream = resolvePostHogUpstream(event.url);
+	} catch {
+		return new Response(null, { status: 400 });
+	}
 
 	const headers = new Headers(event.request.headers);
 	for (const name of STRIPPED_REQUEST_HEADERS) {
