@@ -7,7 +7,7 @@
     }
 
     const requirements: Requirement[] = [
-        { regex: /.{6,}/, text: 'At least 6 characters long' },
+        { regex: /.{8,}/, text: 'At least 8 characters long' },
         { regex: /[A-Z]/, text: 'Contains uppercase letter' },
         { regex: /[a-z]/, text: 'Contains lowercase letter' },
         { regex: /[0-9]/, text: 'Contains number' },

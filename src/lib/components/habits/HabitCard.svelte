@@ -63,7 +63,12 @@
 		{/if}
 		
 		{#if !habit.isActiveToday}
-			<HabitCountdown nextActiveDate={habit.nextActiveDate} isActive={habit.isActiveToday} />
+			{#if habit.nextActiveDate}
+				<HabitCountdown nextActiveDate={habit.nextActiveDate} isActive={habit.isActiveToday} />
+			{/if}
+			{#if habit.availabilityMessage && (!habit.nextActiveDate || !habit.completedToday)}
+				<p class="text-xs md:text-sm text-muted-foreground">{habit.availabilityMessage}</p>
+			{/if}
 		{/if}
 		
 		<div class="flex flex-wrap gap-2">

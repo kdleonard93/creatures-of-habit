@@ -47,6 +47,34 @@ describe('QuestCard (rendered)', () => {
 		expect(hard.container.textContent).toContain('Hard');
 	});
 
+	it('prefers explicit template difficulty over expRewardBase fallback', () => {
+		const easy = render(QuestCard, {
+			props: { quest: { ...baseQuest, difficulty: 'easy' as const, expRewardBase: 50 } }
+		});
+		expect(easy.container.textContent).toContain('Easy');
+		easy.unmount();
+
+		const hard = render(QuestCard, {
+			props: { quest: { ...baseQuest, difficulty: 'hard' as const, expRewardBase: 50 } }
+		});
+		expect(hard.container.textContent).toContain('Hard');
+	});
+
+	it('shows both stat boost points when 3+ answers are correct and all stat checks pass', () => {
+		render(QuestCard, {
+			props: {
+				quest: {
+					...baseQuest,
+					status: 'completed' as const,
+					correctAnswers: 4,
+					statChecksPassed: 5
+				}
+			}
+		});
+
+		expect(screen.getByText(/Up to 2 Stat Boost Points \(capped at 20 banked\)/)).toBeInTheDocument();
+	});
+
 	it('calls onActivate when starting an available quest', async () => {
 		const onActivate = vi.fn();
 		render(QuestCard, { props: { quest: baseQuest, onActivate } });

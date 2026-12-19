@@ -69,13 +69,35 @@ describe('GET /api/validate (real handler)', () => {
 		expect(body).toEqual({ available: true });
 	});
 
-	it('reports an existing email as unavailable', async () => {
+	it('reports an existing email as unavailable regardless of case', async () => {
 		await seedUser(testDb.db, { email: 'taken@example.com', username: 'takenuser' });
 
-		const response = await GET(request('email', 'taken@example.com'));
-		expect(response.status).toBe(200);
-		const body = await response.json();
-		expect(body).toEqual({ available: false });
+		const lower = await GET(request('email', 'taken@example.com', '10.4.4.5'));
+		expect(lower.status).toBe(200);
+		expect(await lower.json()).toEqual({ available: false });
+
+		const mixed = await GET(request('email', 'Taken@Example.COM', '10.4.4.6'));
+		expect(mixed.status).toBe(200);
+		expect(await mixed.json()).toEqual({ available: false });
+	});
+
+	it('respects x-forwarded-for when TRUST_PROXY is true', async () => {
+		const previous = process.env.TRUST_PROXY;
+		process.env.TRUST_PROXY = 'true';
+		try {
+			const proxyEvent = createRequestEvent({
+				method: 'GET',
+				url: '/api/validate?type=username&value=proxiedname',
+				clientAddress: '127.0.0.1',
+				headers: { 'x-forwarded-for': '198.51.100.42' }
+			});
+			const response = await GET(proxyEvent);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({ available: true });
+		} finally {
+			if (previous === undefined) delete process.env.TRUST_PROXY;
+			else process.env.TRUST_PROXY = previous;
+		}
 	});
 
 	it('reports username availability against the user table', async () => {
