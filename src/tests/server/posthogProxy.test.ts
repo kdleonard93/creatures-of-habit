@@ -66,4 +66,16 @@ describe('PostHog reverse proxy', () => {
 		const response = await proxyToPostHog(event, fetchImpl as unknown as typeof fetch);
 		expect(response.status).toBe(502);
 	});
+
+	it('rejects protocol-relative and backslash paths to prevent SSRF', async () => {
+		expect(() => resolvePostHogUpstream(new URL('http://localhost/ingest//evil.com/steal'))).toThrow();
+		expect(() => resolvePostHogUpstream(new URL('http://localhost/ingest/\\evil.com/steal'))).toThrow();
+
+		const fetchImpl = vi.fn();
+		const event = createRequestEvent({ method: 'GET', url: '/ingest//169.254.169.254/latest/meta-data/' });
+		const response = await proxyToPostHog(event, fetchImpl as unknown as typeof fetch);
+
+		expect(response.status).toBe(400);
+		expect(fetchImpl).not.toHaveBeenCalled();
+	});
 });

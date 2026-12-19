@@ -2,7 +2,8 @@
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
 	import { Button } from "$lib/components/ui/button";
 	import { Badge } from "$lib/components/ui/badge";
-	import type { CreatureStats } from "$lib/types"
+	import { calculateStatCheckChance } from "$lib/shared/stats";
+	import type { CreatureStats } from "$lib/types";
 
 	interface QuestionData {
 		id: string;
@@ -14,6 +15,7 @@
 		order: number;
 	}
 
+	type QuestUserStats = CreatureStats & { baseStats?: CreatureStats };
 
 	const { 
 		question, 
@@ -24,15 +26,19 @@
 		isAnswering = false 
 	} = $props<{
 		question: QuestionData;
-		userStats: CreatureStats;
+		userStats: QuestUserStats;
 		questionNumber: number;
 		totalQuestions: number;
 		onAnswer: (choice: 'A' | 'B') => void;
 		isAnswering?: boolean;
 	}>();
 
-	const userStatValue = $derived(userStats[question.requiredStat as keyof CreatureStats] || 0);
-	const successChance = $derived(Math.min(Math.max((userStatValue / question.difficultyThreshold) * 100, 10), 90));
+	// Server stat checks roll against base stats; prefer baseStats when present.
+	const statSource = $derived(userStats.baseStats ?? userStats);
+	const userStatValue = $derived(statSource[question.requiredStat as keyof CreatureStats] || 0);
+	const successChance = $derived(
+		calculateStatCheckChance(userStatValue, question.difficultyThreshold) * 100
+	);
 	const statLabel = $derived(
 		question?.requiredStat
 			? question.requiredStat.charAt(0).toUpperCase() + question.requiredStat.slice(1)

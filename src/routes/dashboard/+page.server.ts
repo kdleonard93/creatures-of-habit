@@ -1,4 +1,4 @@
-import { redirect, error } from '@sveltejs/kit';
+import { redirect, error, isHttpError } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { user, creature, habit, habitFrequency, habitCategory, habitCompletion } from '$lib/server/db/schema';
@@ -22,9 +22,17 @@ export const load: PageServerLoad = async ({ locals }) => {
     }
 
     try {
-        // Get user's full info
+        // Select only safe profile fields so passwordHash is never serialized to the client.
         const userInfo = await db
-            .select()
+            .select({
+                id: user.id,
+                email: user.email,
+                username: user.username,
+                age: user.age,
+                createdAt: user.createdAt,
+                emailVerified: user.emailVerified,
+                timezone: user.timezone
+            })
             .from(user)
             .where(eq(user.id, session.user.id))
             .then(rows => rows[0]);
@@ -161,6 +169,9 @@ export const load: PageServerLoad = async ({ locals }) => {
             progressStats
         };
     } catch (err) {
+        if (isHttpError(err)) {
+            throw err;
+        }
         if (err instanceof DailyTrackerError) {
             logger.error(`Dashboard tracker error: ${err.message}`, { code: err.code });
             throw error(err.statusCode, { message: err.message });
