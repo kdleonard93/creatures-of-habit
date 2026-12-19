@@ -3,7 +3,7 @@ import { NotificationManager } from '../../lib/notifications/NotificationManager
 import type { NotificationPlugin } from '../../lib/notifications/NotificationManager';
 import { get } from 'svelte/store';
 import { notifications } from '../../lib/notifications/NotificationStore';
-import { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
+import type { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
 
 // Mock the browser Notification API
 class MockNotification {
@@ -107,6 +107,18 @@ describe('NotificationManager', () => {
         expect(getStoreNotifications().length).toBe(0);
     });
     
+    it('does not request browser permission on construction, only via ensurePermission', async () => {
+        MockNotification.permission = 'default';
+        MockNotification.requestPermission.mockClear();
+
+        const fresh = new NotificationManager(new MockNotificationBackend());
+        expect(MockNotification.requestPermission).not.toHaveBeenCalled();
+
+        await fresh.ensurePermission();
+        expect(MockNotification.requestPermission).toHaveBeenCalledOnce();
+        MockNotification.permission = 'granted';
+    });
+
     it('should work with plugins', async () => {
         const emailPlugin: NotificationPlugin = { send: () => {} };
         

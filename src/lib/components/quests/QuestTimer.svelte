@@ -5,7 +5,7 @@
 
     const { 
         showIcon = true,
-        className = ''
+        class: className = ''
     } = $props<{
         showIcon?: boolean;
         class?: string;

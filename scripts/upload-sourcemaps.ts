@@ -4,10 +4,26 @@
  * Needs POSTHOG_CLI_API_KEY and POSTHOG_CLI_PROJECT_ID; skips without the key.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 const CLI_VERSION = '0.20.2';
 const CLIENT_DIR = 'build/client';
+
+function removeSourceMaps(dir: string): number {
+	if (!existsSync(dir)) return 0;
+	let removed = 0;
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const fullPath = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			removed += removeSourceMaps(fullPath);
+		} else if (entry.name.endsWith('.map')) {
+			rmSync(fullPath, { force: true });
+			removed += 1;
+		}
+	}
+	return removed;
+}
 
 if (!process.env.POSTHOG_CLI_API_KEY) {
 	console.log('Source map upload skipped: POSTHOG_CLI_API_KEY is not set.');
@@ -43,7 +59,16 @@ const args = [
 ];
 
 console.log(`Uploading source maps from ${CLIENT_DIR}${release ? ` for release ${release}` : ''}...`);
-const result = spawnSync('pnpm', args, { stdio: 'inherit' });
+let result: ReturnType<typeof spawnSync>;
+try {
+	result = spawnSync('pnpm', args, { stdio: 'inherit' });
+} finally {
+	// Guarantee no .map files remain publicly served even if upload fails.
+	const leftover = removeSourceMaps(CLIENT_DIR);
+	if (leftover > 0) {
+		console.log(`Cleaned up ${leftover} leftover source map file(s) from ${CLIENT_DIR}.`);
+	}
+}
 
 if (result.status !== 0) {
 	// Don't block the deploy; errors still arrive, just minified.

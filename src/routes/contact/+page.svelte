@@ -5,6 +5,7 @@
     import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
     import { Label } from "$lib/components/ui/label";
     import { toast } from 'svelte-sonner';
+    import { toastActionError } from '$lib/client/formToast';
     import type {ContactFormData} from "$lib/types";
     import { captureClientEvent } from '$lib/client/analytics';
 
@@ -38,6 +39,10 @@
                     isSubmitting = true;
                     return async ({ result, update }) => {
                         isSubmitting = false;
+                        if (result.type === 'error') {
+                            toastActionError(result, 'Failed to send message.');
+                            return;
+                        }
                         if (result.type === 'success') {
                             // No PII: domain only.
                             captureClientEvent('contact_form_submitted', {

@@ -70,7 +70,7 @@ export const actions = {
     try {
       // Send email using Resend
       if (resend) {
-        await resend.emails.send({
+        const { error: sendError } = await resend.emails.send({
           from: `Contact Form <${SENDER_EMAIL}>`,
           to: "contact@digitaldopamine.dev",
           // Fixed, non-interpolated subject. The visitor's name never reaches a header.
@@ -80,6 +80,13 @@ export const actions = {
           text: `Name: ${name}\nEmail: ${email}\n\n${message}`,
           replyTo: email,
         });
+        if (sendError) {
+          throw new Error(
+            typeof sendError === "string"
+              ? sendError
+              : sendError.message || "Failed to send contact email"
+          );
+        }
       } else {
         console.info('Email sending skipped - Resend API key not configured');
       }

@@ -2,7 +2,6 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { spendStatBoostPoints, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
-import * as auth from '$lib/server/auth';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
 
@@ -10,13 +9,8 @@ export const POST: RequestHandler = async (event) => {
     await rateLimit(event, RateLimitPresets.API);
 
     try {
-        const sessionId = event.cookies.get(auth.sessionCookieName);
-        if (!sessionId) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const { user } = await auth.validateSessionToken(sessionId);
-        if (!user) {
+        const session = await event.locals.auth();
+        if (!session?.user) {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -46,7 +40,7 @@ export const POST: RequestHandler = async (event) => {
         }
 
         const result = await spendStatBoostPoints(
-            user.id,
+            session.user.id,
             stat as string,
             points,
             (source as 'boost' | 'level' | undefined) ?? 'boost'

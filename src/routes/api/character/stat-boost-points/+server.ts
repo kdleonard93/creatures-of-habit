@@ -3,7 +3,6 @@ import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { creatureStats, creature } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
-import * as auth from '$lib/server/auth';
 import { creatureEquipment } from '$lib/server/db/schema';
 import { getEffectiveStats } from '$lib/server/xp';
 import { getAvailableLevelPoints, getLevelStatPoints } from '$lib/shared/stats';
@@ -11,15 +10,10 @@ import { equipmentDefinitions } from '$lib/data/equipment';
 import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
 import { captureServerException } from '$lib/server/observability';
 
-export const GET: RequestHandler = async ({ cookies }) => {
+export const GET: RequestHandler = async ({ locals }) => {
     try {
-        const sessionId = cookies.get(auth.sessionCookieName);
-        if (!sessionId) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const { user } = await auth.validateSessionToken(sessionId);
-        if (!user) {
+        const session = await locals.auth();
+        if (!session?.user) {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -27,7 +21,7 @@ export const GET: RequestHandler = async ({ cookies }) => {
         const userCreature = await db
             .select()
             .from(creature)
-            .where(eq(creature.userId, user.id))
+            .where(eq(creature.userId, session.user.id))
             .limit(1);
 
         if (userCreature.length === 0) {

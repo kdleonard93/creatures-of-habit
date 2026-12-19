@@ -16,14 +16,47 @@
     // Check if local storage is available
     const hasLocalStorage = typeof localStorage !== 'undefined';
     
-    // Get existing reminders from local storage
+    function computeDelayMs(time: string): number {
+        const [hours, minutes] = time.split(':').map(Number);
+        if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+            throw new Error('Invalid reminder time');
+        }
+        const now = new Date();
+        const reminderDate = new Date();
+        reminderDate.setHours(hours, minutes, 0, 0);
+        if (reminderDate <= now) {
+            reminderDate.setDate(reminderDate.getDate() + 1);
+        }
+        return reminderDate.getTime() - now.getTime();
+    }
+
+    function scheduleForTime(time: string) {
+        const delay = computeDelayMs(time);
+        notificationManager.scheduleNotification(
+            `habit-reminder-${props.habitId}`,
+            `Time to complete your habit: ${props.habitTitle}`,
+            'email',
+            'Habit Reminder',
+            delay,
+            'reminder'
+        );
+    }
+
+    // Restore and re-schedule any saved reminder when the component mounts.
     $effect(() => {
         if (hasLocalStorage && props.habitId) {
             const savedReminder = localStorage.getItem(`reminder_${props.habitId}`);
             if (savedReminder) {
-                const reminderData = JSON.parse(savedReminder);
-                reminderTime = reminderData.time;
-                reminderEnabled = true;
+                try {
+                    const reminderData = JSON.parse(savedReminder);
+                    if (typeof reminderData?.time === 'string' && reminderData.time) {
+                        reminderTime = reminderData.time;
+                        reminderEnabled = true;
+                        scheduleForTime(reminderData.time);
+                    }
+                } catch {
+                    localStorage.removeItem(`reminder_${props.habitId}`);
+                }
             }
         }
     });
@@ -36,30 +69,8 @@
         }
 
         try {
-            // Parse the time input (HH:MM)
-            const [hours, minutes] = reminderTime.split(':').map(Number);
-            
-            // Calculate when the reminder should trigger
-            const now = new Date();
-            const reminderDate = new Date();
-            reminderDate.setHours(hours, minutes, 0, 0);
-            
-            // If the time is earlier today, schedule for tomorrow
-            if (reminderDate <= now) {
-                reminderDate.setDate(reminderDate.getDate() + 1);
-            }
-            
-            const delay = reminderDate.getTime() - now.getTime();
-            
-            // Schedule the notification (will send email + show in-app)
-            notificationManager.scheduleNotification(
-                `habit-reminder-${props.habitId}`,
-                `Time to complete your habit: ${props.habitTitle}`,
-                'email',
-                'Habit Reminder',
-                delay,
-                'reminder'
-            );
+            void notificationManager.ensurePermission?.();
+            scheduleForTime(reminderTime);
             
             if (hasLocalStorage) {
                 localStorage.setItem(`reminder_${props.habitId}`, JSON.stringify({

@@ -73,6 +73,17 @@
             <div class="hidden md:flex items-center gap-4">
                 {#if isAuthenticated}
                     <NotificationCenter />
+                    <form action="/logout" method="POST" use:enhance>
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            size="sm"
+                            class="flex items-center gap-2"
+                        >
+                            <LogOut class="h-4 w-4" />
+                            Logout
+                        </Button>
+                    </form>
                 {/if}
                 {#if !isAuthenticated}
                 {#each authItems as item}

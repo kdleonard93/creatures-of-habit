@@ -29,9 +29,10 @@ describe('settings/+page.server.ts', () => {
 		testDb.close();
 	});
 
-	it('load returns null preferences when unauthenticated', async () => {
-		const data = await load(createRequestEvent({ url: '/settings', user: null }) as never);
-		expect(data).toEqual({ preferences: null });
+	it('load redirects unauthenticated visitors to /login', async () => {
+		await expect(
+			load(createRequestEvent({ url: '/settings', user: null }) as never)
+		).rejects.toMatchObject({ status: 302, location: '/login' });
 	});
 
 	it('load returns stored preferences for an authenticated user', async () => {
@@ -70,7 +71,7 @@ describe('settings/+page.server.ts', () => {
 			passwordHash: await hashPassword('old-password')
 		});
 
-		const result = await actions.updatePassword(
+		const result: unknown = await actions.updatePassword(
 			createFormRequestEvent({
 				method: 'POST',
 				url: '/settings',
@@ -82,7 +83,8 @@ describe('settings/+page.server.ts', () => {
 		expect(isActionFailure(result)).toBe(true);
 		if (isActionFailure(result)) {
 			expect(result.status).toBe(400);
-			expect(result.data?.message).toMatch(/invalid current password/i);
+			const data = result.data as { message?: string } | undefined;
+			expect(data?.message).toMatch(/invalid current password/i);
 		}
 	});
 

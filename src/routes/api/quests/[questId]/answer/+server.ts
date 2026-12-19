@@ -3,20 +3,14 @@ import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { answerQuestion, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
-import * as auth from '$lib/server/auth';
 import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
-    const { params, request, cookies } = event;
+    const { params, request } = event;
     await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
-        const sessionId = cookies.get(auth.sessionCookieName);
-        if (!sessionId) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const { user } = await auth.validateSessionToken(sessionId);
-        if (!user) {
+        const session = await event.locals.auth();
+        if (!session?.user) {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -37,7 +31,7 @@ export const POST: RequestHandler = async (event) => {
             choice?: unknown;
         };
 
-        if (!questionId || !choice) {
+        if (typeof questionId !== 'string' || !questionId || !choice) {
             return json({ error: 'Question ID and choice are required' }, { status: 400 });
         }
 
@@ -45,7 +39,7 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Choice must be A or B' }, { status: 400 });
         }
 
-        const result = await answerQuestion(questId, questionId as string, choice as 'A' | 'B', user.id);
+        const result = await answerQuestion(questId, questionId, choice, session.user.id);
         
         return json(result);
     } catch (error) {

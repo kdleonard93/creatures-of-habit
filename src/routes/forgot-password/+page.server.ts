@@ -8,6 +8,7 @@ import * as auth from '$lib/server/auth';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { buildPasswordResetUrl } from '$lib/utils/url';
 import { escapeHtml } from '$lib/utils/html';
+import { captureServerException } from '$lib/server/observability';
 
 const resendToken = process.env.RESEND_API_KEY;
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
@@ -62,12 +63,17 @@ export const actions = {
           `
         });
         if (error) {
-          // Resend resolves with an error object instead of throwing. Log it,
+          // Resend resolves with an error object instead of throwing. Log and report it,
           // but still return success to avoid revealing which usernames exist.
           console.error('Failed to send password reset email:', error);
+          captureServerException(new Error(`Resend send failed: ${error.message}`), {
+            operation: 'auth.forgot_password_email',
+            resend_error: error.name
+          });
         }
       } catch (error) {
         console.error('Failed to send password reset email:', error);
+        captureServerException(error, { operation: 'auth.forgot_password_email' });
         return {success: true}
       }
     } else {

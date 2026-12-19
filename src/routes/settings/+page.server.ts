@@ -1,5 +1,5 @@
 // src/routes/settings/+page.server.ts
-import { fail } from '@sveltejs/kit';
+import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { user, userPreferences } from '$lib/server/db/schema';
@@ -12,7 +12,7 @@ import { validateNewPassword } from '$lib/shared/validation/password';
 export const load: PageServerLoad = async ({ locals }) => {
     const authSession = await locals.auth();
     if (!authSession?.user) {
-        return { preferences: null };
+        throw redirect(302, '/login');
     }
 
     const preferences = await db.query.userPreferences.findFirst({

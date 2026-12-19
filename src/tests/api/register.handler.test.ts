@@ -189,6 +189,19 @@ describe('POST /api/register (real handler)', () => {
 		expect(event.cookies.get('auth-session')).toBeTypeOf('string');
 	});
 
+	it('reports emailVerificationSent false when Resend returns an error result', async () => {
+		const resendMock = (await import('resend')) as unknown as { __send: ReturnType<typeof vi.fn> };
+		resendMock.__send.mockResolvedValueOnce({ data: null, error: { message: 'domain not verified' } });
+
+		const response = await POST(
+			register(payload({ email: 'emailfail@example.com', username: 'emailfail' }), '10.0.0.8')
+		);
+		expect(response.status).toBe(200);
+		const body = await response.json();
+		expect(body.success).toBe(true);
+		expect(body.emailVerificationSent).toBe(false);
+	});
+
 	it('rate limits after five authentication attempts', async () => {
 		for (let i = 0; i < 5; i++) {
 			const response = await POST(register({}, '10.9.9.9'));

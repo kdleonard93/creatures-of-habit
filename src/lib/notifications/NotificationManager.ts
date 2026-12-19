@@ -16,10 +16,13 @@ export class NotificationManager {
 
     constructor(backend: NotificationBackend = new ApiNotificationBackend()) {
         this.backend = backend;
-        this.requestPermission();
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+            this.permission = Notification.permission;
+        }
     }
 
-    private async requestPermission(): Promise<void> {
+    /** Request browser notification permission on an explicit user gesture. */
+    public async ensurePermission(): Promise<NotificationPermission> {
         if (typeof window !== 'undefined' && 'Notification' in window) {
             if (Notification.permission !== 'granted') {
                 this.permission = await Notification.requestPermission();
@@ -27,9 +30,13 @@ export class NotificationManager {
                 this.permission = 'granted';
             }
         }
+        return this.permission;
     }
 
     private isPermissionGranted(): boolean {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+            return Notification.permission === 'granted' || this.permission === 'granted';
+        }
         return this.permission === 'granted';
     }
 
@@ -50,7 +57,9 @@ export class NotificationManager {
 
         // Schedule the notification
         const timeoutId = setTimeout(() => {
-            this.showNotification(id, message, channel, subject, category);
+            void this.showNotification(id, message, channel, subject, category).catch((error) => {
+                console.error('Scheduled notification failed:', error);
+            });
         }, delay);
 
         // Store the timeout ID

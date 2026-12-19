@@ -33,30 +33,7 @@ export const handle: Handle = async ({ event, resolve }) => {
     // Apply security headers to all responses (includes nonce in CSP)
     setSecurityHeaders(event);
 
-    // Attach the auth function to locals
-    event.locals.auth = async () => {
-        const sessionToken = event.cookies.get(auth.sessionCookieName);
-        if (!sessionToken) {
-            return null;
-        }
-
-        const { session, user } = await auth.validateSessionToken(sessionToken);
-        if (session) {
-            auth.setSessionTokenCookie(event, sessionToken, session.expiresAt);
-        } else {
-            auth.deleteSessionTokenCookie(event);
-        }
-
-        if (!user || !session) {
-            return null;
-        }
-
-        return {
-            user,
-            session
-        };
-    };
-
+    // Resolve session once per request so layout and route loads reuse it.
     const sessionToken = event.cookies.get(auth.sessionCookieName);
     if (!sessionToken) {
         event.locals.user = null;
@@ -72,6 +49,16 @@ export const handle: Handle = async ({ event, resolve }) => {
         event.locals.user = user;
         event.locals.session = session;
     }
+
+    event.locals.auth = async () => {
+        if (!event.locals.user || !event.locals.session) {
+            return null;
+        }
+        return {
+            user: event.locals.user,
+            session: event.locals.session
+        };
+    };
 
     const currentUser = event.locals.user;
     if (currentUser) {

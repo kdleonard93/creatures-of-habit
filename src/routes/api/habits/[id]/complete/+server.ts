@@ -83,9 +83,20 @@ export const POST: RequestHandler = async (event) => {
                       .where(eq(habitFrequency.id, habitData.frequencyId))
                 : [];
 
+            let parsedDays: number[] | null = null;
+            if (frequency?.days) {
+                try {
+                    const parsed = JSON.parse(frequency.days);
+                    parsedDays = Array.isArray(parsed) ? parsed : null;
+                } catch {
+                    logger.warn('Invalid customFrequency JSON for habit', { habitId: habitData.id });
+                    parsedDays = null;
+                }
+            }
+
             const schedule: HabitSchedule = {
                 frequency: (frequency?.name as HabitFrequencyName) ?? 'daily',
-                days: frequency?.days ? JSON.parse(frequency.days) : null,
+                days: parsedDays,
                 startDate: habitData.startDate
             };
 

@@ -214,7 +214,7 @@
 						</h2>
 						<p class="text-muted-foreground mb-3">If you have any questions about these Terms, please contact us at:</p>
 						<div class="bg-muted/50 p-4 rounded-lg">
-							<p class="font-medium">Email: <span class="text-primary">support@creaturesofhabit.com</span></p>
+							<p class="font-medium">Email: <a href="mailto:contact@digitaldopamine.dev" class="text-primary hover:underline">contact@digitaldopamine.dev</a></p>
 						</div>
 					</section>
 				</div>

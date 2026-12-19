@@ -47,10 +47,20 @@ export const GET = (async (event) => {
             ));
 
         // Parse the customFrequency days if they exist
-        const habitsWithParsedFrequency = habits.map(habit => ({
-            ...habit,
-            customFrequency: habit.customFrequency ? JSON.parse(habit.customFrequency) : null
-        }));
+        const habitsWithParsedFrequency = habits.map(habit => {
+            let parsedFrequency = null;
+            if (habit.customFrequency) {
+                try {
+                    parsedFrequency = JSON.parse(habit.customFrequency);
+                } catch {
+                    parsedFrequency = null;
+                }
+            }
+            return {
+                ...habit,
+                customFrequency: parsedFrequency
+            };
+        });
 
         return json({ habits: habitsWithParsedFrequency });
     } catch (error) {
@@ -70,6 +80,8 @@ export const POST = (async (event) => {
         return json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const userId = session.user.id;
+
     let body: unknown;
     try {
         body = await event.request.json();
@@ -84,52 +96,55 @@ export const POST = (async (event) => {
     const habitData = parsed.data;
 
     try {
-        if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, session.user.id))) {
+        if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, userId))) {
             return json({ error: 'Category not found' }, { status: 400 });
         }
 
-        let frequencyId = null;
-        if (habitData.frequency === 'weekly') {
-            const [frequency] = await db
-                .insert(habitFrequency)
+        const newHabit = await db.transaction(async (tx) => {
+            let frequencyId = null;
+            if (habitData.frequency === 'weekly') {
+                const [frequency] = await tx
+                    .insert(habitFrequency)
+                    .values({
+                        name: 'weekly',
+                        days: null,
+                    })
+                    .returning();
+                frequencyId = frequency.id;
+            } else if (habitData.frequency === 'custom' && habitData.customFrequency) {
+                const [frequency] = await tx
+                    .insert(habitFrequency)
+                    .values({
+                        name: 'custom',
+                        days: JSON.stringify(habitData.customFrequency.days ?? []),
+                    })
+                    .returning();
+                frequencyId = frequency.id;
+            }
+
+            const [created] = await tx
+                .insert(habit)
                 .values({
-                    name: 'weekly',
-                    days: null,
+                    userId,
+                    title: habitData.title,
+                    description: habitData.description,
+                    categoryId: habitData.categoryId,
+                    frequencyId,
+                    difficulty: habitData.difficulty,
+                    startDate: habitData.startDate,
+                    endDate: habitData.endDate
                 })
                 .returning();
-            frequencyId = frequency.id;
-        } else if (habitData.frequency === 'custom' && habitData.customFrequency) {
-            const [frequency] = await db
-                .insert(habitFrequency)
+
+            await tx
+                .insert(habitStreak)
                 .values({
-                    name: 'custom',
-                    days: JSON.stringify(habitData.customFrequency.days ?? []),
-                })
-                .returning();
-            frequencyId = frequency.id;
-        }
+                    habitId: created.id,
+                    userId
+                });
 
-        const [newHabit] = await db
-            .insert(habit)
-            .values({
-                userId: session.user.id,
-                title: habitData.title,
-                description: habitData.description,
-                categoryId: habitData.categoryId,
-                frequencyId,
-                difficulty: habitData.difficulty,
-                startDate: habitData.startDate,
-                endDate: habitData.endDate
-            })
-            .returning();
-
-        // Initialize streak tracking
-        await db
-            .insert(habitStreak)
-            .values({
-                habitId: newHabit.id,
-                userId: session.user.id
-            });
+            return created;
+        });
 
         return json({ habit: newHabit });
     } catch (error) {

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { Button } from '$lib/components/ui/button';
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Input } from '$lib/components/ui/input';
@@ -23,9 +24,8 @@
 		description: '',
 		frequency: 'daily',
 		difficulty: 'medium' as const,
-		// Local day, not UTC: in the evening the UTC date is already tomorrow.
-		startDate: getDateOnlyInTimeZone(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone),
-		categoryId: categories?.[0]?.id, // Set default category if available
+		startDate: '',
+		categoryId: undefined,
 		customFrequency: {
 			days: []
 		}
@@ -40,9 +40,22 @@
 
 	let selected = $state<Selected<string> | undefined>(undefined);
 
+	// Set the default start date on the client so SSR (UTC on Railway) does not
+	// pick tomorrow's date for users in western timezones.
+	onMount(() => {
+		if (!initialData && !formData.startDate) {
+			formData.startDate = getDateOnlyInTimeZone(
+				new Date(),
+				Intl.DateTimeFormat().resolvedOptions().timeZone
+			);
+		}
+	});
+
 	$effect(() => {
 		if (initialData) {
 			formData = { ...initialData };
+		} else if (!formData.categoryId && categories?.[0]?.id) {
+			formData.categoryId = categories[0].id;
 		}
 	});
 
@@ -123,7 +136,10 @@
 			await onSubmit(formData);
 		} catch (error) {
 			console.error('Error submitting habit:', error);
-			errors.general = 'Failed to create habit. Please try again.';
+			const fallback = initialData
+				? 'Failed to update habit. Please try again.'
+				: 'Failed to create habit. Please try again.';
+			errors.general = error instanceof Error && error.message ? error.message : fallback;
 		}
 	}
 

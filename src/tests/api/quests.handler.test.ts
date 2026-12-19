@@ -305,6 +305,18 @@ describe('quest endpoints (real handlers)', () => {
 			expect(body.error).toMatch(/required/i);
 		});
 
+		it('returns 400 when questionId is not a string', async () => {
+			const quest = await seedQuest(owner.id, { status: 'active' });
+			await seedQuestions(quest.id);
+
+			const response = await answerPost(
+				answerEvent(quest.id, { questionId: { bad: 1 }, choice: 'A' }, ownerCookies)
+			);
+			expect(response.status).toBe(400);
+			const body = await response.json();
+			expect(body.error).toMatch(/required/i);
+		});
+
 		it('returns 400 for an invalid choice', async () => {
 			const quest = await seedQuest(owner.id, { status: 'active' });
 			const questions = await seedQuestions(quest.id);
@@ -463,7 +475,7 @@ describe('quest endpoints (real handlers)', () => {
 				);
 				expect(response.status).toBe(200);
 				lastBody = await response.json();
-				expect(lastBody.correct).toBe(true);
+				expect(lastBody?.correct).toBe(true);
 			}
 
 			expect(lastBody?.questComplete).toBe(true);

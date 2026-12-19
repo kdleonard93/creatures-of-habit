@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { createEmailVerificationToken } from '$lib/server/auth';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
 import { rateLimit } from '$lib/server/rateLimit';
+import { captureServerException } from '$lib/server/observability';
 
 export const POST = async (event: RequestEvent) => {
 	await rateLimit(event, {
@@ -40,9 +41,17 @@ export const POST = async (event: RequestEvent) => {
 	
 	try {
 		const token = await createEmailVerificationToken(user.id, user.email);
-		await sendVerificationEmail(user.email, user.username, token);
+		const emailResult = await sendVerificationEmail(user.email, user.username, token);
+		if (!emailResult.success) {
+			console.error('Failed to resend verification email:', emailResult.error);
+			captureServerException(
+				new Error(`Resend verification email failed: ${emailResult.error ?? 'Unknown error'}`),
+				{ operation: 'auth.resend_verification_email' }
+			);
+		}
 	} catch (error) {
 		console.error('Failed to resend verification email:', error);
+		captureServerException(error, { operation: 'auth.resend_verification_email' });
 	}
 	
 	return json({ 
