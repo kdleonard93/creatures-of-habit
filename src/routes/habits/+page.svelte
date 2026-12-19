@@ -38,7 +38,16 @@ async function completeHabit(habitId: string) {
         });
 
         if (!response.ok) {
-            throw new Error('Failed to complete habit');
+            let message = 'Failed to complete habit';
+            try {
+                const errorData = await response.json();
+                if (errorData && typeof errorData.error === 'string') {
+                    message = errorData.error;
+                }
+            } catch {
+                // Keep default message when response is not JSON.
+            }
+            throw new Error(message);
         }
 
         const data = await response.json();
@@ -52,6 +61,7 @@ async function completeHabit(habitId: string) {
         await invalidateAll();
     } catch (error) {
         console.error('Error completing habit:', error);
+        toast.error(error instanceof Error ? error.message : 'Failed to complete habit');
     }
 }
 

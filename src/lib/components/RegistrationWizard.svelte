@@ -24,12 +24,11 @@
   let isSubmitting = $state(false);
   const totalSteps = 3;
   let statsWarning = $state("");
+  let statsWarningConfirmed = $state(false);
   let isCheckingEmail = $state(false);
   let isCheckingUsername = $state(false);
-  let isCheckingCreatureName = $state(false);
   let emailAvailable = $state<boolean | null>(null);
   let usernameAvailable = $state<boolean | null>(null);
-  let creatureAvailable = $state<boolean | null>(null);
 
   let formData = $state<RegistrationData>({
     email: "",
@@ -71,8 +70,8 @@
   function modifyStat(stat: keyof CreatureStats, increment: boolean): void {
     const result = allocateStatPoints(formData.creature.stats, stat, increment);
     formData.creature.stats = result.stats;
-    remainingStatPoints = result.remainingPoints;
-    if (remainingStatPoints === 0) {
+    statsWarningConfirmed = false;
+    if (result.remainingPoints === 0) {
       statsWarning = "";
     }
   }
@@ -210,9 +209,8 @@
                 return false;
             }
         }
-        if (remainingStatPoints > 0) {
-          // Set a warning flag instead of returning false
-          statsWarning = `You have ${remainingStatPoints} unused stat points. Are you sure you want to continue?`;
+        if (remainingStatPoints > 0 && !statsWarningConfirmed) {
+          statsWarning = `You have ${remainingStatPoints} unused stat points. Click "Create Account" again to continue anyway.`;
         } else {
           statsWarning = "";
         }
@@ -351,45 +349,27 @@
     }
   }
 
-  async function checkCreatureNameAvailability() {
-    if (!formData.creature.name || formData.creature.name.length < 2) {
-      errors.creature = formData.creature.name ? "Creature name must be at least 2 characters" : "";
+  async function nextStep() {
+    const requestedStep = currentStep;
+    if (currentStep === 1) {
+      if (formData.email && validateEmail(formData.email) && emailAvailable === null && !isCheckingEmail) {
+        await checkEmailAvailability();
+      }
+      if (formData.username.length >= 3 && usernameAvailable === null && !isCheckingUsername) {
+        await checkUsernameAvailability();
+      }
+    }
+    if (currentStep !== requestedStep) {
       return;
     }
-    
-    isCheckingCreatureName = true;
-    errors.creature = "";
-    
-    try {
-      const response = await fetch(`/api/validate?type=creature_name&value=${encodeURIComponent(formData.creature.name)}`);
-      if (!response.ok) {
-        throw new Error("API request failed");
-      }
-      
-      const data = await response.json();
-      
-      if (!data.available) {
-        errors.creature = '👎 This creature name is already taken. Please choose a different name.';
-        creatureAvailable = false;
-      } else {
-        errors.creature = '';
-        creatureAvailable = true;
-      }
-    } catch (error) {
-      console.error('Error checking creature name:', error);
-      errors.creature = 'Error checking creature name availability';
-      creatureAvailable = false;
-    } finally {
-      isCheckingCreatureName = false;
-    }
-  }
 
-  function nextStep() {
     if (validateCurrentStep()) {
       if (currentStep === totalSteps) {
-        if (statsWarning) {
-            return; 
+        if (remainingStatPoints > 0 && !statsWarningConfirmed) {
+          statsWarningConfirmed = true;
+          return;
         }
+        if (isSubmitting) return;
         isSubmitting = true;
         handleSubmit(formData).finally(() => {
           isSubmitting = false;
@@ -408,6 +388,8 @@
 
   function previousStep() {
     if (currentStep > 1) {
+      statsWarning = "";
+      statsWarningConfirmed = false;
       currentStep--;
     }
   }
@@ -427,6 +409,7 @@
           id="email"
           type="email"
           bind:value={formData.email}
+          on:input={() => { emailAvailable = null; errors.email = ""; }}
           on:blur={checkEmailAvailability}
           placeholder="Enter your email"
           class={errors.email ? "border-red-500" : emailAvailable === true ? "border-green-500" : ""}
@@ -447,6 +430,7 @@
           id="username"
           type="text"
           bind:value={formData.username}
+          on:input={() => { usernameAvailable = null; errors.username = ""; }}
           on:blur={checkUsernameAvailability}
           placeholder="Choose a username"
           class={errors.username ? "border-red-500" : usernameAvailable === true ? "border-green-500" : ""}
@@ -515,15 +499,10 @@
           id="creatureName"
           type="text"
           bind:value={formData.creature.name}
-          on:blur={checkCreatureNameAvailability}
           placeholder="Name your creature"
           class={errors.creature ? "border-red-500" : ""}
         />
-        {#if isCheckingCreatureName}
-          <p class="text-gray-500 text-sm mt-1">
-            <span class="inline-block animate-pulse">Checking availability ⟳</span>
-          </p>
-        {:else if errors.creature}
+        {#if errors.creature}
           <p class="text-red-500 text-sm mt-1">{errors.creature}</p>
         {/if}
       </div>

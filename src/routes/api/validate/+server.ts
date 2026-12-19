@@ -4,6 +4,7 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
 import { eq, sql } from 'drizzle-orm';
+import { getClientIP } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
 
 // Rate limiting implementation
@@ -78,7 +79,7 @@ function sanitizeInput(input: string): string {
 
 export const GET = async (event: RequestEvent) => {
   try {
-    const clientIp = event.getClientAddress();
+    const clientIp = getClientIP(event);
     
     if (rateLimiter.isRateLimited(clientIp)) {
       return json({
@@ -170,10 +171,11 @@ async function checkEmailAvailability(email: string): Promise<Response> {
   try {
     const startTime = Date.now();
     
+    const normalizedEmail = email.toLowerCase();
     const result = await db
       .select({ count: sql<number>`count(*)` })
       .from(schema.user)
-      .where(eq(schema.user.email, email));
+      .where(eq(schema.user.email, normalizedEmail));
     
     const exists = result[0].count > 0;
     

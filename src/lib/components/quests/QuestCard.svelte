@@ -3,17 +3,20 @@
 	import { Button } from "$lib/components/ui/button";
 	import { Badge } from "$lib/components/ui/badge";
 	import { Progress } from "$lib/components/ui/progress";
-	import QuestTimer from "./QuestTimer.svelte"
+	import { STAT_BOOST_POINT_CAP } from "$lib/shared/stats";
+	import QuestTimer from "./QuestTimer.svelte";
 
 	interface QuestData {
 		id: string;
 		title: string;
 		description: string;
 		narrative: string;
+		difficulty?: 'easy' | 'medium' | 'hard' | null;
 		status: 'available' | 'active' | 'completed';
 		currentQuestion: number;
 		totalQuestions: number;
 		correctAnswers: number;
+		statChecksPassed?: number;
 		expRewardBase: number;
 		expRewardBonus: number;
 		activatedAt?: string;
@@ -31,17 +34,32 @@
 	const isActive = $derived(quest.status === 'active');
 	const isAvailable = $derived(quest.status === 'available');
 
-	function getDifficultyColor(expBase: number): string {
-		if (expBase <= 30) return 'bg-green-100 text-green-800';
-		if (expBase <= 60) return 'bg-yellow-100 text-yellow-800';
+	const resolvedDifficulty = $derived<'easy' | 'medium' | 'hard'>(
+		quest.difficulty === 'easy' || quest.difficulty === 'medium' || quest.difficulty === 'hard'
+			? quest.difficulty
+			: quest.expRewardBase <= 30
+				? 'easy'
+				: quest.expRewardBase <= 60
+					? 'medium'
+					: 'hard'
+	);
+
+	function getDifficultyColor(difficulty: 'easy' | 'medium' | 'hard'): string {
+		if (difficulty === 'easy') return 'bg-green-100 text-green-800';
+		if (difficulty === 'medium') return 'bg-yellow-100 text-yellow-800';
 		return 'bg-red-100 text-red-800';
 	}
 
-	function getDifficultyText(expBase: number): string {
-		if (expBase <= 30) return 'Easy';
-		if (expBase <= 60) return 'Medium';
+	function getDifficultyText(difficulty: 'easy' | 'medium' | 'hard'): string {
+		if (difficulty === 'easy') return 'Easy';
+		if (difficulty === 'medium') return 'Medium';
 		return 'Hard';
 	}
+
+	const earnedStatBoostPoints = $derived(
+		(quest.correctAnswers >= 3 ? 1 : 0) +
+			((quest.statChecksPassed ?? 0) >= quest.totalQuestions ? 1 : 0)
+	);
 </script>
 
 <Card class="w-full max-w-md">
@@ -51,8 +69,8 @@
 				<CardTitle class="text-lg">{quest.title}</CardTitle>
 				<CardDescription class="mt-1">{quest.description}</CardDescription>
 			</div>
-			<Badge class={getDifficultyColor(quest.expRewardBase)}>
-				{getDifficultyText(quest.expRewardBase)}
+			<Badge class={getDifficultyColor(resolvedDifficulty)}>
+				{getDifficultyText(resolvedDifficulty)}
 			</Badge>
 		</div>
 	</CardHeader>
@@ -96,8 +114,8 @@
 					<span class="font-medium">Rewards earned:</span>
 					<div class="text-muted-foreground">
 						• {quest.expRewardBase + (quest.correctAnswers >= 3 ? quest.expRewardBonus : 0)} EXP
-						{#if quest.correctAnswers >= 3}
-							• 1 Stat Boost Point
+						{#if earnedStatBoostPoints > 0}
+							• Up to {earnedStatBoostPoints} Stat Boost {earnedStatBoostPoints === 1 ? 'Point' : 'Points'} (capped at {STAT_BOOST_POINT_CAP} banked)
 						{/if}
 					</div>
 				</div>
@@ -111,6 +129,7 @@
 				<div class="text-muted-foreground">
 					• Base: {quest.expRewardBase} EXP
 					• Bonus (3+ correct): +{quest.expRewardBonus} EXP + 1 Stat Boost Point
+					• All {quest.totalQuestions} stat checks passed: +1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
 				</div>
 			</div>
 		{/if}

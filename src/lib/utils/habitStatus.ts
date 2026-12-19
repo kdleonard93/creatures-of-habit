@@ -30,6 +30,8 @@ interface HabitData {
 	customFrequency?: { days: number[] } | null;
 	createdAt?: string;
 	startDate?: string;
+	endDate?: string | null;
+	isActive?: boolean;
 }
 
 interface CompletionData {
@@ -45,23 +47,46 @@ function toSchedule(habit: HabitData): HabitSchedule {
 	return { frequency, days, startDate };
 }
 
+function getStartDateOnly(habit: HabitData): string | null {
+	return habit.startDate ? habit.startDate.slice(0, 10) : null;
+}
+
+function getEndDateOnly(habit: HabitData): string | null {
+	return habit.endDate ? habit.endDate.slice(0, 10) : null;
+}
+
 function completedOn(lastCompletion: CompletionData | null, dateStr: string): boolean {
 	return Boolean(lastCompletion && lastCompletion.completedAt.slice(0, 10) === dateStr);
 }
 
-/** Whether the habit is scheduled (due) on the given day. */
+/** Whether the habit is eligible and scheduled (due) on the given day. */
 export function isHabitActiveToday(
 	habit: HabitData,
 	_lastCompletion: CompletionData | null,
 	currentDate: Date = new Date(),
 	timeZone = 'UTC'
 ): boolean {
-	return isScheduledOn(getDateOnlyInTimeZone(currentDate, timeZone), toSchedule(habit));
+	if (habit.isActive === false) {
+		return false;
+	}
+
+	const today = getDateOnlyInTimeZone(currentDate, timeZone);
+	const startDate = getStartDateOnly(habit);
+	if (startDate && today < startDate) {
+		return false;
+	}
+
+	const endDate = getEndDateOnly(habit);
+	if (endDate && today > endDate) {
+		return false;
+	}
+
+	return isScheduledOn(today, toSchedule(habit));
 }
 
 /**
  * The next date the habit is due, or null when it is due now (scheduled today
- * and not yet completed).
+ * and not yet completed) or has no upcoming eligible date.
  */
 export function getNextActiveDate(
 	habit: HabitData,
@@ -69,15 +94,35 @@ export function getNextActiveDate(
 	currentDate: Date = new Date(),
 	timeZone = 'UTC'
 ): string | null {
-	const schedule = toSchedule(habit);
-	const today = getDateOnlyInTimeZone(currentDate, timeZone);
-
-	if (!isScheduledOn(today, schedule)) {
-		return getNextScheduledDate(today, schedule);
+	if (habit.isActive === false) {
+		return null;
 	}
 
-	if (completedOn(lastCompletion, today)) {
-		return getNextScheduledDate(today, schedule);
+	const schedule = toSchedule(habit);
+	const today = getDateOnlyInTimeZone(currentDate, timeZone);
+	const startDate = getStartDateOnly(habit);
+	const endDate = getEndDateOnly(habit);
+
+	if (endDate && today > endDate) {
+		return null;
+	}
+
+	if (startDate && today < startDate) {
+		const firstDue = isScheduledOn(startDate, schedule)
+			? startDate
+			: getNextScheduledDate(startDate, schedule);
+		if (!firstDue || (endDate && firstDue > endDate)) {
+			return null;
+		}
+		return firstDue;
+	}
+
+	if (!isScheduledOn(today, schedule) || completedOn(lastCompletion, today)) {
+		const next = getNextScheduledDate(today, schedule);
+		if (!next || (endDate && next > endDate)) {
+			return null;
+		}
+		return next;
 	}
 
 	return null;
@@ -106,21 +151,35 @@ export function formatAvailabilityMessage(
 	currentDate: Date = new Date(),
 	timeZone = 'UTC'
 ): string {
-	const isActive = isHabitActiveToday(habit, lastCompletion, currentDate, timeZone);
-	if (isActive && !completedOn(lastCompletion, getDateOnlyInTimeZone(currentDate, timeZone))) {
-		return '';
+	if (habit.isActive === false) {
+		return 'Habit is inactive';
 	}
 
-	const schedule = toSchedule(habit);
-	if (schedule.frequency === 'custom' && schedule.days && schedule.days.length > 0) {
-		const names = [...schedule.days].sort((a, b) => a - b).map((day) => DAY_NAMES[day]);
-		return `Available on: ${names.join(', ')}`;
+	const today = getDateOnlyInTimeZone(currentDate, timeZone);
+	const endDate = getEndDateOnly(habit);
+	if (endDate && today > endDate) {
+		return 'Habit has ended';
+	}
+
+	const isActive = isHabitActiveToday(habit, lastCompletion, currentDate, timeZone);
+	if (isActive && !completedOn(lastCompletion, today)) {
+		return '';
 	}
 
 	const daysUntil = getDaysUntilActive(habit, lastCompletion, currentDate, timeZone);
 	if (daysUntil === -1) {
-		return '';
+		return endDate && today === endDate ? 'No upcoming dates' : '';
 	}
+
+	const startDate = getStartDateOnly(habit);
+	if (!startDate || today >= startDate) {
+		const schedule = toSchedule(habit);
+		if (schedule.frequency === 'custom' && schedule.days && schedule.days.length > 0) {
+			const names = [...schedule.days].sort((a, b) => a - b).map((day) => DAY_NAMES[day]);
+			return `Available on: ${names.join(', ')}`;
+		}
+	}
+
 	if (daysUntil <= 1) {
 		return 'Available in 1 day';
 	}

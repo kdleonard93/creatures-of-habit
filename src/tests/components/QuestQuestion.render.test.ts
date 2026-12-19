@@ -34,6 +34,35 @@ describe('QuestQuestion (rendered)', () => {
 		expect(screen.getByText('Question 1 of 5')).toBeInTheDocument();
 		// "Strength" with a capital S only comes from the derived statLabel badge.
 		expect(screen.getByText(/Strength/)).toBeInTheDocument();
+		// calculateStatCheckChance(10, 20) = 10 / 30 = 33.3% -> ~33%.
+		expect(
+			screen.getByText(/Your strength: 10 \| Success chance: ~33%/)
+		).toBeInTheDocument();
+	});
+
+	it('displays 50% when stat equals threshold and prefers baseStats to match server rolls', () => {
+		render(QuestQuestion, {
+			props: {
+				question: {
+					id: 'q-match',
+					questionText: 'Lift the gate.',
+					choiceA: 'Heave',
+					choiceB: 'Wait',
+					requiredStat: 'strength',
+					difficultyThreshold: 10,
+					order: 1
+				},
+				userStats: {
+					...userStats,
+					strength: 14,
+					baseStats: { ...userStats, strength: 10 }
+				},
+				questionNumber: 1,
+				totalQuestions: 5,
+				onAnswer: vi.fn()
+			}
+		});
+
 		expect(
 			screen.getByText(/Your strength: 10 \| Success chance: ~50%/)
 		).toBeInTheDocument();

@@ -48,11 +48,27 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Habit not found' }, { status: 404 });
         }
 
+        if (habitData.isArchived) {
+            return json({ error: 'Archived habits cannot be completed' }, { status: 400 });
+        }
+
+        if (!habitData.isActive) {
+            return json({ error: 'Habit is not active' }, { status: 400 });
+        }
+
         // Compute "today" in the user's time zone so the completion, streak, and
         // tracker all land on the user's local day near a UTC midnight boundary.
         // Storage stays YYYY-MM-DD; only the day key is zoned. See C-3.
         const timeZone = session.user.timezone ?? 'UTC';
         const today = getDateOnlyInTimeZone(new Date(), timeZone);
+
+        const startDate = habitData.startDate.slice(0, 10);
+        if (today < startDate) {
+            return json({ error: 'Habit has not started yet' }, { status: 400 });
+        }
+        if (habitData.endDate && today > habitData.endDate.slice(0, 10)) {
+            return json({ error: 'Habit has ended' }, { status: 400 });
+        }
 
         // The completion, streak update, creature XP update, and daily tracker
         // mark are one unit of work. The insert uses the unique index on
@@ -82,10 +98,24 @@ export const POST: RequestHandler = async (event) => {
                 .from(habitStreak)
                 .where(eq(habitStreak.habitId, habitData.id));
 
-            // Calculate experience with streak bonus (based on the streak before this completion)
+            const nextStreak = computeStreakUpdate({
+                schedule,
+                today,
+                lastCompletedDate: existingStreak?.lastCompletedAt
+                    ? existingStreak.lastCompletedAt.slice(0, 10)
+                    : null,
+                state: {
+                    currentStreak: existingStreak?.currentStreak ?? 0,
+                    longestStreak: existingStreak?.longestStreak ?? 0
+                }
+            });
+
+            // Only award a streak bonus when the streak actually continues; a broken
+            // streak resets to 1, so the prior streak for XP is 0.
+            const effectivePriorStreak = nextStreak.currentStreak - 1;
             const experienceEarned = calculateHabitXp(
                 habitData.difficulty,
-                existingStreak?.currentStreak ?? 0
+                effectivePriorStreak
             );
 
             const [completion] = await tx
@@ -104,18 +134,6 @@ export const POST: RequestHandler = async (event) => {
                 // The unique constraint rejected the duplicate insert.
                 throw new DailyTrackerError('Habit already completed today', 'ALREADY_COMPLETED', 400);
             }
-
-            const nextStreak = computeStreakUpdate({
-                schedule,
-                today,
-                lastCompletedDate: existingStreak?.lastCompletedAt
-                    ? existingStreak.lastCompletedAt.slice(0, 10)
-                    : null,
-                state: {
-                    currentStreak: existingStreak?.currentStreak ?? 0,
-                    longestStreak: existingStreak?.longestStreak ?? 0
-                }
-            });
 
             if (existingStreak) {
                 await tx

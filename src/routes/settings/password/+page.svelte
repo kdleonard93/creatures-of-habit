@@ -4,20 +4,19 @@
     import { Input } from "$lib/components/ui/input";
     import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
     import { toast } from 'svelte-sonner';
+    import { toastActionError } from '$lib/client/formToast';
     import type { ActionData } from './$types';
 
     const props = $props<{ form: ActionData }>();
     let isSubmitting = $state(false);
+    let formElement = $state<HTMLFormElement | null>(null);
 
     $effect(() => {
-        if (props.form?.message) {
-            toast.error(props.form.message);
-        }
         if (props.form?.success) {
             toast.success('Password updated successfully');
-            // Reset form
-            const form = document.querySelector('form') as HTMLFormElement;
-            form?.reset();
+            formElement?.reset();
+        } else if (props.form?.message) {
+            toast.error(props.form.message);
         }
     });
 </script>
@@ -29,27 +28,36 @@
             <CardDescription>Update your account password</CardDescription>
         </CardHeader>
         <CardContent>
-            <form 
+            <form
+                bind:this={formElement}
                 method="POST"
                 class="space-y-4"
-                use:enhance={(() => {
+                use:enhance={({ formElement: submittedForm }) => {
                     isSubmitting = true;
-                    
+
                     return async ({ result }) => {
                         isSubmitting = false;
-                        
+
+                        toastActionError(result);
+
                         if (result.type === 'failure') {
+                            const message =
+                                typeof result.data?.message === 'string'
+                                    ? result.data.message
+                                    : 'Failed to update password.';
+                            toast.error(message);
                             return;
-                        } else if (result.type === 'success') {
+                        }
+                        if (result.type === 'success') {
                             toast.success('Password updated successfully');
-                            // Reset form
-                            const form = document.querySelector('form') as HTMLFormElement;
-                            form?.reset();
-                        } else if (result.type === 'redirect') {
+                            submittedForm.reset();
+                            return;
+                        }
+                        if (result.type === 'redirect') {
                             window.location.href = result.location;
                         }
                     };
-                })}
+                }}
             >
                 <div class="space-y-2">
                     <label for="currentPassword" class="text-sm font-medium">
