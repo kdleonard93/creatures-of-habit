@@ -4,7 +4,7 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
-import { habit, habitCategory } from '$lib/server/db/schema';
+import { habit, habitCategory, habitFrequency } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 
 /**
@@ -202,7 +202,7 @@ describe('/api/habits/[id] handlers (real)', () => {
 			expect(row.isArchived).toBe(false);
 		});
 
-		it('does not modify another user habit (ownership isolation, undocumented 200)', async () => {
+		it('returns 404 and creates no orphan frequency when updating another user habit', async () => {
 			const response = await PUT(
 				event({
 					method: 'PUT',
@@ -210,18 +210,19 @@ describe('/api/habits/[id] handlers (real)', () => {
 					body: {
 						title: 'Hijacked',
 						difficulty: 'easy',
-						frequency: 'daily',
+						frequency: 'weekly',
 						startDate: '2026-03-01'
 					}
 				})
 			);
-			expect(response.status).toBe(200);
+			expect(response.status).toBe(404);
 
 			const [row] = await testDb.db.select().from(habit).where(eq(habit.id, seededHabit.id));
 			expect(row.title).toBe('Original Title');
+			expect(await testDb.db.select().from(habitFrequency)).toHaveLength(0);
 		});
 
-		it('does not modify a habit that does not exist', async () => {
+		it('returns 404 when archiving a habit that does not exist', async () => {
 			const response = await PUT(
 				event({
 					method: 'PUT',
@@ -230,9 +231,44 @@ describe('/api/habits/[id] handlers (real)', () => {
 					body: { isArchived: true }
 				})
 			);
-			expect(response.status).toBe(200);
+			expect(response.status).toBe(404);
 			const body = await response.json();
-			expect(body.habit).toBeUndefined();
+			expect(body.error).toBe('Habit not found');
+		});
+
+		it('deletes the replaced habit_frequency row when changing frequency', async () => {
+			const first = await PUT(
+				event({
+					method: 'PUT',
+					user: owner,
+					body: {
+						title: 'Weekly first',
+						difficulty: 'medium',
+						frequency: 'weekly',
+						startDate: '2026-02-01'
+					}
+				})
+			);
+			expect(first.status).toBe(200);
+			expect(await testDb.db.select().from(habitFrequency)).toHaveLength(1);
+
+			const second = await PUT(
+				event({
+					method: 'PUT',
+					user: owner,
+					body: {
+						title: 'Now custom',
+						difficulty: 'medium',
+						frequency: 'custom',
+						startDate: '2026-02-01',
+						customFrequency: { days: [1, 3] }
+					}
+				})
+			);
+			expect(second.status).toBe(200);
+			const rows = await testDb.db.select().from(habitFrequency);
+			expect(rows).toHaveLength(1);
+			expect(rows[0].name).toBe('custom');
 		});
 	});
 

@@ -1,10 +1,47 @@
 <script lang="ts">
-    import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
-	import { CircleQuestionMark } from '@lucide/svelte'
+	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
+	import { Button } from '$lib/components/ui/button';
+	import { CircleQuestionMark } from '@lucide/svelte';
+
+	const faqs = [
+		{
+			question: 'How do habit streaks work?',
+			answer:
+				'Streaks are tracked per habit based on its schedule. Daily habits must be completed every day, weekly habits on the same weekday as their start date, and custom habits on every assigned weekday. Missing a scheduled occurrence resets that habit streak on your next completion.'
+		},
+		{
+			question: 'How is XP calculated when I complete a habit?',
+			answer:
+				'Base XP depends on difficulty: Easy gives 10 XP, Medium gives 20 XP, and Hard gives 40 XP. Consecutive completions add a +5% streak bonus per step up to 1.5x (at 10+ streak steps).'
+		},
+		{
+			question: 'How do daily quests and stat checks work?',
+			answer:
+				'You get one 5-question narrative quest per day. Completing it grants 50 base XP, plus +100 bonus XP and 1 Stat Boost Point for answering at least 3 questions correctly. Passing all 5 probability-based stat checks awards an extra Stat Boost Point (up to 20 banked).'
+		},
+		{
+			question: 'How do I earn and spend stat points?',
+			answer:
+				'You can spend Stat Boost Points earned from quests and Level Points earned every 5 creature levels (levels 5, 10, 15, and so on) from the Quests page. Each base stat caps at 15 before racial and class bonuses.'
+		},
+		{
+			question: 'Does the app use my local timezone?',
+			answer:
+				'Yes. Your browser timezone is synced automatically when you sign in so habit schedules, streaks, and daily progress reset at your local midnight.'
+		},
+		{
+			question: 'How can I contact support or request account deletion?',
+			answer:
+				'Use the Contact page or email contact@digitaldopamine.dev and we will get back to you.'
+		}
+	];
 </script>
 
-<div class="container mx-auto py-8 space-y-8">
-	<!-- Hero Section -->
+<svelte:head>
+	<title>FAQ | Creatures of Habit</title>
+</svelte:head>
+
+<div class="container mx-auto py-8 space-y-8 max-w-4xl">
 	<div class="text-center space-y-4">
 		<div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-4 py-2 rounded-full text-sm font-medium">
 			<CircleQuestionMark class="h-4 w-4" />
@@ -13,11 +50,26 @@
 		<h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
 			Frequently Asked Questions
 		</h1>
+		<p class="text-muted-foreground max-w-2xl mx-auto">
+			Quick answers about habits, streaks, quests, stats, and your account.
+		</p>
 	</div>
 
-	<div class="text-center space-y-4">
-		<h3 class="text-2xl md:text-3xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
-			COMING SOON<br>No one has asked me anything yet...
-		</h3>
+	<div class="space-y-4">
+		{#each faqs as item}
+			<Card>
+				<CardHeader>
+					<CardTitle class="text-lg">{item.question}</CardTitle>
+				</CardHeader>
+				<CardContent>
+					<p class="text-sm text-muted-foreground leading-relaxed">{item.answer}</p>
+				</CardContent>
+			</Card>
+		{/each}
+	</div>
+
+	<div class="text-center pt-4">
+		<p class="text-sm text-muted-foreground mb-4">Still have a question?</p>
+		<Button href="/contact" variant="outline">Contact Us</Button>
 	</div>
 </div>

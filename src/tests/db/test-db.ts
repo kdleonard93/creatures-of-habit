@@ -1,5 +1,5 @@
 import { createClient, type Client } from '@libsql/client';
-import { drizzle, type LibSQLDatabase } from 'drizzle-orm/libsql';
+import { drizzle } from 'drizzle-orm/libsql';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -13,11 +13,12 @@ import {
 	writeFileSync
 } from 'node:fs';
 import { join } from 'node:path';
+import type { db as appDb } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
 
 export interface TestDb {
 	client: Client;
-	db: LibSQLDatabase<typeof schema>;
+	db: typeof appDb;
 	/** Delete all rows. Foreign keys are disabled around the deletes. */
 	reset: () => Promise<void>;
 	close: () => void;

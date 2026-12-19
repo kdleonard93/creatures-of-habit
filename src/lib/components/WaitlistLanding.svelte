@@ -251,7 +251,7 @@
                                     Joining...
                                 {:else}
                                     Join Waitlist
-                                    <ArrowRight className="ml-2 h-4 w-4" />
+                                    <ArrowRight class="ml-2 h-4 w-4" />
                                 {/if}
                             </Button>
 
@@ -291,7 +291,7 @@
                 <Card>
                     <CardHeader>
                         <div class="h-10 w-10 bg-primary/10 rounded-lg flex items-center justify-center mb-2">
-                            <Sparkles className="h-5 w-5 text-primary" />
+                            <Sparkles class="h-5 w-5 text-primary" />
                         </div>
                         <CardTitle>Habit RPG System</CardTitle>
                         <CardDescription>
@@ -302,7 +302,7 @@
                 <Card>
                     <CardHeader>
                         <div class="h-10 w-10 bg-primary/10 rounded-lg flex items-center justify-center mb-2">
-                            <CheckCircle className="h-5 w-5 text-primary" />
+                            <CheckCircle class="h-5 w-5 text-primary" />
                         </div>
                         <CardTitle>XP & Leveling</CardTitle>
                         <CardDescription>
@@ -313,7 +313,7 @@
                 <Card>
                     <CardHeader>
                         <div class="h-10 w-10 bg-primary/10 rounded-lg flex items-center justify-center mb-2">
-                            <Users className="h-5 w-5 text-primary" />
+                            <Users class="h-5 w-5 text-primary" />
                         </div>
                         <CardTitle>Community Features</CardTitle>
                         <CardDescription>

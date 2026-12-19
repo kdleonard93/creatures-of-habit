@@ -5,9 +5,7 @@
     import HabitNotification from '$lib/components/habits/HabitNotification.svelte';
     import { Button } from "$lib/components/ui/button";
     import type { Notifications } from '$lib/types';
-    import { NotificationManager } from '$lib/notifications/NotificationManager';
-
-    const notificationManager = new NotificationManager();
+    import { notificationManager } from '$lib/notifications/NotificationManager';
 
     // State variables with runes
     let showPanel = $state(false);
@@ -24,11 +22,11 @@
     });
 
     function dismissNotification(id: string) {
-        notifications.update(n => n.filter(notification => notification.id !== id));
+        notificationManager.dismissNotification(id);
     }
 
     function clearAllNotifications() {
-        notifications.set([]);
+        notificationManager.dismissAllNotifications();
     }
 
     export { notificationManager };

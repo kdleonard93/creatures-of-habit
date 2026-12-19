@@ -3,18 +3,18 @@
 	import Header from '$lib/components/Header.svelte';
 	import Footer from '$lib/components/Footer.svelte';
 	import { Toaster } from 'svelte-sonner';
+	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 	import { browser } from '$app/environment';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 
-	const props = $props<{ data: LayoutData }>();
-	const {children} = props;
+	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
 	let timezoneSyncAttempted = false;
 
 	$effect(() => {
 		if (!browser) return;
-		syncAnalyticsIdentity(props.data.user ?? null);
+		syncAnalyticsIdentity(data.user ?? null);
 	});
 
 	$effect(() => {
@@ -23,7 +23,7 @@
 		// failure is retried on the next full load. See C-3.
 		if (!browser || timezoneSyncAttempted) return;
 
-		const user = props.data.user;
+		const user = data.user;
 		if (!user) return;
 
 		timezoneSyncAttempted = true;

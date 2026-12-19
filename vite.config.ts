@@ -12,7 +12,7 @@ export default defineConfig({
 		'import.meta.env.VITE_APP_RELEASE': JSON.stringify(release)
 	},
 	build: {
-		sourcemap: uploadSourceMaps
+		sourcemap: uploadSourceMaps ? 'hidden' : false
 	},
 	server: {
 		port: 5175,

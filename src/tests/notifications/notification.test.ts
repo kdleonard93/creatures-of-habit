@@ -3,7 +3,7 @@ import { NotificationManager } from '../../lib/notifications/NotificationManager
 import type { NotificationPlugin } from '../../lib/notifications/NotificationManager';
 import { get } from 'svelte/store';
 import { notifications } from '../../lib/notifications/NotificationStore';
-import { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
+import type { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
 
 // Mock the browser Notification API
 class MockNotification {
@@ -92,6 +92,28 @@ describe('NotificationManager', () => {
         expect(notificationsValue[0].id).toBe('test-4');
     });
     
+    it('dismissAllNotifications clears displayed items without cancelling pending reminders', async () => {
+        await showTestNotification('delivered-1', 'Already delivered');
+        await notificationManager.scheduleNotification(
+            'pending-2',
+            'Upcoming reminder',
+            'in-app',
+            'Habit Reminder',
+            5000
+        );
+
+        expect(getStoreNotifications()).toHaveLength(1);
+
+        notificationManager.dismissAllNotifications();
+        expect(getStoreNotifications()).toHaveLength(0);
+
+        // Pending reminder B must still fire when its timer elapses.
+        vi.advanceTimersByTime(5000);
+        const remaining = getStoreNotifications();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].id).toBe('pending-2');
+    });
+
     it('should clear all notifications', async () => {
         // Add multiple notifications
         await showTestNotification('test-5', 'Message 1');
@@ -107,6 +129,18 @@ describe('NotificationManager', () => {
         expect(getStoreNotifications().length).toBe(0);
     });
     
+    it('does not request browser permission on construction, only via ensurePermission', async () => {
+        MockNotification.permission = 'default';
+        MockNotification.requestPermission.mockClear();
+
+        const fresh = new NotificationManager(new MockNotificationBackend());
+        expect(MockNotification.requestPermission).not.toHaveBeenCalled();
+
+        await fresh.ensurePermission();
+        expect(MockNotification.requestPermission).toHaveBeenCalledOnce();
+        MockNotification.permission = 'granted';
+    });
+
     it('should work with plugins', async () => {
         const emailPlugin: NotificationPlugin = { send: () => {} };
         

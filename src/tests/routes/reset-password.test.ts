@@ -101,7 +101,7 @@ describe('reset-password/[token]/+page.server.ts', () => {
 		const user = await seedUser(testDb.db);
 		const token = await auth.createPasswordResetToken(user.id, testDb.db);
 
-		const result = await actions.default(
+		const result: unknown = await actions.default(
 			createFormRequestEvent({
 				method: 'POST',
 				url: `/reset-password/${token}`,
@@ -113,12 +113,13 @@ describe('reset-password/[token]/+page.server.ts', () => {
 		expect(isActionFailure(result)).toBe(true);
 		if (isActionFailure(result)) {
 			expect(result.status).toBe(400);
-			expect(result.data?.message).toMatch(/match/i);
+			const data = result.data as { message?: string } | undefined;
+			expect(data?.message).toMatch(/match/i);
 		}
 	});
 
 	it('action rejects an invalid token', async () => {
-		const result = await actions.default(
+		const result: unknown = await actions.default(
 			createFormRequestEvent({
 				method: 'POST',
 				url: '/reset-password/bad-token',

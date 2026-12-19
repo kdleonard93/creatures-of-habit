@@ -22,7 +22,7 @@
         <div class="flex flex-col gap-2 min-[400px]:flex-row">
           <Button size="lg" variant="outline" href="/how-to-play">
             How It Works
-            <ArrowRight className="ml-2 h-4 w-4" />
+            <ArrowRight class="ml-2 h-4 w-4" />
           </Button>
         </div>
       </div>
@@ -302,7 +302,7 @@
       <div class="flex flex-col gap-2 min-[400px]:flex-row">
         <Button size="lg" href="/signup">
           Start Your Journey
-          <ArrowRight className="ml-2 h-4 w-4" />
+          <ArrowRight class="ml-2 h-4 w-4" />
         </Button>
         <Button size="lg" variant="outline" href="/login">
           Log In

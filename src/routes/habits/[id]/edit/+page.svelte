@@ -5,18 +5,30 @@
     import type { HabitData } from '$lib/types';
 
 
+    import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+
     export let data: PageData;
+
+    function parseCustomDays(raw: string | null): number[] {
+        if (!raw) return [];
+        try {
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch {
+            return [];
+        }
+    }
 
     const initialData: HabitData = {
         title: data.habit.title,
         categoryId: data.habit.categoryId ?? undefined,
         description: data.habit.description || '',
         frequency: data.habit.frequency || 'daily',
-        customFrequency: data.habit.customFrequency
-            ? { days: JSON.parse(data.habit.customFrequency) }
-            : { days: [] },
+        customFrequency: { days: parseCustomDays(data.habit.customFrequency) },
         difficulty: data.habit.difficulty,
-        startDate: data.habit.startDate ?? new Date().toISOString().split('T')[0],
+        startDate:
+            data.habit.startDate ??
+            getDateOnlyInTimeZone(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone),
         endDate: data.habit.endDate || undefined
     };
 

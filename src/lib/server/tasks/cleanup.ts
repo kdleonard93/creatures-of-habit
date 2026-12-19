@@ -16,5 +16,6 @@ export async function runDailyTrackerCleanup(daysToKeep = 30): Promise<void> {
     logger.error('Failed to clean up old tracker entries', {
       error: error instanceof Error ? error.message : String(error)
     });
+    throw error;
   }
 }

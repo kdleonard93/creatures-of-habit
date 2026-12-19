@@ -2,22 +2,16 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
-import { questInstances, questQuestions, questAnswers } from '$lib/server/db/schema';
+import { questInstances, questQuestions } from '$lib/server/db/schema';
 import { and, eq } from 'drizzle-orm';
-import * as auth from '$lib/server/auth';
 import { captureServerException } from '$lib/server/observability';
 
 export const GET: RequestHandler = async (event) => {
-    const { params, cookies } = event;
+    const { params } = event;
     await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
     try {
-        const sessionId = cookies.get(auth.sessionCookieName);
-        if (!sessionId) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const { user } = await auth.validateSessionToken(sessionId);
-        if (!user) {
+        const session = await event.locals.auth();
+        if (!session?.user) {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
@@ -33,7 +27,7 @@ export const GET: RequestHandler = async (event) => {
             .where(
                 and(
                     eq(questInstances.id, questId),
-                    eq(questInstances.userId, user.id)
+                    eq(questInstances.userId, session.user.id)
                 )
             )
             .limit(1);

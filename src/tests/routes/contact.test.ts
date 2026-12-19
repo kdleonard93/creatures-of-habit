@@ -164,6 +164,20 @@ describe('contact/+page.server.ts', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	it('returns a failure and stores nothing when Resend resolves with an API error', async () => {
+		mockSend.mockResolvedValueOnce({ data: null, error: { message: 'quota exceeded' } });
+
+		const result = await actions.default(
+			submit({ name: 'Ada', email: 'ada@example.com', message: 'Hi' }) as never
+		);
+
+		expect(isActionFailure(result)).toBe(true);
+		if (isActionFailure(result)) expect(result.status).toBe(500);
+
+		const rows = await testDb.db.select().from(contacts);
+		expect(rows).toHaveLength(0);
+	});
+
 	it('rate limits after the shared CONTACT preset allows 3 per hour', async () => {
 		for (let i = 0; i < 3; i++) {
 			const result = await actions.default(

@@ -1,8 +1,5 @@
 <!-- src/lib/components/Footer.svelte -->
 <script lang="ts">
-    import { Button } from "$lib/components/ui/button";
-    import { Github, Cloud, Bot } from "@lucide/svelte";
-  
     const currentYear = new Date().getFullYear();
   
     const footerLinks = {
@@ -15,37 +12,19 @@
         { label: 'Terms of Service', href: '/terms' },
         { label: 'Privacy Policy', href: '/privacy' },
         { label: 'Contact', href: '/contact' }
-      ],
-      community: [
-        { label: 'Discord', href: '#', icon: Bot },
-        { label: 'GitHub', href: '#', icon: Github },
-        { label: 'BlueSky', href: '#', icon: Cloud  }
       ]
     };
   </script>
   
   <footer class="border-t bg-background">
     <div class="container mx-auto px-4 py-8 md:py-12">
-      <div class="grid grid-cols-1 gap-8 md:grid-cols-4">
+      <div class="grid grid-cols-1 gap-8 md:grid-cols-3">
         <!-- Brand -->
         <div class="space-y-4">
           <h2 class="text-xl font-bold">Creatures of Habit</h2>
           <p class="text-sm text-muted-foreground">
             Level up your life by turning your daily habits into a grind for experience and loot!
           </p>
-          <div class="flex items-center space-x-4">
-            {#each footerLinks.community as link}
-              <a
-                href={link.href}
-                class="text-muted-foreground hover:text-foreground transition-colors"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <svelte:component this={link.icon} class="h-5 w-5" />
-                <span class="sr-only">{link.label}</span>
-              </a>
-            {/each}
-          </div>
         </div>
   
         <!-- Product Links -->
@@ -119,10 +98,10 @@
               Terms
             </a>
             <a
-              href="/cookies"
+              href="/contact"
               class="text-sm text-muted-foreground hover:text-foreground transition-colors"
             >
-              Cookies
+              Contact
             </a>
           </div>
         </div>

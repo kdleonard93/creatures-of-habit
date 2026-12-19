@@ -369,7 +369,7 @@
 					Go to Dashboard
 					<ArrowRight class="h-4 w-4" />
 				</Button>
-				<Button size="lg" variant="outline" href="/habits/create">
+				<Button size="lg" variant="outline" href="/habits/new">
 					Create Your First Habit
 				</Button>
 			</div>

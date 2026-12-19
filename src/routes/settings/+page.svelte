@@ -5,15 +5,16 @@
     import { Input } from "$lib/components/ui/input";
     import { Label } from "$lib/components/ui/label";
     import { Switch } from "$lib/components/ui/switch";
-    import { Toaster, toast } from 'svelte-sonner';
+    import { toast } from 'svelte-sonner';
+    import { toastActionError } from '$lib/client/formToast';
     import type { PageData } from './$types';
 
     const { data } = $props<{ data: PageData }>();
 
     const DEFAULT_NOTIFICATIONS = {
-    email: false,
-    push: false,
-    reminders: true
+      email: false,
+      push: false,
+      reminders: true
     };
   
     // Form state
@@ -24,13 +25,19 @@
     let confirmPassword = $state("");
 
     function getNotificationState(value: number | undefined, defaultValue: boolean): boolean {
-    return value !== undefined ? !!value : defaultValue;
+      return value !== undefined ? !!value : defaultValue;
     }
     
-    // Notification preferences
-    let emailNotifications = $state(getNotificationState(data.preferences?.emailNotifications, DEFAULT_NOTIFICATIONS.email));
-    let pushNotifications = $state(getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push));
-    let reminderNotifications = $state(getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders));
+    // Writable $derived preserves loaded preferences during SSR and re-syncs if server data updates.
+    let emailNotifications = $derived(
+      getNotificationState(data.preferences?.emailNotifications, DEFAULT_NOTIFICATIONS.email)
+    );
+    let pushNotifications = $derived(
+      getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push)
+    );
+    let reminderNotifications = $derived(
+      getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders)
+    );
     
   
     // Derived values
@@ -65,12 +72,14 @@
           use:enhance = {() => {
             passwordLoading = true;
             return async ({ result }) => {
-              if (result.type === 'success') {
-              currentPassword = newPassword = confirmPassword = '';
-              toast.success('Password updated successfully');
-             } else if (result.type === 'failure' && result.data) {
-              const errorMessage = result.data.message as string;
-              toast.error(errorMessage || 'Failed to update password.');
+              if (result.type === 'error') {
+                toastActionError(result, 'Failed to update password.');
+              } else if (result.type === 'success') {
+                currentPassword = newPassword = confirmPassword = '';
+                toast.success('Password updated successfully');
+              } else if (result.type === 'failure' && result.data) {
+                const errorMessage = result.data.message as string;
+                toast.error(errorMessage || 'Failed to update password.');
               } else {
                 toast.error('Failed to update password.');
               }
@@ -140,7 +149,9 @@
           use:enhance={() => {
             notificationLoading = true;
             return async ({ result }) => {
-              if (result.type === 'success') {
+              if (result.type === 'error') {
+                toastActionError(result, "Notifications didn't update.");
+              } else if (result.type === 'success') {
                 toast.success("Notifications Updated Successfully.");
               } else if (result.type === 'failure' && result.data) {
                 const errorMessage = result.data.message as string;

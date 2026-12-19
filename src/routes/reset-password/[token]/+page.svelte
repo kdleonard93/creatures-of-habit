@@ -10,9 +10,6 @@
 
     const props = $props<{ form: ActionData; data: PageData }>();
     let isSubmitting = $state(false);
-    
-    // Get token from load function data
-    let token = props.data.token;
     let password = $state('');
     let confirmPassword = $state('');
     let passwordsMatch = $derived(password === confirmPassword);
