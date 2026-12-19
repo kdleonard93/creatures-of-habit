@@ -28,16 +28,16 @@
       return value !== undefined ? !!value : defaultValue;
     }
     
-    // Notification preferences synced from server data
-    let emailNotifications = $state(DEFAULT_NOTIFICATIONS.email);
-    let pushNotifications = $state(DEFAULT_NOTIFICATIONS.push);
-    let reminderNotifications = $state(DEFAULT_NOTIFICATIONS.reminders);
-
-    $effect(() => {
-      emailNotifications = getNotificationState(data.preferences?.emailNotifications, DEFAULT_NOTIFICATIONS.email);
-      pushNotifications = getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push);
-      reminderNotifications = getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders);
-    });
+    // Writable $derived preserves loaded preferences during SSR and re-syncs if server data updates.
+    let emailNotifications = $derived(
+      getNotificationState(data.preferences?.emailNotifications, DEFAULT_NOTIFICATIONS.email)
+    );
+    let pushNotifications = $derived(
+      getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push)
+    );
+    let reminderNotifications = $derived(
+      getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders)
+    );
     
   
     // Derived values

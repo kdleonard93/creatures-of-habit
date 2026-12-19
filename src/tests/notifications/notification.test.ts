@@ -92,6 +92,28 @@ describe('NotificationManager', () => {
         expect(notificationsValue[0].id).toBe('test-4');
     });
     
+    it('dismissAllNotifications clears displayed items without cancelling pending reminders', async () => {
+        await showTestNotification('delivered-1', 'Already delivered');
+        await notificationManager.scheduleNotification(
+            'pending-2',
+            'Upcoming reminder',
+            'in-app',
+            'Habit Reminder',
+            5000
+        );
+
+        expect(getStoreNotifications()).toHaveLength(1);
+
+        notificationManager.dismissAllNotifications();
+        expect(getStoreNotifications()).toHaveLength(0);
+
+        // Pending reminder B must still fire when its timer elapses.
+        vi.advanceTimersByTime(5000);
+        const remaining = getStoreNotifications();
+        expect(remaining).toHaveLength(1);
+        expect(remaining[0].id).toBe('pending-2');
+    });
+
     it('should clear all notifications', async () => {
         // Add multiple notifications
         await showTestNotification('test-5', 'Message 1');

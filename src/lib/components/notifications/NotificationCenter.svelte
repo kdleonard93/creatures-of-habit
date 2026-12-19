@@ -22,11 +22,11 @@
     });
 
     function dismissNotification(id: string) {
-        notificationManager.clearNotification(id);
+        notificationManager.dismissNotification(id);
     }
 
     function clearAllNotifications() {
-        notificationManager.clearAllNotifications();
+        notificationManager.dismissAllNotifications();
     }
 
     export { notificationManager };

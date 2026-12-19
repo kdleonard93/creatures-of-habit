@@ -108,6 +108,27 @@ export class NotificationManager {
         }
     }
 
+    /** Dismiss a displayed notification without cancelling pending scheduled reminders. */
+    public dismissNotification(id: string): void {
+        notifications.update(n => n.filter(notification => {
+            if (notification.id === id && notification.browserNotification) {
+                notification.browserNotification.close();
+            }
+            return notification.id !== id;
+        }));
+    }
+
+    /** Dismiss all displayed notifications while keeping pending scheduled reminders intact. */
+    public dismissAllNotifications(): void {
+        const currentNotifications = get(notifications);
+        for (const notification of currentNotifications) {
+            if (notification.browserNotification) {
+                notification.browserNotification.close();
+            }
+        }
+        notifications.set([]);
+    }
+
     public clearNotification(id: string): void {
         const timeoutId = this.timeouts.get(id);
         if (timeoutId) {
@@ -115,13 +136,7 @@ export class NotificationManager {
             this.timeouts.delete(id);
         }
 
-        // Remove from notifications store
-        notifications.update(n => n.filter(notification => {
-            if (notification.id === id && notification.browserNotification) {
-                notification.browserNotification.close();
-            }
-            return notification.id !== id;
-        }));
+        this.dismissNotification(id);
     }
 
     public clearAllNotifications(): void {
@@ -131,16 +146,7 @@ export class NotificationManager {
         }
         this.timeouts.clear();
 
-        // Close all browser notifications
-        const currentNotifications = get(notifications);
-        for (const notification of currentNotifications) {
-            if (notification.browserNotification) {
-                notification.browserNotification.close();
-            }
-        }
-
-        // Clear the notifications store
-        notifications.set([]);
+        this.dismissAllNotifications();
     }
 
     public getNotifications(): Notifications[] {
