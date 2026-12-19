@@ -72,7 +72,7 @@ describe('QuestCard (rendered)', () => {
 			}
 		});
 
-		expect(screen.getByText(/2 Stat Boost Points/)).toBeInTheDocument();
+		expect(screen.getByText(/Up to 2 Stat Boost Points \(capped at 20 banked\)/)).toBeInTheDocument();
 	});
 
 	it('calls onActivate when starting an available quest', async () => {

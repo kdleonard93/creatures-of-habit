@@ -3,7 +3,8 @@
 	import { Button } from "$lib/components/ui/button";
 	import { Badge } from "$lib/components/ui/badge";
 	import { Progress } from "$lib/components/ui/progress";
-	import QuestTimer from "./QuestTimer.svelte"
+	import { STAT_BOOST_POINT_CAP } from "$lib/shared/stats";
+	import QuestTimer from "./QuestTimer.svelte";
 
 	interface QuestData {
 		id: string;
@@ -114,7 +115,7 @@
 					<div class="text-muted-foreground">
 						• {quest.expRewardBase + (quest.correctAnswers >= 3 ? quest.expRewardBonus : 0)} EXP
 						{#if earnedStatBoostPoints > 0}
-							• {earnedStatBoostPoints} Stat Boost {earnedStatBoostPoints === 1 ? 'Point' : 'Points'}
+							• Up to {earnedStatBoostPoints} Stat Boost {earnedStatBoostPoints === 1 ? 'Point' : 'Points'} (capped at {STAT_BOOST_POINT_CAP} banked)
 						{/if}
 					</div>
 				</div>
@@ -128,7 +129,7 @@
 				<div class="text-muted-foreground">
 					• Base: {quest.expRewardBase} EXP
 					• Bonus (3+ correct): +{quest.expRewardBonus} EXP + 1 Stat Boost Point
-					• All {quest.totalQuestions} stat checks passed: +1 Stat Boost Point
+					• All {quest.totalQuestions} stat checks passed: +1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
 				</div>
 			</div>
 		{/if}
