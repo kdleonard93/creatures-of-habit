@@ -98,6 +98,49 @@ describe('habit status (schedule based)', () => {
 		});
 	});
 
+	describe('eligibility bounds (isActive, startDate, endDate)', () => {
+		it('marks a habit starting in the future as inactive today with nextActiveDate on startDate', () => {
+			const futureDaily = { frequency: 'daily' as const, startDate: '2026-01-06' };
+			const status = getHabitStatus(futureDaily, null, false, MONDAY);
+			expect(status.isActiveToday).toBe(false);
+			expect(status.nextActiveDate).toBe('2026-01-06');
+			expect(status.daysUntilActive).toBe(1);
+			expect(status.availabilityMessage).toBe('Available in 1 day');
+		});
+
+		it('marks an inactive habit as unavailable with no next date', () => {
+			const paused = { frequency: 'daily' as const, startDate: '2026-01-01', isActive: false };
+			const status = getHabitStatus(paused, null, false, MONDAY);
+			expect(status.isActiveToday).toBe(false);
+			expect(status.nextActiveDate).toBeNull();
+			expect(status.availabilityMessage).toBe('Habit is inactive');
+		});
+
+		it('marks an ended habit as unavailable with no next date', () => {
+			const ended = {
+				frequency: 'daily' as const,
+				startDate: '2026-01-01',
+				endDate: '2026-01-04'
+			};
+			const status = getHabitStatus(ended, null, false, MONDAY);
+			expect(status.isActiveToday).toBe(false);
+			expect(status.nextActiveDate).toBeNull();
+			expect(status.availabilityMessage).toBe('Habit has ended');
+		});
+
+		it('returns no nextActiveDate after completing on endDate', () => {
+			const endingToday = {
+				frequency: 'daily' as const,
+				startDate: '2026-01-01',
+				endDate: '2026-01-05'
+			};
+			const status = getHabitStatus(endingToday, null, true, MONDAY);
+			expect(status.isActiveToday).toBe(false);
+			expect(status.nextActiveDate).toBeNull();
+			expect(status.availabilityMessage).toBe('No upcoming dates');
+		});
+	});
+
 	describe('time zone', () => {
 		// 2026-01-06T02:00:00Z is Tuesday in UTC but still Monday in America/Chicago.
 		const boundary = new Date('2026-01-06T02:00:00Z');

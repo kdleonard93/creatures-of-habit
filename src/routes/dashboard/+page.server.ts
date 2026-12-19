@@ -137,7 +137,9 @@ export const load: PageServerLoad = async ({ locals }) => {
                     frequency: frequency as HabitFrequency,
                     customFrequency,
                     createdAt: h.createdAt,
-                    startDate: h.startDate
+                    startDate: h.startDate,
+                    endDate: h.endDate,
+                    isActive: h.isActive
                 },
                 lastCompletion ? { completedAt: lastCompletion } : null,
                 completedToday,

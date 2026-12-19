@@ -350,6 +350,7 @@
   }
 
   async function nextStep() {
+    const requestedStep = currentStep;
     if (currentStep === 1) {
       if (formData.email && validateEmail(formData.email) && emailAvailable === null && !isCheckingEmail) {
         await checkEmailAvailability();
@@ -358,6 +359,9 @@
         await checkUsernameAvailability();
       }
     }
+    if (currentStep !== requestedStep) {
+      return;
+    }
 
     if (validateCurrentStep()) {
       if (currentStep === totalSteps) {
@@ -365,6 +369,7 @@
           statsWarningConfirmed = true;
           return;
         }
+        if (isSubmitting) return;
         isSubmitting = true;
         handleSubmit(formData).finally(() => {
           isSubmitting = false;

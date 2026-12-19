@@ -75,4 +75,89 @@ describe('RegistrationWizard (rendered)', () => {
 			expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/register')).toBe(true);
 		});
 	});
+
+	it('ignores a stale step-1 nextStep continuation once the user has moved to step 3', async () => {
+		let resolveSlowEmail!: (value: Response) => void;
+		let emailCalls = 0;
+
+		const fetchMock = vi.fn((input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.startsWith('/api/validate?type=email')) {
+				emailCalls++;
+				if (emailCalls === 1) {
+					return new Promise<Response>((resolve) => {
+						resolveSlowEmail = resolve;
+					});
+				}
+				return Promise.resolve(
+					new Response(JSON.stringify({ available: true }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			if (url.startsWith('/api/validate?type=username')) {
+				return Promise.resolve(
+					new Response(JSON.stringify({ available: true }), {
+						status: 200,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			if (url === '/api/register') {
+				return Promise.resolve(
+					new Response(JSON.stringify({ success: false, error: 'Should not submit' }), {
+						status: 400,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			throw new Error(`Unexpected fetch: ${url}`);
+		});
+		global.fetch = fetchMock as unknown as typeof fetch;
+
+		render(RegistrationWizard);
+
+		await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'slow@example.com' } });
+		await fireEvent.input(screen.getByLabelText('Username'), { target: { value: 'hero_two' } });
+		await fireEvent.input(screen.getByLabelText('Password'), { target: { value: 'secret123' } });
+		await fireEvent.input(screen.getByLabelText('Confirm Password'), { target: { value: 'secret123' } });
+
+		// Start a slow step-1 Next call.
+		await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+
+		// User edits email and blurs to trigger a fast replacement check, then advances to step 3.
+		await fireEvent.input(screen.getByLabelText('Email'), { target: { value: 'fast@example.com' } });
+		await fireEvent.blur(screen.getByLabelText('Email'));
+		await fireEvent.blur(screen.getByLabelText('Username'));
+
+		await waitFor(() => {
+			expect(screen.getByText(/Email is available/i)).toBeInTheDocument();
+			expect(screen.getByText(/Username is available/i)).toBeInTheDocument();
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+		await waitFor(() => expect(screen.getByText('Step 2 of 3')).toBeInTheDocument());
+
+		await fireEvent.input(screen.getByLabelText('Age'), { target: { value: '25' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+		await waitFor(() => expect(screen.getByText('Step 3 of 3')).toBeInTheDocument());
+
+		await fireEvent.input(screen.getByLabelText('Creature Name'), { target: { value: 'Ember' } });
+
+		// Click Create Account once so statsWarningConfirmed becomes true (still not submitted).
+		await fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+		expect(await screen.findByText(/unused stat points/i)).toBeInTheDocument();
+
+		// Now resolve the stale step-1 email check; it must NOT trigger a step-3 submit.
+		resolveSlowEmail(
+			new Response(JSON.stringify({ available: true }), {
+				status: 200,
+				headers: { 'content-type': 'application/json' }
+			})
+		);
+
+		await new Promise((r) => setTimeout(r, 20));
+		expect(fetchMock.mock.calls.some(([url]) => String(url) === '/api/register')).toBe(false);
+	});
 });
