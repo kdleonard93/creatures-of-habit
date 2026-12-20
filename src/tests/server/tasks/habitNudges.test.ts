@@ -392,6 +392,71 @@ describe('habitNudges scheduler task (real DB)', () => {
 		expect(rows).toHaveLength(0);
 	});
 
+	it('leaves a pending email marker indeterminate when finalization fails and never infers delivery from stored habit IDs', async () => {
+		const now = new Date('2026-06-15T18:00:00Z');
+		const owner = await seedUser(testDb.db, {
+			email: 'finalize@example.com',
+			username: 'finalizeuser',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		const staleHabit = await seedHabit(testDb.db, owner.id, {
+			title: 'Evening Walk',
+			startDate: '2026-06-01'
+		});
+		await testDb.db.insert(userPreferences).values({
+			userId: owner.id,
+			emailNotifications: 1,
+			inAppNotifications: 0,
+			reminderNotifications: 1
+		});
+
+		const { provider, sent } = createMockEmailProvider();
+
+		// Simulate the send succeeding but the follow-up DB promotion to 'sent' failing.
+		await testDb.client.execute(`
+			CREATE TRIGGER fail_habit_nudge_finalize
+			BEFORE UPDATE OF body ON notification
+			WHEN OLD.type = 'habit_nudge_email'
+			BEGIN
+				SELECT RAISE(ABORT, 'simulated finalization failure');
+			END;
+		`);
+
+		const first = await runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: provider });
+		expect(first.emailsSent).toBe(1);
+		expect(sent).toHaveLength(1);
+
+		const [pendingRow] = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.userId, owner.id));
+		expect(pendingRow.type).toBe('habit_nudge_email');
+		expect(JSON.parse(pendingRow.body)).toEqual({
+			status: 'pending',
+			habitIds: [staleHabit.id]
+		});
+
+		await testDb.client.execute('DROP TRIGGER fail_habit_nudge_finalize');
+
+		// Even after the DB recovers, the indeterminate claim stays pending: no resend
+		// and no promotion based solely on the habit IDs stored at claim time.
+		const second = await runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: provider });
+		expect(second.emailsSent).toBe(0);
+		expect(second.usersNudged).toBe(0);
+		expect(sent).toHaveLength(1);
+
+		const [stillPendingRow] = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.userId, owner.id));
+		expect(stillPendingRow.type).toBe('habit_nudge_email');
+		expect(JSON.parse(stillPendingRow.body)).toEqual({
+			status: 'pending',
+			habitIds: [staleHabit.id]
+		});
+	});
+
 	it('escapes HTML in digest emails and builds PII-free PostHog nudge funnel events', () => {
 		const html = createHabitNudgeDigestHtml({
 			username: '<script>evil</script>',

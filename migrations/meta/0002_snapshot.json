@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9d2892af-eda8-4957-b558-d173ac4255c2",
+  "id": "77bad929-ecbf-4d59-ad6d-89a86b7cb735",
   "prevId": "b7557701-2f69-42d4-ac64-48474b9f8bb0",
   "tables": {
     "contacts": {
@@ -1076,13 +1076,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "dedupe_key": {
-          "name": "dedupe_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "title": {
           "name": "title",
           "type": "text",
@@ -1114,13 +1107,6 @@
         }
       },
       "indexes": {
-        "notification_dedupe_key_unique": {
-          "name": "notification_dedupe_key_unique",
-          "columns": [
-            "dedupe_key"
-          ],
-          "isUnique": true
-        },
         "idx_notification_user_read": {
           "name": "idx_notification_user_read",
           "columns": [

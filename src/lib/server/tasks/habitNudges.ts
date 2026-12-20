@@ -171,15 +171,41 @@ function makeEmailDedupeKey(userId: string, today: string): string {
 	return `habit_nudge_email:${userId}:${today}`;
 }
 
+function buildEmailDeliveryMarker(
+	status: 'pending' | 'sent',
+	habitIds: string[]
+): string {
+	return JSON.stringify({ status, habitIds });
+}
+
+function parseEmailDeliveryMarker(body: string): { status?: string; habitIds: string[] } {
+	try {
+		const parsed = JSON.parse(body) as { status?: unknown; habitIds?: unknown };
+		return {
+			status: typeof parsed.status === 'string' ? parsed.status : undefined,
+			habitIds: Array.isArray(parsed.habitIds)
+				? parsed.habitIds.filter((id): id is string => typeof id === 'string')
+				: []
+		};
+	} catch {
+		return { habitIds: [] };
+	}
+}
+
 async function getTodayDeliveryState(
 	userId: string,
 	today: string,
 	timeZone: string
-): Promise<{ inAppDelivered: boolean; emailDelivered: boolean }> {
+): Promise<{
+	inAppDelivered: boolean;
+	emailDelivered: boolean;
+	emailPending: boolean;
+}> {
 	const recent = await db
 		.select({
 			type: notification.type,
 			dedupeKey: notification.dedupeKey,
+			body: notification.body,
 			createdAt: notification.createdAt
 		})
 		.from(notification)
@@ -197,11 +223,19 @@ async function getTodayDeliveryState(
 
 	let inAppDelivered = false;
 	let emailDelivered = false;
+	let emailPending = false;
 
 	for (const row of recent) {
 		if (row.type === 'habit_nudge_email') {
 			if (row.dedupeKey === emailKey) {
-				emailDelivered = true;
+				const marker = parseEmailDeliveryMarker(row.body);
+				if (marker.status === 'pending') {
+					// A pending claim proves a send was attempted, not that the provider
+					// accepted it. Keep it indeterminate: no resend and no false 'sent' state.
+					emailPending = true;
+				} else {
+					emailDelivered = true;
+				}
 			}
 			continue;
 		}
@@ -215,7 +249,7 @@ async function getTodayDeliveryState(
 		}
 	}
 
-	return { inAppDelivered, emailDelivered };
+	return { inAppDelivered, emailDelivered, emailPending };
 }
 
 /**
@@ -289,8 +323,12 @@ export async function runHabitNudgesTask(
 		try {
 			const today = getDateOnlyInTimeZone(now, timeZone);
 			const deliveryState = await getTodayDeliveryState(candidate.userId, today, timeZone);
+
 			const needsInApp = inAppEnabled && !deliveryState.inAppDelivered;
-			const needsEmail = emailEnabled && !deliveryState.emailDelivered;
+			// A pending claim is not proof of delivery and must not be promoted from
+			// stored habit IDs. Block resend until delivery status is resolved.
+			const needsEmail =
+				emailEnabled && !deliveryState.emailDelivered && !deliveryState.emailPending;
 
 			if (!needsInApp && !needsEmail) {
 				continue;
@@ -427,12 +465,13 @@ export async function runHabitNudgesTask(
 				summary.notificationsCreated += inAppCreatedCount;
 			}
 
-			// 2. Email digest delivery (atomic DB claim in 'pending' state before sending;
-			// promote to 'sent' with habitIds only after sendEmail succeeds, or delete claim
-			// on failure so failed digests stay retryable and never misattribute completions).
+			// 2. Email digest delivery (atomic DB claim in 'pending' state with its
+			// habit IDs before sending; promote to 'sent' only after sendEmail succeeds,
+			// or delete the claim on send failure so failed digests stay retryable).
 			let emailSent = false;
 			if (needsEmail && candidate.email) {
 				const emailDedupeKey = makeEmailDedupeKey(candidate.userId, today);
+				const habitIds = nudges.map((item) => item.habitId);
 				const [claimed] = await db
 					.insert(notification)
 					.values({
@@ -441,7 +480,7 @@ export async function runHabitNudgesTask(
 						habitId: null,
 						dedupeKey: emailDedupeKey,
 						title: 'Habit nudge email digest',
-						body: JSON.stringify({ status: 'pending', habitIds: [] }),
+						body: buildEmailDeliveryMarker('pending', habitIds),
 						readAt: now.toISOString(),
 						createdAt: createdTimestamp
 					})
@@ -473,15 +512,6 @@ export async function runHabitNudgesTask(
 							sendSucceeded = true;
 							emailSent = true;
 							summary.emailsSent++;
-							await db
-								.update(notification)
-								.set({
-									body: JSON.stringify({
-										status: 'sent',
-										habitIds: nudges.map((item) => item.habitId)
-									})
-								})
-								.where(eq(notification.id, claimed.id));
 						} else {
 							logger.warn('Habit nudge digest email failed; releasing daily email claim for retry', {
 								userId: candidate.userId,
@@ -497,6 +527,28 @@ export async function runHabitNudgesTask(
 
 					if (!sendSucceeded) {
 						await db.delete(notification).where(eq(notification.id, claimed.id));
+					} else {
+						// Finalization is separate from send handling. Only the provider's
+						// success result can promote the claim to 'sent'. If this update fails,
+						// leave the claim pending and indeterminate: later runs must not infer
+						// delivery from stored habit IDs or resend without provider evidence.
+						try {
+							await db
+								.update(notification)
+								.set({ body: buildEmailDeliveryMarker('sent', habitIds) })
+								.where(eq(notification.id, claimed.id));
+						} catch (finalizeError) {
+							logger.warn(
+								'Habit nudge digest email sent but finalizing its delivery marker failed; retaining pending claim as indeterminate',
+								{
+									userId: candidate.userId,
+									error:
+										finalizeError instanceof Error
+											? finalizeError.message
+											: String(finalizeError)
+								}
+							);
+						}
 					}
 				}
 			}

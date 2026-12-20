@@ -63,6 +63,7 @@ interface DrizzleSnapshot {
 interface LiveIndex {
 	name: string;
 	isUnique: boolean;
+	partial: boolean;
 	columns: string[];
 }
 
@@ -89,11 +90,14 @@ async function getLiveTableIndexes(client: Client, tableName: string): Promise<L
 	for (const row of list.rows) {
 		const idxName = String(row.name);
 		const isUnique = Number(row.unique) === 1;
+		// PRAGMA index_list exposes partial indexes (indexes with a WHERE clause)
+		// via the `partial` column. Snapshot contracts require full indexes.
+		const partial = Number(row.partial) === 1;
 		const info = await client.execute(`PRAGMA index_info("${idxName}")`);
 		const columns = info.rows
 			.sort((a, b) => Number(a.seqno) - Number(b.seqno))
 			.map((col) => String(col.name));
-		result.push({ name: idxName, isUnique, columns });
+		result.push({ name: idxName, isUnique, partial, columns });
 	}
 
 	return result;
@@ -101,14 +105,16 @@ async function getLiveTableIndexes(client: Client, tableName: string): Promise<L
 
 function hasMatchingIndex(liveIndexes: LiveIndex[], expected: SnapshotIndex): boolean {
 	return liveIndexes.some((live) => {
+		// A partial index only protects rows matching its WHERE clause and can never
+		// satisfy a snapshot index that expects full-table uniqueness/coverage.
+		if (live.partial) {
+			return false;
+		}
 		if (expected.isUnique && !live.isUnique) {
 			return false;
 		}
-		if (live.name === expected.name) {
-			return true;
-		}
-		// Allow equivalent SQLite autoindexes or differently named indexes on the exact same columns
-		// so valid databases provisioned via `db:push` or inline UNIQUE constraints stay eligible.
+		// Match on exact ordered columns (whether the index keeps the snapshot name
+		// or is an equivalent SQLite autoindex / inline UNIQUE constraint).
 		if (live.columns.length !== expected.columns.length) {
 			return false;
 		}

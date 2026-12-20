@@ -29,7 +29,18 @@ pnpm db:migrate
 
 5. Run the test suite. Tests replay the real migration chain into throwaway databases via `src/tests/db/test-db.ts`, so a broken migration fails there.
 
-Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), and `migrations/0002_sleepy_blazing_skull.sql` (`notification` inbox table with `dedupe_key` and indexes). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
+Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), `migrations/0002_loving_brother_voodoo.sql` (`notification` inbox table and indexes), and `migrations/0003_notification_dedupe_key.sql` (adds `notification.dedupe_key` plus its unique index on top of `0002`). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
+
+Earlier commits of the habit-nudges branch temporarily shipped a single pre-release migration, `0002_sleepy_blazing_skull`, which created `notification` with `dedupe_key` already included. Databases that recorded that legacy migration must reconcile migration history before running the canonical migration chain. Dry-run is the default; pass `--apply` to execute, and add `--remote` for Turso:
+
+```bash
+pnpm db:reconcile:notification-migration          # local dry run
+pnpm db:reconcile:notification-migration --apply  # local execute
+pnpm db:reconcile:notification-migration --remote         # Turso dry run
+pnpm db:reconcile:notification-migration --remote --apply # Turso execute
+```
+
+The reconcile script verifies that the live `notification` columns, nullability, primary key, and non-partial indexes match `0003`, then atomically replaces the legacy history row with the canonical `0002_loving_brother_voodoo` and `0003_notification_dedupe_key` records so `pnpm db:migrate[:remote]` resumes after `0003` without touching notification rows or re-running DDL.
 
 ## Preview / production workflow
 
@@ -54,20 +65,27 @@ pnpm db:apply-additive --remote --apply  # execute
 
 `db:apply-additive` only covers baseline `0000` audit columns and never creates columns owned by queued Drizzle migrations (`0001`+).
 
-4. Apply queued Drizzle migrations to Turso:
+4. If the target database applied the pre-release `0002_sleepy_blazing_skull` migration, reconcile migration history first (dry run, then apply):
+
+```bash
+pnpm db:reconcile:notification-migration --remote          # dry run
+pnpm db:reconcile:notification-migration --remote --apply  # execute
+```
+
+5. Apply queued Drizzle migrations to Turso:
 
 ```bash
 pnpm db:migrate:remote
 ```
 
-5. Backfill `quest_instances.quest_date` using each user's stored IANA timezone (dry run first, then apply):
+6. Backfill `quest_instances.quest_date` using each user's stored IANA timezone (dry run first, then apply):
 
 ```bash
 pnpm db:backfill:quest-dates -- --remote         # dry run
 pnpm db:backfill:quest-dates -- --remote --apply # execute
 ```
 
-6. Browse production only if needed:
+7. Browse production only if needed:
 
 ```bash
 pnpm db:studio:remote
