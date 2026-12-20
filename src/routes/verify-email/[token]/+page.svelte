@@ -22,31 +22,31 @@
 	});
 </script>
 
-<div class="min-h-screen flex items-center justify-center bg-background p-4">
-	<div class="max-w-md w-full bg-card rounded-lg border border-border shadow-lg p-12 text-center">
+<div class="flex items-center justify-center py-10">
+	<div class="w-full max-w-md rounded-2xl border border-border/90 bg-card p-10 text-center shadow-card">
 		<!-- Success Icon -->
-		<div class="flex justify-center mb-6">
-			<div class="bg-success rounded-full p-4 animate-scale-in">
-				<CheckCircle class="w-16 h-16 text-success-foreground" />
+		<div class="mb-6 flex justify-center">
+			<div class="animate-scale-in rounded-full bg-success/15 p-4 text-success ring-1 ring-success/30">
+				<CheckCircle class="h-14 w-14" />
 			</div>
 		</div>
 		
 		<!-- Content -->
-		<h1 class="text-3xl font-bold text-foreground mb-4">
-			Email Verified! 🎉
+		<h1 class="mb-3 font-display text-3xl font-bold text-foreground">
+			Email Verified!
 		</h1>
-		<p class="text-lg text-muted-foreground mb-3">
+		<p class="mb-2 text-base text-muted-foreground">
 			Welcome, <span class="font-semibold text-primary">{data.username}</span>! Your email has been successfully verified.
 		</p>
 		
-		<p class="text-muted-foreground mb-8">
+		<p class="mb-8 text-sm text-muted-foreground">
 			Your account is now fully activated and ready to go.
 		</p>
 		
 		<!-- Countdown -->
-		<div class="bg-muted rounded-lg p-4 mb-6">
+		<div class="mb-6 rounded-xl border border-border/80 bg-surface p-4">
 			<p class="text-sm text-foreground">
-				Redirecting to dashboard in <span class="font-semibold text-primary">{countdown}</span> seconds...
+				Redirecting to dashboard in <span class="font-mono font-semibold text-primary tabular-nums">{countdown}</span> seconds...
 			</p>
 		</div>
 		

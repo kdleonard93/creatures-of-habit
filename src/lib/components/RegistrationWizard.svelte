@@ -395,15 +395,28 @@
   }
 </script>
 
-<Card class="w-full max-w-lg mx-auto p-6">
-  <div class="mb-4">
+<Card class="mx-auto w-full max-w-xl p-6 sm:p-8">
+  <div class="mb-6 space-y-2">
+    <div class="flex items-center justify-between gap-2">
+      <h1 class="font-display text-2xl font-bold text-foreground">
+        {#if currentStep === 1}
+          Create your account
+        {:else if currentStep === 2}
+          A quick detail
+        {:else}
+          Create your creature
+        {/if}
+      </h1>
+      <span class="font-mono text-xs font-semibold text-muted-foreground tabular-nums">
+        Step {currentStep} of {totalSteps}
+      </span>
+    </div>
     <Progress value={completionPercentage} class="w-full" />
-    <p class="text-sm text-gray-500 mt-2">Step {currentStep} of {totalSteps}</p>
   </div>
 
   {#if currentStep === 1}
     <div class="space-y-4">
-      <div>
+      <div class="space-y-1.5">
         <Label for="email">Email</Label>
         <Input
           id="email"
@@ -412,19 +425,19 @@
           on:input={() => { emailAvailable = null; errors.email = ""; }}
           on:blur={checkEmailAvailability}
           placeholder="Enter your email"
-          class={errors.email ? "border-red-500" : emailAvailable === true ? "border-green-500" : ""}
+          class={errors.email ? "border-destructive" : emailAvailable === true ? "border-success" : ""}
         />
         {#if isCheckingEmail}
-          <p class="text-gray-500 text-sm mt-1">
-            <span class="inline-block animate-pulse">Checking availability ⟳</span>
+          <p class="text-xs text-muted-foreground">
+            <span class="inline-block animate-pulse">Checking availability...</span>
           </p>
         {:else if errors.email}
-          <p class="text-red-500 text-sm mt-1">{errors.email}</p>
+          <p class="text-xs font-medium text-destructive">{errors.email}</p>
         {:else if emailAvailable === true}
-          <p class="text-green-500 text-sm mt-1">👍 Email is available!</p>
+          <p class="text-xs font-medium text-success">Email is available!</p>
         {/if}
       </div>
-      <div>
+      <div class="space-y-1.5">
         <Label for="username">Username</Label>
         <Input
           id="username"
@@ -433,49 +446,49 @@
           on:input={() => { usernameAvailable = null; errors.username = ""; }}
           on:blur={checkUsernameAvailability}
           placeholder="Choose a username"
-          class={errors.username ? "border-red-500" : usernameAvailable === true ? "border-green-500" : ""}
+          class={errors.username ? "border-destructive" : usernameAvailable === true ? "border-success" : ""}
         />
         {#if isCheckingUsername}
-          <p class="text-gray-500 text-sm mt-1">
-            <span class="inline-block animate-pulse">Checking availability ⟳</span>
+          <p class="text-xs text-muted-foreground">
+            <span class="inline-block animate-pulse">Checking availability...</span>
           </p>
         {:else if errors.username}
-          <p class="text-red-500 text-sm mt-1">{errors.username}</p>
+          <p class="text-xs font-medium text-destructive">{errors.username}</p>
         {:else if usernameAvailable === true}
-          <p class="text-green-500 text-sm mt-1">👍 Username is available!</p>
+          <p class="text-xs font-medium text-success">Username is available!</p>
         {/if}
       </div>
-      <div>
+      <div class="space-y-1.5">
         <Label for="password">Password</Label>
         <Input
           id="password"
           type="password"
           bind:value={formData.password}
           placeholder="Create a password"
-          class={errors.password ? "border-red-500" : ""}
+          class={errors.password ? "border-destructive" : ""}
         />
         <PasswordStrengthIndicator password={formData.password} />
         {#if errors.password}
-          <p class="text-red-500 text-sm mt-1">{errors.password}</p>
+          <p class="text-xs font-medium text-destructive">{errors.password}</p>
         {/if}
       </div>
-      <div>
+      <div class="space-y-1.5">
         <Label for="confirmPassword">Confirm Password</Label>
         <Input
           id="confirmPassword"
           type="password"
           bind:value={formData.confirmPassword}
           placeholder="Confirm your password"
-          class={errors.confirmPassword ? "border-red-500" : ""}
+          class={errors.confirmPassword ? "border-destructive" : ""}
         />
         {#if errors.confirmPassword}
-          <p class="text-red-500 text-sm mt-1">{errors.confirmPassword}</p>
+          <p class="text-xs font-medium text-destructive">{errors.confirmPassword}</p>
         {/if}
       </div>
     </div>
   {:else if currentStep === 2}
     <div class="space-y-4">
-      <div>
+      <div class="space-y-1.5">
         <Label for="age">Age</Label>
         <Input
           id="age"
@@ -483,39 +496,38 @@
           bind:value={formData.age}
           min="13"
           placeholder="Enter your age"
-          class={errors.age ? "border-red-500" : ""}
+          class={errors.age ? "border-destructive" : ""}
         />
         {#if errors.age}
-          <p class="text-red-500 text-sm mt-1">{errors.age}</p>
+          <p class="text-xs font-medium text-destructive">{errors.age}</p>
         {/if}
       </div>
     </div>
   {:else if currentStep === 3}
-    <div class="space-y-4">
-      <h3 class="text-lg font-semibold">Create Your Creature</h3>
-      <div>
+    <div class="space-y-5">
+      <div class="space-y-1.5">
         <Label for="creatureName">Creature Name</Label>
         <Input
           id="creatureName"
           type="text"
           bind:value={formData.creature.name}
           placeholder="Name your creature"
-          class={errors.creature ? "border-red-500" : ""}
+          class={errors.creature ? "border-destructive" : ""}
         />
         {#if errors.creature}
-          <p class="text-red-500 text-sm mt-1">{errors.creature}</p>
+          <p class="text-xs font-medium text-destructive">{errors.creature}</p>
         {/if}
       </div>
-      <div class="mt-4">
+      <div class="space-y-2">
         <Label>Choose Your Creature's Race</Label>
-        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-2">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {#each creatureRaces as creatureRace}
             <button
               type="button"
-              class="p-4 border rounded-lg text-center transition-colors flex flex-col items-center gap-2
+              class="flex flex-col items-center gap-2 rounded-xl border p-3.5 text-center text-sm font-medium transition-all
                 {formData.creature.race === creatureRace
-                ? 'border-primary bg-primary/10'
-                : 'hover:bg-primary/5'}"
+                ? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
+                : 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
               onclick={() => (formData.creature.race = creatureRace)}
             >
               {@html raceIcons[creatureRace]}
@@ -524,16 +536,16 @@
           {/each}
         </div>
       </div>
-      <div class="mt-4">
+      <div class="space-y-2">
         <Label>Choose Your Creature's Class</Label>
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 mt-2">
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {#each creatureClasses as creatureClass}
             <button
               type="button"
-              class="p-4 border rounded-lg text-center transition-colors flex flex-col items-center gap-2
+              class="flex flex-col items-center gap-2 rounded-xl border p-3.5 text-center text-sm font-medium transition-all
               {formData.creature.class === creatureClass
-                ? 'border-primary bg-primary/10'
-                : 'hover:bg-primary/5'}"
+                ? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
+                : 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
               onclick={() => (formData.creature.class = creatureClass)}
             >
               {@html classIcons[creatureClass]}
@@ -542,51 +554,45 @@
           {/each}
         </div>
       </div>
-      <div class="mt-4">
-        <Label>Allocate Stats</Label>
-        {#if statsWarning}
-        <div class="text-secondary">
-          <div class="mb-4 p-3 bg-primary-100 border border-primary-300 rounded-md text-primary-800">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 inline mr-1" viewBox="0 0 20 20" fill="currentColor">
-              <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
-            </svg> 
-            {statsWarning}
-          </div>
-        </div>
-        {/if}
-        <div class="flex justify-between items-center mb-2">
-          <span>Remaining Points:</span>
-          <span class={remainingStatPoints > 0 ? 'font-bold text-primary-600' : 'font-bold text-green-600'}>
-            {remainingStatPoints}
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <Label>Allocate Stats</Label>
+          <span class="font-mono text-xs font-semibold tabular-nums {remainingStatPoints > 0 ? 'text-primary' : 'text-success'}">
+            Remaining: {remainingStatPoints}
           </span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        {#if statsWarning}
+          <div class="rounded-xl border border-medium/40 bg-medium/15 p-3 text-xs font-medium text-foreground">
+            {statsWarning}
+          </div>
+        {/if}
+        <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {#each Object.entries(formData.creature.stats) as [stat, value]}
-            <div class="flex items-center justify-between p-3 border rounded-lg bg-card hover:bg-accent/5 transition-colors">
-              <div class="flex flex-col min-w-0 flex-shrink">
-                <span class="capitalize font-medium text-sm">{stat}</span>
-                <span class="text-xs text-muted-foreground">
+            <div class="flex items-center justify-between rounded-xl border border-border/80 bg-surface/60 p-3">
+              <div class="min-w-0 flex-shrink">
+                <span class="block text-sm font-semibold capitalize text-foreground">{stat}</span>
+                <span class="font-mono text-xs text-muted-foreground tabular-nums">
                   Cost: {calculateStatCost(value)}
                 </span>
               </div>
-              <div class="flex items-center gap-1.5 flex-shrink-0 ml-2">
+              <div class="ml-2 flex flex-shrink-0 items-center gap-1.5">
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  class="h-8 w-8 p-0"
+                  class="h-8 w-8 p-0 font-mono"
                   disabled={value <= STAT_MIN}
                   on:click={() =>
                     modifyStat(stat as keyof CreatureStats, false)}
                 >
                   -
                 </Button>
-                <span class="w-10 text-center font-semibold text-sm">{value}</span>
+                <span class="w-8 text-center font-mono text-sm font-bold text-foreground tabular-nums">{value}</span>
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
-                  class="h-8 w-8 p-0"
+                  class="h-8 w-8 p-0 font-mono"
                   disabled={value >= STAT_MAX || remainingStatPoints <= 0}
                   on:click={() => modifyStat(stat as keyof CreatureStats, true)}
                 >
@@ -598,55 +604,55 @@
         </div>
       </div>
       {#if raceDefinitions[formData.creature.race]?.backgroundOptions}
-        <div class="mt-4">
+        <div class="space-y-2">
           <Label>Choose Background</Label>
-          <div class="grid gap-4 mt-2">
+          <div class="grid gap-3">
             {#each raceDefinitions[formData.creature.race].backgroundOptions as background}
               <button
                 type="button"
-                class="p-4 border rounded-lg text-left transition-colors
+                class="rounded-xl border p-4 text-left transition-all
                         {formData.creature.background === background.title
-                  ? 'border-primary bg-primary/10'
-                  : 'hover:bg-primary/5'}"
+                  ? 'border-primary bg-primary/15 ring-1 ring-primary/40'
+                  : 'border-border bg-surface/50 hover:border-foreground/25'}"
                 onclick={() => {
                   formData.creature.background = background.title;
                   formData.creature.customBackground = undefined;
               }}
               >
-                <span class="font-medium">{background.title}</span>
-                <p class="text-sm text-muted-foreground mt-1">
+                <span class="font-semibold text-foreground">{background.title}</span>
+                <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
                   {background.description}
                 </p>
               </button>
             {/each}
-            <button type="button" class="p-4 border rounded-lg text-left transition-colors
+            <button type="button" class="rounded-xl border p-4 text-left transition-all
                     {formData.creature.background === 'custom'
-                        ? 'border-primary bg-primary/10'
-                        : 'hover:bg-primary/5'}"
+                        ? 'border-primary bg-primary/15 ring-1 ring-primary/40'
+                        : 'border-border bg-surface/50 hover:border-foreground/25'}"
                 onclick={() => {
                     formData.creature.background = "custom";
                 }}
             >
-                <span class="font-medium">Write Your Own</span>
-                <p class="text-sm text-muted-foreground mt-1">
+                <span class="font-semibold text-foreground">Write Your Own</span>
+                <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
                     Create a custom background story for your creature.
                 </p>
             </button>
             {#if formData.creature.background === "custom"}
-                <div class="mt-4">
+                <div class="space-y-1.5 pt-1">
                     <Label for="customBackground">Write Your Background Story</Label>
                     <textarea
                         id="customBackground"
                         bind:value={formData.creature.customBackground}
                         placeholder="Tell us about your creature's origins..."
-                        class="w-full p-3 border rounded-lg min-h-[120px] resize-y bg-background text-foreground"
+                        class="min-h-[120px] w-full resize-y rounded-lg border border-input bg-surface/60 p-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         maxlength="1000"
                     ></textarea>
-                    <p class="text-sm text-muted-foreground mt-1">
+                    <p class="font-mono text-xs text-muted-foreground tabular-nums">
                         {formData.creature.customBackground?.trim().length || 0}/1000 characters (minimum 10)
                     </p>
                     {#if errors.customBackground}
-                        <p class="text-red-500 text-sm mt-1">{errors.customBackground}</p>
+                        <p class="text-xs font-medium text-destructive">{errors.customBackground}</p>
                     {/if}
                 </div>
             {/if}
@@ -656,7 +662,13 @@
     </div>
   {/if}
 
-  <div class="flex justify-between mt-6">
+  {#if errors.general}
+    <div class="mt-4 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+      {errors.general}
+    </div>
+  {/if}
+
+  <div class="mt-6 flex justify-between border-t border-border/70 pt-5">
     <Button
       variant="outline"
       on:click={previousStep}

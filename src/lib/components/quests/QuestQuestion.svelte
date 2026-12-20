@@ -1,9 +1,15 @@
 <script lang="ts">
-	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "$lib/components/ui/card";
-	import { Button } from "$lib/components/ui/button";
-	import { Badge } from "$lib/components/ui/badge";
-	import { calculateStatCheckChance } from "$lib/shared/stats";
-	import type { CreatureStats } from "$lib/types";
+	import {
+		Card,
+		CardContent,
+		CardDescription,
+		CardHeader,
+		CardTitle
+	} from '$lib/components/ui/card';
+	import { Button } from '$lib/components/ui/button';
+	import { Badge } from '$lib/components/ui/badge';
+	import { calculateStatCheckChance } from '$lib/shared/stats';
+	import type { CreatureStats } from '$lib/types';
 
 	interface QuestionData {
 		id: string;
@@ -17,13 +23,13 @@
 
 	type QuestUserStats = CreatureStats & { baseStats?: CreatureStats };
 
-	const { 
-		question, 
-		userStats, 
-		questionNumber, 
-		totalQuestions, 
-		onAnswer, 
-		isAnswering = false 
+	const {
+		question,
+		userStats,
+		questionNumber,
+		totalQuestions,
+		onAnswer,
+		isAnswering = false
 	} = $props<{
 		question: QuestionData;
 		userStats: QuestUserStats;
@@ -45,81 +51,78 @@
 			: 'Unknown'
 	);
 
-	function getStatColor(stat: string): string {
-		const colors = {
-			strength: 'bg-secondary-100 text-secondary-800',
-			dexterity: 'bg-secondary-100 text-secondary-800',
-			constitution: 'bg-secondary-100 text-secondary-800',
-			intelligence: 'bg-secondary-100 text-secondary-800',
-			wisdom: 'bg-secondary-100 text-secondary-800',
-			charisma: 'bg-secondary-100 text-secondary-800'
-		};
-		return colors[stat as keyof typeof colors] || 'bg-gray-100 text-gray-800';
-	}
-
 	function getStatIcon(stat: string): string {
 		const icons = {
-            strength: '💪',
-            dexterity: '🏃',
-            constitution: '❤️',
-            intelligence: '🧠',
-            wisdom: '🦉',
-            charisma: '💬'
+			strength: '💪',
+			dexterity: '🏃',
+			constitution: '❤️',
+			intelligence: '🧠',
+			wisdom: '🦉',
+			charisma: '💬'
 		};
 		return icons[stat as keyof typeof icons] || '⭐';
 	}
 </script>
 
-<Card class="w-full max-w-2xl">
-	<CardHeader>
-		<div class="flex justify-between items-center">
-			<CardTitle class="text-xl">Question {questionNumber} of {totalQuestions}</CardTitle>
-			<div class="flex items-center gap-2">
-				<Badge class={getStatColor(question?.requiredStat ?? '')}>
-					{getStatIcon(question?.requiredStat ?? '')} {statLabel}
-				</Badge>
-			</div>
+<Card class="w-full">
+	<CardHeader class="border-b border-border/70 pb-5">
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<CardTitle class="text-xl sm:text-2xl">
+				Question {questionNumber} of {totalQuestions}
+			</CardTitle>
+			<Badge variant="accent" class="gap-1">
+				<span>{getStatIcon(question?.requiredStat ?? '')}</span>
+				<span>{statLabel} Check</span>
+			</Badge>
 		</div>
-		<CardDescription>
-			Your {question?.requiredStat ?? 'stat'}: {userStatValue} | Success chance: ~{Math.round(successChance)}%
+		<CardDescription class="font-mono text-xs tabular-nums">
+			Your {question?.requiredStat ?? 'stat'}: {userStatValue} | Success chance: ~{Math.round(
+				successChance
+			)}%
 		</CardDescription>
 	</CardHeader>
-	
-	<CardContent class="space-y-6">
+
+	<CardContent class="space-y-6 pt-6">
 		<!-- Question Text -->
-		<div class="text-lg font-medium leading-relaxed">
+		<div
+			class="rounded-xl border border-border/80 bg-surface/60 p-5 text-base font-medium leading-relaxed text-foreground sm:text-lg"
+		>
 			{question.questionText}
 		</div>
 
 		<!-- Choice Buttons -->
-		<div class="grid gap-4">
-			<Button 
-				variant="outline" 
-				class="h-auto p-4 text-left justify-start whitespace-normal"
+		<div class="grid gap-3.5">
+			<Button
+				variant="outline"
+				class="h-auto justify-start whitespace-normal rounded-xl border-border/90 bg-card p-4 text-left hover:border-primary/60 hover:bg-surface"
 				onclick={() => onAnswer('A')}
 				disabled={isAnswering}
 			>
-				<div class="flex items-start gap-3">
-					<div class="bg-blue-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold mt-0.5">
+				<div class="flex items-start gap-3.5">
+					<div
+						class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary font-mono text-xs font-bold text-primary-foreground"
+					>
 						A
 					</div>
-					<div class="flex-1">
+					<div class="flex-1 text-sm font-medium leading-relaxed text-foreground sm:text-base">
 						{question.choiceA}
 					</div>
 				</div>
 			</Button>
 
-			<Button 
-				variant="outline" 
-				class="h-auto p-4 text-left justify-start whitespace-normal"
+			<Button
+				variant="outline"
+				class="h-auto justify-start whitespace-normal rounded-xl border-border/90 bg-card p-4 text-left hover:border-accent/60 hover:bg-surface"
 				onclick={() => onAnswer('B')}
 				disabled={isAnswering}
 			>
-				<div class="flex items-start gap-3">
-					<div class="bg-green-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm font-bold mt-0.5">
+				<div class="flex items-start gap-3.5">
+					<div
+						class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent font-mono text-xs font-bold text-accent-foreground"
+					>
 						B
 					</div>
-					<div class="flex-1">
+					<div class="flex-1 text-sm font-medium leading-relaxed text-foreground sm:text-base">
 						{question.choiceB}
 					</div>
 				</div>
@@ -127,15 +130,16 @@
 		</div>
 
 		<!-- Hint about stat requirement -->
-		<div class="text-sm text-muted-foreground bg-muted/50 p-3 rounded-md">
-			💡 <strong>Tip:</strong> This question tests your <strong>{question.requiredStat}</strong>. 
-			Higher {question.requiredStat} increases your chance of success!
+		<div
+			class="rounded-xl border border-border/70 bg-surface/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground sm:text-sm"
+		>
+			<strong class="text-foreground">Tip:</strong> This encounter tests your
+			<strong class="capitalize text-foreground">{question.requiredStat}</strong>. Higher
+			{question.requiredStat} improves your odds of passing the stat check.
 		</div>
 
 		{#if isAnswering}
-			<div class="text-center text-muted-foreground">
-				Processing your answer...
-			</div>
+			<div class="text-center text-sm text-muted-foreground">Processing your answer...</div>
 		{/if}
 	</CardContent>
 </Card>

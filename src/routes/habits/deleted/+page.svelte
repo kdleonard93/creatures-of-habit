@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { Button } from "$lib/components/ui/button";
-	import { Trash2, RotateCcw } from '@lucide/svelte';
+	import { Button } from '$lib/components/ui/button';
+	import { Trash2, RotateCcw, ArrowLeft } from '@lucide/svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
@@ -8,13 +8,18 @@
 	export let data: PageData;
 
 	async function permanentlyDeleteHabit(habitId: string, habitTitle: string) {
-		if (!confirm(`Are you sure you want to permanently delete "${habitTitle}"? This cannot be undone.`)) return;
-		
+		if (
+			!confirm(
+				`Are you sure you want to permanently delete "${habitTitle}"? This cannot be undone.`
+			)
+		)
+			return;
+
 		try {
 			const response = await fetch(`/api/habits/${habitId}/permanent-delete`, {
 				method: 'DELETE'
 			});
-			
+
 			if (!response.ok) {
 				throw new Error('Failed to delete habit');
 			}
@@ -35,7 +40,7 @@
 				},
 				body: JSON.stringify({ isArchived: false })
 			});
-			
+
 			if (!response.ok) {
 				throw new Error('Failed to restore habit');
 			}
@@ -48,13 +53,16 @@
 	}
 </script>
 
-<div class="container mx-auto px-4 py-6">
-	<div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
-		<div>
-			<h1 class="text-2xl md:text-3xl font-bold">Deleted Habits</h1>
-			<p class="text-sm text-muted-foreground mt-2">Habits you've deleted. Restore or permanently remove them.</p>
+<div class="space-y-6">
+	<div class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end">
+		<div class="space-y-1">
+			<h1 class="font-display text-3xl font-bold tracking-tight text-foreground">Deleted Habits</h1>
+			<p class="text-sm text-muted-foreground">
+				Archived habits you can restore to active duty or permanently remove.
+			</p>
 		</div>
-		<Button variant="outline" onclick={() => goto('/habits')} class="w-full sm:w-auto">
+		<Button variant="outline" size="sm" onclick={() => goto('/habits')} class="w-full sm:w-auto">
+			<ArrowLeft class="mr-1.5 h-4 w-4" />
 			Back to Active Habits
 		</Button>
 	</div>
@@ -62,43 +70,50 @@
 	{#if data.deletedHabits?.length > 0}
 		<div class="space-y-3">
 			{#each data.deletedHabits as habit}
-				<div class="p-4 border rounded-lg flex flex-col sm:flex-row justify-between items-start gap-4 bg-card opacity-75">
-					<div class="flex-1 min-w-0">
-						<h3 class="font-semibold text-base md:text-lg break-words line-through">{habit.title}</h3>
+				<div
+					class="flex flex-col items-start justify-between gap-4 rounded-xl border border-border/80 bg-card/80 p-5 shadow-card sm:flex-row sm:items-center"
+				>
+					<div class="min-w-0 flex-1">
+						<h3 class="break-words text-base font-semibold text-foreground/80 line-through">
+							{habit.title}
+						</h3>
 						{#if habit.description}
-							<p class="text-xs md:text-sm text-muted-foreground mt-1 line-clamp-2">{habit.description}</p>
+							<p class="mt-1 line-clamp-2 text-sm text-muted-foreground">{habit.description}</p>
 						{/if}
-						<div class="mt-2 text-xs md:text-sm text-muted-foreground">
-							Deleted on: {new Date(habit.updatedAt).toLocaleDateString()}
+						<div class="mt-2 font-mono text-xs text-muted-foreground tabular-nums">
+							Deleted on {new Date(habit.updatedAt).toLocaleDateString()}
 						</div>
 					</div>
-					
-					<div class="flex gap-2 w-full sm:w-auto">
-						<Button 
+
+					<div class="flex w-full gap-2 sm:w-auto">
+						<Button
 							variant="outline"
 							size="sm"
 							onclick={() => restoreHabit(habit.id, habit.title)}
-							class="flex-1 sm:flex-none flex items-center justify-center gap-2"
+							class="flex flex-1 items-center justify-center gap-1.5 sm:flex-none"
 						>
-							<RotateCcw class="h-4 w-4" />
-							<span class="hidden sm:inline">Restore</span>
+							<RotateCcw class="h-3.5 w-3.5" />
+							Restore
 						</Button>
-						<Button 
+						<Button
 							variant="destructive"
 							size="sm"
 							onclick={() => permanentlyDeleteHabit(habit.id, habit.title)}
-							class="flex-1 sm:flex-none flex items-center justify-center gap-2"
+							class="flex flex-1 items-center justify-center gap-1.5 sm:flex-none"
 						>
-							<Trash2 class="h-4 w-4" />
-							<span class="hidden sm:inline">Delete</span>
+							<Trash2 class="h-3.5 w-3.5" />
+							Delete
 						</Button>
 					</div>
 				</div>
 			{/each}
 		</div>
 	{:else}
-		<div class="text-center py-12">
-			<p class="text-muted-foreground mb-4">No deleted habits. All your habits are active!</p>
+		<div class="rounded-xl border border-dashed border-border bg-card/60 px-6 py-16 text-center shadow-card">
+			<p class="font-display text-lg font-semibold text-foreground">Archive is empty</p>
+			<p class="mt-1 text-sm text-muted-foreground">
+				No deleted habits. All your habits are active!
+			</p>
 		</div>
 	{/if}
 </div>

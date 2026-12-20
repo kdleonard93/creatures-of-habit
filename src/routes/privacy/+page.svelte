@@ -7,21 +7,21 @@
 	<title>Privacy Policy | Creatures of Habit</title>
 </svelte:head>
 
-<div class="container mx-auto py-8 space-y-8 max-w-4xl">
-	<div class="text-center space-y-4 mb-12">
-		<div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-4 py-2 rounded-full text-sm font-medium mb-4">
-			<GlobeLock class="h-4 w-4" />
+<div class="mx-auto max-w-4xl space-y-8 py-4">
+	<div class="mb-8 space-y-4 text-center">
+		<div class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+			<GlobeLock class="h-3.5 w-3.5" />
 			<span>Legal</span>
 		</div>
-		<h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent mb-4">
+		<h1 class="font-display text-4xl font-bold tracking-tight text-foreground md:text-5xl">
 			Privacy Policy
 		</h1>
-		<p class="text-lg text-muted-foreground max-w-2xl mx-auto">
+		<p class="mx-auto max-w-2xl text-base text-muted-foreground">
 			Last Updated: December 19, 2026
 		</p>
 	</div>
 
-	<Card class="border-0 shadow-lg bg-card/80 backdrop-blur-sm">
+	<Card>
 		<CardHeader class="pb-4 border-b">
 			<CardTitle class="text-2xl font-bold flex items-center gap-2">
 				<span class="bg-primary/10 p-2 rounded-lg">

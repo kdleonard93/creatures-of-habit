@@ -12,11 +12,11 @@
 
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-md py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Login</CardTitle>
-            <CardDescription>Welcome back to Creatures of Habit!</CardDescription>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Welcome back</CardTitle>
+            <CardDescription>Sign in to continue your Creatures of Habit adventure.</CardDescription>
         </CardHeader>
         <CardContent>
             <form 

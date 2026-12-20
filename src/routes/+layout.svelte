@@ -7,10 +7,18 @@
 	import type { LayoutData } from './$types';
 	import { browser } from '$app/environment';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
+	import { initTheme, theme } from '$lib/client/theme';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
 	let timezoneSyncAttempted = false;
+	let themeInitialized = false;
+
+	$effect(() => {
+		if (!browser || themeInitialized) return;
+		themeInitialized = true;
+		initTheme();
+	});
 
 	$effect(() => {
 		if (!browser) return;
@@ -39,15 +47,16 @@
 			// Best effort only; the next load retries the sync.
 		});
 	});
-  
 </script>
 
-<Header />
+<div class="flex min-h-screen flex-col">
+	<Header />
 
-<main class="container mx-auto px-4 py-8">
-    {@render children?.()}
-</main>
+	<main class="container mx-auto flex-1 px-4 py-8 sm:px-6 lg:py-10">
+		{@render children?.()}
+	</main>
 
-<Footer />
+	<Footer />
+</div>
 
-<Toaster richColors closeButton position="top-center" />
+<Toaster richColors closeButton position="top-center" theme={$theme.mode} />

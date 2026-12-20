@@ -41,16 +41,16 @@
 	<title>FAQ | Creatures of Habit</title>
 </svelte:head>
 
-<div class="container mx-auto py-8 space-y-8 max-w-4xl">
-	<div class="text-center space-y-4">
-		<div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-4 py-2 rounded-full text-sm font-medium">
-			<CircleQuestionMark class="h-4 w-4" />
+<div class="mx-auto max-w-4xl space-y-8 py-4">
+	<div class="space-y-4 text-center">
+		<div class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+			<CircleQuestionMark class="h-3.5 w-3.5" />
 			FAQ
 		</div>
-		<h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+		<h1 class="font-display text-4xl font-bold tracking-tight text-foreground md:text-5xl">
 			Frequently Asked Questions
 		</h1>
-		<p class="text-muted-foreground max-w-2xl mx-auto">
+		<p class="mx-auto max-w-2xl text-muted-foreground">
 			Quick answers about habits, streaks, quests, stats, and your account.
 		</p>
 	</div>

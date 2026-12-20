@@ -9,7 +9,7 @@
 </script>
 
 <div
-	class={cn("bg-card text-card-foreground rounded-lg border shadow-sm", className)}
+	class={cn("bg-card text-card-foreground rounded-xl border border-border/90 shadow-card", className)}
 	{...$$restProps}
 >
 	<slot />

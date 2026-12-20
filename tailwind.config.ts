@@ -2,87 +2,94 @@ import { fontFamily } from "tailwindcss/defaultTheme";
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  darkMode: ["class"],
-  content: ["./src/**/*.{html,js,svelte,ts}"],
-  safelist: ["dark"],
-  theme: {
-    container: {
-      center: true,
-      padding: "2rem",
-      screens: {
-        "2xl": "1400px",
-      },
-    },
-    extend: {
-      colors: {
-        border: "#2F3A4A",
-        input: "#2F3A4A",
-        ring: "#D97706",
-        background: "#111827",
-        foreground: "#F9FAFB",
-        primary: {
-          DEFAULT: "#E09F3E", // Warm amber
-          foreground: "#FFFFFF",
-        },
-        secondary: {
-          DEFAULT: "#64748B", // Slate gray
-          foreground: "#FFFFFF",
-        },
-        success: {
-          DEFAULT: "#15803D", // Dark Emerald Green
-          foreground: "#FFFFFF",
-        },
-        destructive: {
-          DEFAULT: "#EF4444", // Red
-          foreground: "#FFFFFF",
-        },
-        muted: {
-          DEFAULT: "#1F2937", // Dark gray
-          foreground: "#9CA3AF", // Medium gray
-        },
-        accent: {
-          DEFAULT: "#14B8A6", // Teal
-          foreground: "#FFFFFF",
-        },
-        popover: {
-          DEFAULT: "#1F2937", // Dark gray
-          foreground: "#F9FAFB",
-        },
-        card: {
-          DEFAULT: "#1F2937", // Dark gray
-          foreground: "#F9FAFB",
-        },
-        badge: {
-          DEFAULT: "#D38C3B",
-          foreground: "#FFFFFF",
-        },
-        icon: {
-          DEFAULT: "#14B8A6",
-          foreground: "#FFFFFF",
-        },
-        easy: {
-          DEFAULT: "#10B981", // Emerald green
-          foreground: "#FFFFFF",
-        },
-        medium: {
-          DEFAULT: "#F59E0B", // Amber
-          foreground: "#111827",
-        },
-        hard: {
-          DEFAULT: "#EF4444", // Red
-          foreground: "#FFFFFF",
-        }
-      },
-      borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-      },
-      fontFamily: {
-        sans: [...fontFamily.sans],
-      },
-    },
-  },
+	darkMode: ["class"],
+	content: ["./src/**/*.{html,js,svelte,ts}"],
+	safelist: ["dark"],
+	theme: {
+		container: {
+			center: true,
+			padding: "1.5rem",
+			screens: {
+				"2xl": "1280px",
+			},
+		},
+		extend: {
+			colors: {
+				border: "hsl(var(--border) / <alpha-value>)",
+				input: "hsl(var(--input) / <alpha-value>)",
+				ring: "hsl(var(--ring) / <alpha-value>)",
+				background: "hsl(var(--background) / <alpha-value>)",
+				foreground: "hsl(var(--foreground) / <alpha-value>)",
+				surface: "hsl(var(--surface) / <alpha-value>)",
+				primary: {
+					DEFAULT: "hsl(var(--primary) / <alpha-value>)",
+					foreground: "hsl(var(--primary-foreground) / <alpha-value>)",
+				},
+				secondary: {
+					DEFAULT: "hsl(var(--secondary) / <alpha-value>)",
+					foreground: "hsl(var(--secondary-foreground) / <alpha-value>)",
+				},
+				success: {
+					DEFAULT: "hsl(var(--success) / <alpha-value>)",
+					foreground: "hsl(var(--success-foreground) / <alpha-value>)",
+				},
+				destructive: {
+					DEFAULT: "hsl(var(--destructive) / <alpha-value>)",
+					foreground: "hsl(var(--destructive-foreground) / <alpha-value>)",
+				},
+				muted: {
+					DEFAULT: "hsl(var(--muted) / <alpha-value>)",
+					foreground: "hsl(var(--muted-foreground) / <alpha-value>)",
+				},
+				accent: {
+					DEFAULT: "hsl(var(--accent) / <alpha-value>)",
+					foreground: "hsl(var(--accent-foreground) / <alpha-value>)",
+				},
+				popover: {
+					DEFAULT: "hsl(var(--popover) / <alpha-value>)",
+					foreground: "hsl(var(--popover-foreground) / <alpha-value>)",
+				},
+				card: {
+					DEFAULT: "hsl(var(--card) / <alpha-value>)",
+					foreground: "hsl(var(--card-foreground) / <alpha-value>)",
+				},
+				badge: {
+					DEFAULT: "hsl(var(--badge) / <alpha-value>)",
+					foreground: "hsl(var(--badge-foreground) / <alpha-value>)",
+				},
+				icon: {
+					DEFAULT: "hsl(var(--icon) / <alpha-value>)",
+					foreground: "hsl(var(--icon-foreground) / <alpha-value>)",
+				},
+				easy: {
+					DEFAULT: "hsl(var(--easy) / <alpha-value>)",
+					foreground: "hsl(var(--easy-foreground) / <alpha-value>)",
+				},
+				medium: {
+					DEFAULT: "hsl(var(--medium) / <alpha-value>)",
+					foreground: "hsl(var(--medium-foreground) / <alpha-value>)",
+				},
+				hard: {
+					DEFAULT: "hsl(var(--hard) / <alpha-value>)",
+					foreground: "hsl(var(--hard-foreground) / <alpha-value>)",
+				},
+			},
+			borderRadius: {
+				xl: "calc(var(--radius) + 4px)",
+				lg: "var(--radius)",
+				md: "calc(var(--radius) - 2px)",
+				sm: "calc(var(--radius) - 4px)",
+			},
+			fontFamily: {
+				display: ["Fraunces", "Georgia", ...fontFamily.serif],
+				sans: ["Inter", ...fontFamily.sans],
+				mono: ["JetBrains Mono", ...fontFamily.mono],
+			},
+			boxShadow: {
+				card: "var(--card-shadow)",
+			},
+		},
+	},
 };
 
 export default config;
