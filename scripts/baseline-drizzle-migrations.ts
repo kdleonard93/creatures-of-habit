@@ -48,6 +48,7 @@ interface SnapshotIndex {
 	name: string;
 	columns: string[];
 	isUnique: boolean;
+	where?: string;
 }
 
 interface SnapshotTable {
@@ -64,7 +65,18 @@ interface LiveIndex {
 	name: string;
 	isUnique: boolean;
 	partial: boolean;
+	whereClause: string | null;
 	columns: string[];
+}
+
+function normalizeSqlPredicate(predicate: string): string {
+	return predicate.replace(/[`"]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function extractWhereClause(createIndexSql: string | null): string | null {
+	if (!createIndexSql) return null;
+	const match = /\bWHERE\s+(.+)$/i.exec(createIndexSql.trim());
+	return match ? match[1].trim() : null;
 }
 
 function parseRequiredThroughTag(argv: string[]): string {
@@ -84,30 +96,48 @@ function parseRequiredThroughTag(argv: string[]): string {
 }
 
 async function getLiveTableIndexes(client: Client, tableName: string): Promise<LiveIndex[]> {
-	const list = await client.execute(`PRAGMA index_list("${tableName}")`);
+	const [list, master] = await Promise.all([
+		client.execute(`PRAGMA index_list("${tableName}")`),
+		client.execute({
+			sql: "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = ?",
+			args: [tableName]
+		})
+	]);
+	const sqlByName = new Map(
+		master.rows.map((row) => [String(row.name), row.sql ? String(row.sql) : null])
+	);
 	const result: LiveIndex[] = [];
 
 	for (const row of list.rows) {
 		const idxName = String(row.name);
 		const isUnique = Number(row.unique) === 1;
 		// PRAGMA index_list exposes partial indexes (indexes with a WHERE clause)
-		// via the `partial` column. Snapshot contracts require full indexes.
+		// via the `partial` column.
 		const partial = Number(row.partial) === 1;
+		const whereClause = partial ? extractWhereClause(sqlByName.get(idxName) ?? null) : null;
 		const info = await client.execute(`PRAGMA index_info("${idxName}")`);
 		const columns = info.rows
 			.sort((a, b) => Number(a.seqno) - Number(b.seqno))
 			.map((col) => String(col.name));
-		result.push({ name: idxName, isUnique, partial, columns });
+		result.push({ name: idxName, isUnique, partial, whereClause, columns });
 	}
 
 	return result;
 }
 
 function hasMatchingIndex(liveIndexes: LiveIndex[], expected: SnapshotIndex): boolean {
+	const expectedPartial = Boolean(expected.where);
 	return liveIndexes.some((live) => {
-		// A partial index only protects rows matching its WHERE clause and can never
-		// satisfy a snapshot index that expects full-table uniqueness/coverage.
-		if (live.partial) {
+		if (expectedPartial) {
+			if (!live.partial || !live.whereClause || !expected.where) {
+				return false;
+			}
+			if (normalizeSqlPredicate(live.whereClause) !== normalizeSqlPredicate(expected.where)) {
+				return false;
+			}
+		} else if (live.partial) {
+			// A partial index only protects rows matching its WHERE clause and can never
+			// satisfy a snapshot index that expects full-table uniqueness/coverage.
 			return false;
 		}
 		if (expected.isUnique && !live.isUnique) {

@@ -29,6 +29,13 @@
       "when": 1797776793800,
       "tag": "0003_notification_dedupe_key",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1797788158389,
+      "tag": "0004_db_constraint_hardening",
+      "breakpoints": true
     }
   ]
 }

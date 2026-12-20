@@ -38,8 +38,8 @@
                             }
                             return;
                         } else if (result.type === 'success') {
-                            toast.success("Username sent!", {
-                                description: "Check your email for your username.",
+                            toast.success("Request received", {
+                                description: "If an account matches that email, we'll email your username. Check your inbox or try again shortly.",
                                 duration: 5000
                             });
                         }

@@ -25,87 +25,141 @@ const REQUIRED_INDEXES = [
 	'unique_habit_completion_day',
 	'unique_user_quest_date',
 	'notification_dedupe_key_unique',
-	'idx_notification_user_read'
+	'idx_notification_user_read',
+	'idx_daily_tracker_user_date',
+	'unique_user_habit_date',
+	'unique_creature_user',
+	'unique_creature_equipment_slot',
+	'unique_habit_category_user_name',
+	'unique_habit_streak_habit',
+	'unique_quest_question_number'
+];
+
+const REDUNDANT_INDEXES = [
+	'idx_daily_tracker_user_habit_date',
+	'idx_quest_questions_instance'
+];
+
+const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
+	{
+		label: 'duplicate (habit_id, completed_at) rows',
+		sql: 'SELECT habit_id, completed_at, count() AS c FROM habit_completion GROUP BY habit_id, completed_at HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate creature(user_id) rows',
+		sql: 'SELECT user_id, count() AS c FROM creature GROUP BY user_id HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate equipped creature_equipment(creature_id, slot) rows',
+		sql: 'SELECT creature_id, slot, count() AS c FROM creature_equipment WHERE equipped = 1 GROUP BY creature_id, slot HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate habit_category(user_id, name) rows',
+		sql: 'SELECT user_id, name, count() AS c FROM habit_category GROUP BY user_id, name HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate habit_streak(habit_id) rows',
+		sql: 'SELECT habit_id, count() AS c FROM habit_streak GROUP BY habit_id HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate quest_questions(quest_instance_id, question_number) rows',
+		sql: 'SELECT quest_instance_id, question_number, count() AS c FROM quest_questions GROUP BY quest_instance_id, question_number HAVING c > 1 LIMIT 5'
+	}
 ];
 
 async function main() {
 	const { client } = createScriptClient();
 
-	let drift = false;
-	const tableColumns = new Map<string, string[]>();
+	try {
+		let drift = false;
+		const tableColumns = new Map<string, string[]>();
 
-	for (const [table, columns] of Object.entries(EXPECTED)) {
-		const info = await client.execute(`PRAGMA table_info(${table})`);
-		const present = info.rows.map((row) => String(row.name));
-		tableColumns.set(table, present);
-		const missing = columns.filter((column) => !present.includes(column));
-		if (missing.length > 0) drift = true;
-		console.log(`${table}: ${missing.length ? `MISSING ${missing.join(', ')}` : 'ok'}`);
-	}
-
-	for (const indexName of REQUIRED_INDEXES) {
-		const idx = await client.execute(
-			`SELECT name FROM sqlite_master WHERE type = 'index' AND name = '${indexName}'`
-		);
-		if (idx.rows.length === 0) {
-			drift = true;
-			console.log(`${indexName}: MISSING`);
-		} else {
-			console.log(`${indexName}: ok`);
+		for (const [table, columns] of Object.entries(EXPECTED)) {
+			const info = await client.execute(`PRAGMA table_info(${table})`);
+			const present = info.rows.map((row) => String(row.name));
+			tableColumns.set(table, present);
+			const missing = columns.filter((column) => !present.includes(column));
+			if (missing.length > 0) drift = true;
+			console.log(`${table}: ${missing.length ? `MISSING ${missing.join(', ')}` : 'ok'}`);
 		}
-	}
 
-	const completionDupes = await client.execute(
-		'SELECT habit_id, completed_at, count() AS c FROM habit_completion GROUP BY habit_id, completed_at HAVING c > 1 LIMIT 5'
-	);
-	console.log(`duplicate (habit_id, completed_at) rows: ${completionDupes.rows.length}`);
-
-	const hasQuestDate = tableColumns.get('quest_instances')?.includes('quest_date') ?? false;
-	const hasUserTimezone = tableColumns.get('user')?.includes('timezone') ?? false;
-	const questDateCol = hasQuestDate ? 'q.quest_date' : 'NULL AS quest_date';
-	const userTimezoneCol = hasUserTimezone ? 'u.timezone' : 'NULL AS timezone';
-	const questSelect = `SELECT q.user_id, ${questDateCol}, q.created_at, ${userTimezoneCol} FROM quest_instances q LEFT JOIN user u ON u.id = q.user_id`;
-
-	const questRows = await client.execute(questSelect);
-	let unbackfilled = 0;
-	const dayCounts = new Map<string, number>();
-
-	for (const row of questRows.rows) {
-		const userId = String(row.user_id);
-		const storedDate =
-			row.quest_date !== null && row.quest_date !== undefined && String(row.quest_date) !== ''
-				? String(row.quest_date)
-				: null;
-
-		let effectiveDay = storedDate;
-		if (!effectiveDay) {
-			unbackfilled++;
-			const parsed = parseSqliteUtcTimestamp(String(row.created_at));
-			if (parsed) {
-				const tz =
-					row.timezone !== null && row.timezone !== undefined ? String(row.timezone) : 'UTC';
-				effectiveDay = getDateOnlyInTimeZone(parsed, tz);
+		for (const indexName of REQUIRED_INDEXES) {
+			const idx = await client.execute(
+				`SELECT name FROM sqlite_master WHERE type = 'index' AND name = '${indexName}'`
+			);
+			if (idx.rows.length === 0) {
+				drift = true;
+				console.log(`${indexName}: MISSING`);
+			} else {
+				console.log(`${indexName}: ok`);
 			}
 		}
 
-		if (effectiveDay) {
-			const key = `${userId}::${effectiveDay}`;
-			dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
+		for (const indexName of REDUNDANT_INDEXES) {
+			const idx = await client.execute(
+				`SELECT name FROM sqlite_master WHERE type = 'index' AND name = '${indexName}'`
+			);
+			if (idx.rows.length > 0) {
+				drift = true;
+				console.log(`${indexName}: REDUNDANT (should be dropped)`);
+			}
 		}
-	}
 
-	const questDupes = [...dayCounts.entries()].filter(([, count]) => count > 1);
-	if (hasQuestDate) {
-		console.log(`quest_instances rows awaiting quest_date backfill: ${unbackfilled}`);
-	}
-	console.log(`duplicate (user_id, local_quest_date) groups: ${questDupes.length}`);
-	for (const [key, count] of questDupes.slice(0, 20)) {
-		const [userId, day] = key.split('::');
-		console.log(`  duplicate quest day: user_id=${userId} day=${day} count=${count}`);
-	}
+		for (const check of DUPLICATE_CHECKS) {
+			const dupes = await client.execute(check.sql);
+			if (dupes.rows.length > 0) drift = true;
+			console.log(`${check.label}: ${dupes.rows.length}`);
+		}
 
-	console.log(drift ? '\nDRIFT DETECTED' : '\nNo drift');
-	client.close();
+		const hasQuestDate = tableColumns.get('quest_instances')?.includes('quest_date') ?? false;
+		const hasUserTimezone = tableColumns.get('user')?.includes('timezone') ?? false;
+		const questDateCol = hasQuestDate ? 'q.quest_date' : 'NULL AS quest_date';
+		const userTimezoneCol = hasUserTimezone ? 'u.timezone' : 'NULL AS timezone';
+		const questSelect = `SELECT q.user_id, ${questDateCol}, q.created_at, ${userTimezoneCol} FROM quest_instances q LEFT JOIN user u ON u.id = q.user_id`;
+
+		const questRows = await client.execute(questSelect);
+		let unbackfilled = 0;
+		const dayCounts = new Map<string, number>();
+
+		for (const row of questRows.rows) {
+			const userId = String(row.user_id);
+			const storedDate =
+				row.quest_date !== null && row.quest_date !== undefined && String(row.quest_date) !== ''
+					? String(row.quest_date)
+					: null;
+
+			let effectiveDay = storedDate;
+			if (!effectiveDay) {
+				unbackfilled++;
+				const parsed = parseSqliteUtcTimestamp(String(row.created_at));
+				if (parsed) {
+					const tz =
+						row.timezone !== null && row.timezone !== undefined ? String(row.timezone) : 'UTC';
+					effectiveDay = getDateOnlyInTimeZone(parsed, tz);
+				}
+			}
+
+			if (effectiveDay) {
+				const key = `${userId}::${effectiveDay}`;
+				dayCounts.set(key, (dayCounts.get(key) ?? 0) + 1);
+			}
+		}
+
+		const questDupes = [...dayCounts.entries()].filter(([, count]) => count > 1);
+		if (hasQuestDate) {
+			console.log(`quest_instances rows awaiting quest_date backfill: ${unbackfilled}`);
+		}
+		console.log(`duplicate (user_id, local_quest_date) groups: ${questDupes.length}`);
+		if (questDupes.length > 0) drift = true;
+		for (const [key, count] of questDupes.slice(0, 20)) {
+			const [userId, day] = key.split('::');
+			console.log(`  duplicate quest day: user_id=${userId} day=${day} count=${count}`);
+		}
+
+		console.log(drift ? '\nDRIFT DETECTED' : '\nNo drift');
+	} finally {
+		client.close();
+	}
 }
 
 main().catch((error) => {

@@ -1,5 +1,5 @@
 import { relations, sql } from 'drizzle-orm';
-import { integer, sqliteTable, text, index, unique } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, index, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { CreatureClass, CreatureRace } from '../../types';
 
 export const user = sqliteTable('user', {
@@ -28,6 +28,10 @@ export const creature = sqliteTable('creature', {
     experience: integer('experience', { mode: 'number' }).notNull().default(0),
     level: integer('level', { mode: 'number' }).default(1),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        uniqueCreatureUser: unique('unique_creature_user').on(table.userId),
+    };
 });
 
 export const creatureStats = sqliteTable('creature_stats', {
@@ -58,6 +62,12 @@ export const creatureEquipment = sqliteTable('creature_equipment', {
     slot: text('slot').notNull(), // 'weapon', 'armor', etc.
     itemId: text('item_id').notNull(),
     equipped: integer('equipped').notNull().default(1),
+}, (table) => {
+    return {
+        uniqueCreatureEquipmentSlot: uniqueIndex('unique_creature_equipment_slot')
+            .on(table.creatureId, table.slot)
+            .where(sql`${table.equipped} = 1`),
+    };
 });
 
 export const habitFrequency = sqliteTable('habit_frequency', {
@@ -77,6 +87,13 @@ export const habitCategory = sqliteTable('habit_category', {
     description: text('description'),
     isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        uniqueHabitCategoryUserName: unique('unique_habit_category_user_name').on(
+            table.userId,
+            table.name
+        ),
+    };
 });
 
 // Main habits table
@@ -140,6 +157,10 @@ export const habitStreak = sqliteTable('habit_streak', {
     lastCompletedAt: text('last_completed_at'),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
     updatedAt: text('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        uniqueHabitStreakHabit: unique('unique_habit_streak_habit').on(table.habitId),
+    };
 });
 
 // Quest System Tables
@@ -206,7 +227,10 @@ export const questQuestions = sqliteTable('quest_questions', {
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
-        questQuestionIdx: index('idx_quest_questions_instance').on(table.questInstanceId, table.questionNumber),
+        uniqueQuestQuestionNumber: unique('unique_quest_question_number').on(
+            table.questInstanceId,
+            table.questionNumber
+        ),
     };
 });
 
@@ -314,11 +338,6 @@ export const dailyHabitTracker = sqliteTable('daily_habit_tracker', {
         userDateIdx: index('idx_daily_tracker_user_date').on(table.userId, table.date),
         habitIdx: index('idx_daily_tracker_habit').on(table.habitId),
         dateIdx: index('idx_daily_tracker_date').on(table.date),
-        userHabitDateIdx: index('idx_daily_tracker_user_habit_date').on(
-            table.userId,
-            table.habitId,
-            table.date
-        ),
         uniqueUserHabitDate: unique('unique_user_habit_date').on(
             table.userId,
             table.habitId,

@@ -1,7 +1,7 @@
 import { fail } from "@sveltejs/kit";
 import type { Actions } from "./$types";
 import { db } from "$lib/server/db";
-import { Resend } from "resend";
+import { ResendEmailProvider } from "$lib/server/services/email/ResendEmailProvider";
 import "dotenv/config";
 import type { ContactFormData } from "$lib/types";
 import { contacts } from "$lib/server/db/schema";
@@ -9,14 +9,8 @@ import { rateLimit, RateLimitPresets } from "$lib/server/rateLimit";
 import { z } from "zod";
 import { captureServerException } from '$lib/server/observability';
 
-const resendToken = process.env.RESEND_API_KEY;
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'no-reply@digitaldopamine.dev';
-
-// Create Resend instance
-let resend: Resend | null = null;
-if (resendToken) {
-  resend = new Resend(resendToken);
-}
+const emailProvider = new ResendEmailProvider(process.env.RESEND_API_KEY);
 
 /**
  * Server-side validation for the contact form. `website` is the honeypot and is
@@ -68,9 +62,9 @@ export const actions = {
     }
 
     try {
-      // Send email using Resend
-      if (resend) {
-        const { error: sendError } = await resend.emails.send({
+      // Send email using the shared ResendEmailProvider
+      if (emailProvider.isConfigured()) {
+        const result = await emailProvider.sendEmail({
           from: `Contact Form <${SENDER_EMAIL}>`,
           to: "contact@digitaldopamine.dev",
           // Fixed, non-interpolated subject. The visitor's name never reaches a header.
@@ -80,12 +74,8 @@ export const actions = {
           text: `Name: ${name}\nEmail: ${email}\n\n${message}`,
           replyTo: email,
         });
-        if (sendError) {
-          throw new Error(
-            typeof sendError === "string"
-              ? sendError
-              : sendError.message || "Failed to send contact email"
-          );
+        if (!result.success) {
+          throw new Error(result.error || "Failed to send contact email");
         }
       } else {
         console.info('Email sending skipped - Resend API key not configured');
