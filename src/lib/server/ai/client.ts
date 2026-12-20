@@ -52,6 +52,13 @@ export interface StructuredJsonRequest {
 	fetchImpl?: typeof fetch;
 }
 
+export const EMPTY_AI_USAGE: AiUsage = {
+	promptTokens: null,
+	completionTokens: null,
+	totalTokens: null,
+	costUsd: null
+};
+
 export class AiClientError extends Error {
 	public readonly code: AiErrorCode;
 	public readonly httpStatus?: number;
@@ -59,6 +66,7 @@ export class AiClientError extends Error {
 	public readonly model: string;
 	public readonly provider: string;
 	public readonly baseUrl: string;
+	public readonly usage: AiUsage;
 
 	constructor(
 		message: string,
@@ -69,6 +77,7 @@ export class AiClientError extends Error {
 			model: string;
 			provider: string;
 			baseUrl: string;
+			usage?: AiUsage;
 		}
 	) {
 		super(message);
@@ -79,6 +88,7 @@ export class AiClientError extends Error {
 		this.model = meta.model;
 		this.provider = meta.provider;
 		this.baseUrl = meta.baseUrl;
+		this.usage = meta.usage ?? { ...EMPTY_AI_USAGE };
 	}
 }
 
@@ -155,6 +165,19 @@ function stripJsonCodeFence(raw: string): string {
 
 function toFiniteNumber(value: unknown): number | null {
 	return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function extractUsage(raw: unknown): AiUsage {
+	if (!raw || typeof raw !== 'object') {
+		return { ...EMPTY_AI_USAGE };
+	}
+	const record = raw as Record<string, unknown>;
+	return {
+		promptTokens: toFiniteNumber(record.prompt_tokens),
+		completionTokens: toFiniteNumber(record.completion_tokens),
+		totalTokens: toFiniteNumber(record.total_tokens),
+		costUsd: toFiniteNumber(record.cost)
+	};
 }
 
 function isAbortOrTimeoutError(error: unknown): boolean {
@@ -311,27 +334,14 @@ export async function requestStructuredJson<T = unknown>(
 		if (!trimmed) {
 			throw new Error('empty');
 		}
-		envelope = JSON.parse(trimmed) as Record<string, unknown>;
+		const decoded: unknown = JSON.parse(trimmed);
+		if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+			throw new Error('non-object');
+		}
+		envelope = decoded as Record<string, unknown>;
 	} catch {
 		throw new AiClientError('AI provider returned non-JSON envelope', 'AI_INVALID_JSON', {
 			httpStatus: response.status,
-			latencySeconds,
-			model: config.model,
-			provider,
-			baseUrl: config.baseUrl
-		});
-	}
-
-	// OpenRouter may flush HTTP 200 keep-alive whitespace and then return an error object in the body.
-	if (envelope.error && typeof envelope.error === 'object') {
-		const errObj = envelope.error as { message?: unknown; code?: unknown };
-		const errMsg =
-			typeof errObj.message === 'string' && errObj.message.trim()
-				? errObj.message.slice(0, 200)
-				: 'Upstream AI provider error';
-		const errCode = typeof errObj.code === 'number' ? errObj.code : response.status;
-		throw new AiClientError(`Provider error: ${errMsg}`, 'AI_HTTP_ERROR', {
-			httpStatus: errCode,
 			latencySeconds,
 			model: config.model,
 			provider,
@@ -347,6 +357,27 @@ export async function requestStructuredJson<T = unknown>(
 		typeof envelope.provider === 'string' && envelope.provider.trim()
 			? envelope.provider.trim()
 			: provider;
+	// Extract usage before checking message content/JSON so billed tokens and cost
+	// are preserved in error telemetry even when parsing fails.
+	const usage = extractUsage(envelope.usage);
+
+	// OpenRouter may flush HTTP 200 keep-alive whitespace and then return an error object in the body.
+	if (envelope.error && typeof envelope.error === 'object') {
+		const errObj = envelope.error as { message?: unknown; code?: unknown };
+		const errMsg =
+			typeof errObj.message === 'string' && errObj.message.trim()
+				? errObj.message.slice(0, 200)
+				: 'Upstream AI provider error';
+		const errCode = typeof errObj.code === 'number' ? errObj.code : response.status;
+		throw new AiClientError(`Provider error: ${errMsg}`, 'AI_HTTP_ERROR', {
+			httpStatus: errCode,
+			latencySeconds,
+			model: resolvedModel,
+			provider: resolvedProvider,
+			baseUrl: config.baseUrl,
+			usage
+		});
+	}
 
 	const choices = Array.isArray(envelope.choices) ? envelope.choices : [];
 	const firstChoice = choices[0] as { message?: { content?: unknown } } | undefined;
@@ -358,7 +389,8 @@ export async function requestStructuredJson<T = unknown>(
 			latencySeconds,
 			model: resolvedModel,
 			provider: resolvedProvider,
-			baseUrl: config.baseUrl
+			baseUrl: config.baseUrl,
+			usage
 		});
 	}
 
@@ -371,17 +403,10 @@ export async function requestStructuredJson<T = unknown>(
 			latencySeconds,
 			model: resolvedModel,
 			provider: resolvedProvider,
-			baseUrl: config.baseUrl
+			baseUrl: config.baseUrl,
+			usage
 		});
 	}
-
-	const rawUsage = (envelope.usage ?? {}) as Record<string, unknown>;
-	const usage: AiUsage = {
-		promptTokens: toFiniteNumber(rawUsage.prompt_tokens),
-		completionTokens: toFiniteNumber(rawUsage.completion_tokens),
-		totalTokens: toFiniteNumber(rawUsage.total_tokens),
-		costUsd: toFiniteNumber(rawUsage.cost)
-	};
 
 	return {
 		data: parsed,

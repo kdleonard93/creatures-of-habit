@@ -11,23 +11,26 @@
 	import QuestTimer from '$lib/components/quests/QuestTimer.svelte';
 	import { CheckCircle2, Sparkles, XCircle } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
+	import { syncBrowserTimeZone, waitForPendingTimeZoneSync } from '$lib/client/timezone';
 
-	let dailyQuest: any = null;
-	let currentQuestion: any = null;
-	let userStats: any = null;
-	let questProgress: any = null;
-	let loading = true;
-	let error = '';
-	let isAnswering = false;
+	const { data = {} } = $props<{ data?: { userTimezone?: string | null } }>();
 
-	let showQuestion = false;
-	let showStatBoost = false;
-	let lastAnswerFeedback: {
+	let dailyQuest: any = $state(null);
+	let currentQuestion: any = $state(null);
+	let userStats: any = $state(null);
+	let questProgress: any = $state(null);
+	let loading = $state(true);
+	let error = $state('');
+	let isAnswering = $state(false);
+
+	let showQuestion = $state(false);
+	let showStatBoost = $state(false);
+	let lastAnswerFeedback = $state<{
 		questionNumber: number;
 		correct: boolean;
 		passedStatCheck?: boolean;
 		outcome?: string | null;
-	} | null = null;
+	} | null>(null);
 
 	const strengthIcon = getSvg('muscle-up');
 	const dexterityIcon = getSvg('bullseye');
@@ -61,6 +64,14 @@
 				loading = true;
 			}
 			error = '';
+
+			// Ensure timezone sync finishes before selecting today's quest so a stale
+			// server timezone cannot create a UTC quest and then switch days on refresh.
+			if (data?.userTimezone !== undefined) {
+				await syncBrowserTimeZone(data.userTimezone);
+			} else {
+				await waitForPendingTimeZoneSync();
+			}
 
 			const questResponse = await fetch('/api/quests/daily');
 			if (!questResponse.ok) {
@@ -126,6 +137,8 @@
 	async function answerQuestion(choice: 'A' | 'B') {
 		if (!currentQuestion || isAnswering) return;
 		const answeredNumber = (dailyQuest?.currentQuestion ?? 0) + 1;
+		let responseStatus: number | null = null;
+		let decodedResult = false;
 
 		try {
 			isAnswering = true;
@@ -140,11 +153,13 @@
 				})
 			});
 
+			responseStatus = response.status;
 			if (!response.ok) {
 				throw new Error(await extractResponseError(response, 'Failed to submit answer'));
 			}
 
 			const result = await response.json();
+			decodedResult = true;
 			const passed = Boolean(result.correct);
 			const outcome = typeof result.outcome === 'string' && result.outcome.trim()
 				? result.outcome.trim()
@@ -185,6 +200,19 @@
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Failed to submit answer';
 			toast.error(message);
+
+			// Resync progress after a lost response, 2xx body-decode failure, 409 state
+			// mismatch, or 5xx error so the player is not stuck resubmitting an already-
+			// recorded question. Skip resyncing on 429 to avoid extra rate-limited calls.
+			const shouldResync =
+				responseStatus !== 429 &&
+				(responseStatus === null ||
+					responseStatus === 409 ||
+					responseStatus >= 500 ||
+					(responseStatus >= 200 && responseStatus < 300 && !decodedResult));
+			if (shouldResync) {
+				await loadQuestData({ silent: true });
+			}
 		} finally {
 			isAnswering = false;
 		}

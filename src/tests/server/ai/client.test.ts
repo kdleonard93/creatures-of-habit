@@ -222,7 +222,7 @@ describe('AI client (OpenRouter / OpenAI-compatible)', () => {
 			})
 		).rejects.toMatchObject({ code: 'AI_EMPTY_RESPONSE' });
 
-		// Invalid JSON content
+		// Invalid JSON content preserves reported usage + cost on AiClientError
 		await expect(
 			requestStructuredJson({
 				...baseReq,
@@ -230,12 +230,81 @@ describe('AI client (OpenRouter / OpenAI-compatible)', () => {
 					.fn()
 					.mockResolvedValue(
 						new Response(
-							JSON.stringify({ choices: [{ message: { content: 'not valid json {' } }] }),
+							JSON.stringify({
+								model: 'deepseek/deepseek-v4.1-flash-1214',
+								provider: 'Morph',
+								choices: [{ message: { content: 'not valid json {' } }],
+								usage: {
+									prompt_tokens: 410,
+									completion_tokens: 95,
+									total_tokens: 505,
+									cost: 0.00021
+								}
+							}),
 							{ status: 200 }
 						)
 					) as unknown as typeof fetch
 			})
-		).rejects.toMatchObject({ code: 'AI_INVALID_JSON' });
+		).rejects.toMatchObject({
+			code: 'AI_INVALID_JSON',
+			provider: 'Morph',
+			usage: {
+				promptTokens: 410,
+				completionTokens: 95,
+				totalTokens: 505,
+				costUsd: 0.00021
+			}
+		});
+
+		// Empty message content also preserves reported usage + cost on AiClientError
+		await expect(
+			requestStructuredJson({
+				...baseReq,
+				fetchImpl: vi
+					.fn()
+					.mockResolvedValue(
+						new Response(
+							JSON.stringify({
+								choices: [{ message: { content: '' } }],
+								usage: {
+									prompt_tokens: 300,
+									completion_tokens: 0,
+									total_tokens: 300,
+									cost: 0.00003
+								}
+							}),
+							{ status: 200 }
+						)
+					) as unknown as typeof fetch
+			})
+		).rejects.toMatchObject({
+			code: 'AI_EMPTY_RESPONSE',
+			usage: {
+				promptTokens: 300,
+				completionTokens: 0,
+				totalTokens: 300,
+				costUsd: 0.00003
+			}
+		});
+
+		// Non-object JSON envelopes (null, array) map to AI_INVALID_JSON instead of throwing TypeError
+		await expect(
+			requestStructuredJson({
+				...baseReq,
+				fetchImpl: vi
+					.fn()
+					.mockResolvedValue(new Response('null', { status: 200 })) as unknown as typeof fetch
+			})
+		).rejects.toMatchObject({ code: 'AI_INVALID_JSON', httpStatus: 200 });
+
+		await expect(
+			requestStructuredJson({
+				...baseReq,
+				fetchImpl: vi
+					.fn()
+					.mockResolvedValue(new Response('[]', { status: 200 })) as unknown as typeof fetch
+			})
+		).rejects.toMatchObject({ code: 'AI_INVALID_JSON', httpStatus: 200 });
 
 		// OpenRouter HTTP 200 with keep-alive padding and an embedded provider error object
 		await expect(

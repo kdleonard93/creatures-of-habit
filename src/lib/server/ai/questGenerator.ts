@@ -349,7 +349,7 @@ export async function generateQuestContent(
 				baseUrl: error.baseUrl,
 				httpStatus: error.httpStatus ?? null,
 				latencySeconds: error.latencySeconds,
-				usage: emptyUsage
+				usage: error.usage
 			});
 		}
 

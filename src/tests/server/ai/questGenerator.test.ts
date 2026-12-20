@@ -201,6 +201,38 @@ describe('questGenerator', () => {
 		).rejects.toSatisfy((err: unknown) => {
 			return err instanceof QuestGenerationError && err.reason === 'AI_VALIDATION_ERROR';
 		});
+
+		// Malformed JSON still preserves reported provider usage and cost through QuestGenerationError
+		const malformedJsonFetch = vi.fn().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					model: 'deepseek/deepseek-v4.1-flash-1214',
+					provider: 'Morph',
+					choices: [{ message: { content: '{ truncated json' } }],
+					usage: { prompt_tokens: 450, completion_tokens: 800, total_tokens: 1250, cost: 0.0005 }
+				}),
+				{ status: 200 }
+			)
+		);
+
+		await expect(
+			generateQuestContent(sampleInput(), {
+				config: { apiKey: 'sk-or-test' },
+				fetchImpl: malformedJsonFetch as unknown as typeof fetch
+			})
+		).rejects.toMatchObject({
+			name: 'QuestGenerationError',
+			reason: 'AI_INVALID_JSON',
+			telemetry: {
+				provider: 'Morph',
+				usage: {
+					promptTokens: 450,
+					completionTokens: 800,
+					totalTokens: 1250,
+					costUsd: 0.0005
+				}
+			}
+		});
 	});
 
 	it('builds PostHog $ai_generation payloads with metrics and zero PII', () => {

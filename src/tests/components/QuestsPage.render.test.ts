@@ -1,9 +1,14 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import QuestsPage from '../../routes/quests/+page.svelte';
+import { resetTimeZoneSyncState } from '$lib/client/timezone';
 
 describe('/quests/+page.svelte (rendered)', () => {
 	const originalFetch = globalThis.fetch;
+
+	beforeEach(() => {
+		resetTimeZoneSyncState();
+	});
 
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
@@ -197,6 +202,266 @@ describe('/quests/+page.svelte (rendered)', () => {
 				'Your measured step finds solid masonry <and> keeps your boots dry.'
 			);
 			expect(screen.getByText('A lantern fork splits the road ahead.')).toBeInTheDocument();
+		});
+	});
+
+	it('finishes timezone synchronization before requesting /api/quests/daily', async () => {
+		const callOrder: string[] = [];
+		let resolveTimezone!: (res: Response) => void;
+		const timezonePromise = new Promise<Response>((resolve) => {
+			resolveTimezone = resolve;
+		});
+
+		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			callOrder.push(url);
+			if (url === '/api/user/timezone') {
+				return timezonePromise;
+			}
+			if (url === '/api/quests/daily') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'q-tz',
+							title: 'Timezone-Aligned Quest',
+							description: 'Synced before load.',
+							narrative: 'The sun rises on the right local day.',
+							difficulty: 'easy',
+							status: 'available',
+							currentQuestion: 0,
+							totalQuestions: 5,
+							correctAnswers: 0,
+							statChecksPassed: 0,
+							expRewardBase: 50,
+							expRewardBonus: 100
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						strength: 10,
+						dexterity: 10,
+						constitution: 10,
+						intelligence: 10,
+						wisdom: 10,
+						charisma: 10,
+						statBoostPoints: 0,
+						availableLevelPoints: 0
+					}),
+					{ status: 200 }
+				)
+			);
+		}) as unknown as typeof fetch;
+
+		render(QuestsPage, { props: { data: { userTimezone: null } } });
+
+		await waitFor(() => {
+			expect(callOrder).toEqual(['/api/user/timezone']);
+		});
+
+		resolveTimezone(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+		await waitFor(() => {
+			expect(screen.getByText('Timezone-Aligned Quest')).toBeInTheDocument();
+		});
+		expect(callOrder[0]).toBe('/api/user/timezone');
+		expect(callOrder[1]).toBe('/api/quests/daily');
+	});
+
+	it('reloads quest progress after an ambiguous/409 answer failure so the player is not stuck', async () => {
+		let serverCurrentQuestion = 0;
+
+		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			if (url === '/api/quests/daily') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'q-recover',
+							title: 'Recovery Trial',
+							description: 'Test resync.',
+							narrative: 'Story.',
+							difficulty: 'easy',
+							status: 'active',
+							currentQuestion: serverCurrentQuestion,
+							totalQuestions: 5,
+							correctAnswers: serverCurrentQuestion,
+							statChecksPassed: serverCurrentQuestion,
+							expRewardBase: 50,
+							expRewardBonus: 100
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/character/stat-boost-points') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							strength: 10,
+							dexterity: 10,
+							constitution: 10,
+							intelligence: 10,
+							wisdom: 10,
+							charisma: 10,
+							statBoostPoints: 0,
+							availableLevelPoints: 0
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/quests/q-recover/progress') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							currentQuestion: serverCurrentQuestion,
+							totalQuestions: 5,
+							correctAnswers: serverCurrentQuestion,
+							questions: [
+								{
+									id: 'qq-1',
+									questionNumber: 1,
+									questionText: 'Stale Question 1',
+									choiceA: 'Pick A1',
+									choiceB: 'Pick B1',
+									requiredStat: 'strength',
+									difficultyThreshold: 10
+								},
+								{
+									id: 'qq-2',
+									questionNumber: 2,
+									questionText: 'Recovered Question 2',
+									choiceA: 'Pick A2',
+									choiceB: 'Pick B2',
+									requiredStat: 'wisdom',
+									difficultyThreshold: 10
+								}
+							]
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/quests/q-recover/answer') {
+				// Simulate server already committed Q1 before response was lost / 409 conflict
+				serverCurrentQuestion = 1;
+				return Promise.resolve(
+					new Response(JSON.stringify({ error: 'Question has already been answered' }), {
+						status: 409,
+						headers: { 'content-type': 'application/json' }
+					})
+				);
+			}
+			return Promise.resolve(new Response('{}', { status: 404 }));
+		}) as unknown as typeof fetch;
+
+		render(QuestsPage);
+
+		await waitFor(() => {
+			expect(screen.getByText('Stale Question 1')).toBeInTheDocument();
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: /Pick A1/ }));
+
+		await waitFor(() => {
+			expect(screen.getByText('Recovered Question 2')).toBeInTheDocument();
+		});
+	});
+
+	it('reloads quest progress when an HTTP 200 answer response fails JSON decoding', async () => {
+		let serverCurrentQuestion = 0;
+
+		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			if (url === '/api/quests/daily') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'q-decode',
+							title: 'Decode Trial',
+							description: 'Test 200 body failure recovery.',
+							narrative: 'Story.',
+							difficulty: 'easy',
+							status: 'active',
+							currentQuestion: serverCurrentQuestion,
+							totalQuestions: 5,
+							correctAnswers: serverCurrentQuestion,
+							statChecksPassed: serverCurrentQuestion,
+							expRewardBase: 50,
+							expRewardBonus: 100
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/character/stat-boost-points') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							strength: 10,
+							dexterity: 10,
+							constitution: 10,
+							intelligence: 10,
+							wisdom: 10,
+							charisma: 10,
+							statBoostPoints: 0,
+							availableLevelPoints: 0
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/quests/q-decode/progress') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							currentQuestion: serverCurrentQuestion,
+							totalQuestions: 5,
+							correctAnswers: serverCurrentQuestion,
+							questions: [
+								{
+									id: 'qq-1',
+									questionNumber: 1,
+									questionText: 'Initial Question 1',
+									choiceA: 'Choose A1',
+									choiceB: 'Choose B1',
+									requiredStat: 'strength',
+									difficultyThreshold: 10
+								},
+								{
+									id: 'qq-2',
+									questionNumber: 2,
+									questionText: 'Resynced Question 2',
+									choiceA: 'Choose A2',
+									choiceB: 'Choose B2',
+									requiredStat: 'wisdom',
+									difficultyThreshold: 10
+								}
+							]
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/quests/q-decode/answer') {
+				// Server committed Q1 and returned HTTP 200 headers, but the body was truncated.
+				serverCurrentQuestion = 1;
+				return Promise.resolve(new Response('{ truncated', { status: 200 }));
+			}
+			return Promise.resolve(new Response('{}', { status: 404 }));
+		}) as unknown as typeof fetch;
+
+		render(QuestsPage);
+
+		await waitFor(() => {
+			expect(screen.getByText('Initial Question 1')).toBeInTheDocument();
+		});
+
+		await fireEvent.click(screen.getByRole('button', { name: /Choose A1/ }));
+
+		await waitFor(() => {
+			expect(screen.getByText('Resynced Question 2')).toBeInTheDocument();
 		});
 	});
 });

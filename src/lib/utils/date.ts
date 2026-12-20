@@ -22,3 +22,25 @@ export function formatSqliteTimestamp(date: Date = new Date()): string {
 export function formatDateOnly(date: Date = new Date()): string {
   return date.toISOString().split('T')[0];
 }
+
+/**
+ * Parse a SQLite UTC timestamp ("YYYY-MM-DD HH:MM:SS") or ISO timestamp string
+ * into a Date, interpreting timestamps without an explicit offset as UTC.
+ */
+export function parseSqliteUtcTimestamp(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  let normalized = trimmed;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    normalized = `${trimmed}T00:00:00Z`;
+  } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+    normalized = `${trimmed.replace(' ', 'T')}Z`;
+  } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+    normalized = `${trimmed}Z`;
+  }
+
+  const parsed = new Date(normalized);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}

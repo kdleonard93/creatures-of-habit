@@ -223,6 +223,35 @@ describe('AI quest generation, timezone quest_date, deduplication, and correctne
 		expect(questions[0].choiceBOutcome).toBeNull();
 	});
 
+	it('falls back cleanly to a persisted static quest when the AI request times out', async () => {
+		const { owner } = await seedPlayer('UTC');
+		const [template] = await seedTemplates(1);
+
+		const timeoutFetch = vi
+			.fn()
+			.mockRejectedValue(new DOMException('The operation timed out', 'TimeoutError'));
+
+		const quest = await getDailyQuest(owner.id, {
+			timeZone: 'UTC',
+			now: new Date('2026-06-21T12:00:00Z'),
+			aiOptions: {
+				config: { apiKey: 'sk-or-test' },
+				fetchImpl: timeoutFetch as unknown as typeof fetch
+			}
+		});
+
+		expect(timeoutFetch).toHaveBeenCalledTimes(1);
+		expect(quest.title).toBe(template.title);
+		expect(quest.questDate).toBe('2026-06-21');
+		expect(quest.totalQuestions).toBe(5);
+
+		const persisted = await testDb.db
+			.select()
+			.from(questQuestions)
+			.where(eq(questQuestions.questInstanceId, quest.id));
+		expect(persisted).toHaveLength(5);
+	});
+
 	it('deduplicates concurrent first loads so OpenRouter is called only once per user/day', async () => {
 		const { owner } = await seedPlayer('UTC');
 		await seedTemplates(1);
@@ -445,5 +474,86 @@ describe('AI quest generation, timezone quest_date, deduplication, and correctne
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+
+	it('preserves unbackfilled legacy quests using user-timezone created_at during rollout', async () => {
+		const { owner } = await seedPlayer('America/Los_Angeles');
+		const [template] = await seedTemplates(1);
+
+		// Legacy row inserted at 2026-12-19 01:00:00 UTC (which is 2026-12-18 17:00 Pacific)
+		// with questDate still NULL (unbackfilled).
+		const [legacyQuest] = await testDb.db
+			.insert(questInstances)
+			.values({
+				userId: owner.id,
+				templateId: template.id,
+				questDate: null,
+				title: 'Pre-Migration Evening Quest',
+				description: 'Desc',
+				narrative: 'Story',
+				status: 'active',
+				createdAt: '2026-12-19 01:00:00'
+			})
+			.returning();
+
+		// At 2026-12-19T02:00:00Z it is still 2026-12-18 in America/Los_Angeles.
+		const found = await getDailyQuest(owner.id, {
+			timeZone: 'America/Los_Angeles',
+			now: new Date('2026-12-19T02:00:00Z')
+		});
+
+		expect(found.id).toBe(legacyQuest.id);
+		const allRows = await testDb.db
+			.select()
+			.from(questInstances)
+			.where(eq(questInstances.userId, owner.id));
+		expect(allRows).toHaveLength(1);
+	});
+
+	it('keeps legacy NULL quest_date inserts rollback-safe while enforcing uniqueness on dated quests', async () => {
+		const { owner } = await seedPlayer('UTC');
+		const [template] = await seedTemplates(1);
+
+		// Legacy writers omitting quest_date insert NULL across multiple days without colliding.
+		await testDb.db.insert(questInstances).values({
+			userId: owner.id,
+			templateId: template.id,
+			title: 'Legacy Day 1',
+			description: 'Desc',
+			narrative: 'Story',
+			status: 'completed',
+			createdAt: '2026-12-10 12:00:00'
+		});
+		await testDb.db.insert(questInstances).values({
+			userId: owner.id,
+			templateId: template.id,
+			title: 'Legacy Day 2',
+			description: 'Desc',
+			narrative: 'Story',
+			status: 'available',
+			createdAt: '2026-12-11 12:00:00'
+		});
+
+		// Non-null (user_id, quest_date) still strictly rejects duplicates.
+		await testDb.db.insert(questInstances).values({
+			userId: owner.id,
+			templateId: template.id,
+			questDate: '2026-12-19',
+			title: 'Dated Quest 1',
+			description: 'Desc',
+			narrative: 'Story',
+			status: 'available'
+		});
+		await expect(
+			testDb.db.insert(questInstances).values({
+				userId: owner.id,
+				templateId: template.id,
+				questDate: '2026-12-19',
+				title: 'Dated Quest Duplicate',
+				description: 'Desc',
+				narrative: 'Story',
+				status: 'available'
+			})
+		).rejects.toThrow();
 	});
 });

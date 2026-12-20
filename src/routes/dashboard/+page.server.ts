@@ -9,11 +9,11 @@ import {
 	habitFrequency,
 	habitCategory,
 	habitCompletion,
-	habitStreak,
-	questInstances
+	habitStreak
 } from '$lib/server/db/schema';
 import { eq, and, inArray, sql } from 'drizzle-orm';
 import { getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
+import { getTodayQuestStatus } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
 import { getHabitStatus } from '$lib/utils/habitStatus';
 import {
@@ -239,20 +239,7 @@ export const load: PageServerLoad = async ({ locals }) => {
         }
 
         // Read-only lookup of today's quest status in the user's timezone.
-        const todayQuest = await db
-            .select({ status: questInstances.status })
-            .from(questInstances)
-            .where(
-                and(
-                    eq(questInstances.userId, session.user.id),
-                    eq(questInstances.questDate, today)
-                )
-            )
-            .limit(1)
-            .then((rows) => rows[0]);
-
-        const dailyQuestStatus: 'available' | 'active' | 'completed' =
-            todayQuest?.status ?? 'available';
+        const dailyQuestStatus = await getTodayQuestStatus(session.user.id, today, timeZone);
 
         return {
             user: userInfo,

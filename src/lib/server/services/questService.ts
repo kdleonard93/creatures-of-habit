@@ -8,9 +8,10 @@ import {
 	creatureStats,
 	creature
 } from '$lib/server/db/schema';
-import { and, eq, sql, desc, asc, inArray } from 'drizzle-orm';
+import { and, eq, isNull, or, sql, desc, asc, inArray } from 'drizzle-orm';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import { parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { generateQuestQuestions as generateQuestionTemplates } from '$lib/utils/questHelpers';
 import { getLevelFromXp } from '$lib/server/xp';
 import { captureServerEvent } from '$lib/server/observability';
@@ -113,7 +114,8 @@ async function resolveUserTimeZone(
 
 async function findQuestForDate(
 	userId: string,
-	questDate: string
+	questDate: string,
+	timeZone: string
 ): Promise<DailyQuestRecord | null> {
 	const existingQuest = await db
 		.select({
@@ -125,14 +127,54 @@ async function findQuestForDate(
 		.where(and(eq(questInstances.userId, userId), eq(questInstances.questDate, questDate)))
 		.limit(1);
 
-	if (existingQuest.length === 0) {
-		return null;
+	if (existingQuest.length > 0) {
+		return {
+			...existingQuest[0].quest,
+			difficulty: existingQuest[0].difficulty ?? null
+		};
 	}
 
-	return {
-		...existingQuest[0].quest,
-		difficulty: existingQuest[0].difficulty ?? null
-	};
+	// Transition fallback for legacy rows created before quest_date existed (or after a rollback)
+	// whose quest_date is still NULL/empty: evaluate their UTC created_at in the user's timezone.
+	const legacyQuests = await db
+		.select({
+			quest: questInstances,
+			difficulty: questTemplates.difficulty
+		})
+		.from(questInstances)
+		.leftJoin(questTemplates, eq(questInstances.templateId, questTemplates.id))
+		.where(
+			and(
+				eq(questInstances.userId, userId),
+				or(isNull(questInstances.questDate), eq(questInstances.questDate, ''))
+			)
+		)
+		.orderBy(desc(questInstances.createdAt))
+		.limit(10);
+
+	for (const row of legacyQuests) {
+		const created = parseSqliteUtcTimestamp(row.quest.createdAt);
+		if (created && getDateOnlyInTimeZone(created, timeZone) === questDate) {
+			return {
+				...row.quest,
+				difficulty: row.difficulty ?? null
+			};
+		}
+	}
+
+	return null;
+}
+
+/**
+ * Read-only lookup of today's quest status in the user's timezone (matches getDailyQuest).
+ */
+export async function getTodayQuestStatus(
+	userId: string,
+	questDate: string,
+	timeZone: string
+): Promise<'available' | 'active' | 'completed'> {
+	const existing = await findQuestForDate(userId, questDate, timeZone);
+	return existing?.status ?? 'available';
 }
 
 /**
@@ -146,22 +188,27 @@ export async function getDailyQuest(
 	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
 	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
 
-	const existing = await findQuestForDate(userId, today);
-	if (existing) {
-		return existing;
-	}
-
 	const pendingKey = `${userId}:${today}`;
 	const inFlight = pendingQuestGenerations.get(pendingKey);
 	if (inFlight) {
 		return await inFlight;
 	}
 
-	const generationPromise = generateDailyQuest(userId, today, options);
-	pendingQuestGenerations.set(pendingKey, generationPromise);
+	// Keep the lookup and generation inside one shared in-flight promise so a
+	// delayed empty lookup cannot start a second AI generation after a concurrent
+	// request commits and clears the map entry.
+	const loadOrGeneratePromise = (async () => {
+		const existing = await findQuestForDate(userId, today, timeZone);
+		if (existing) {
+			return existing;
+		}
+		return await generateDailyQuest(userId, today, timeZone, options);
+	})();
+
+	pendingQuestGenerations.set(pendingKey, loadOrGeneratePromise);
 
 	try {
-		return await generationPromise;
+		return await loadOrGeneratePromise;
 	} finally {
 		pendingQuestGenerations.delete(pendingKey);
 	}
@@ -204,6 +251,7 @@ function selectTemplateAvoidingRecent(
 async function generateDailyQuest(
 	userId: string,
 	questDate: string,
+	timeZone: string,
 	options: DailyQuestOptions = {}
 ): Promise<DailyQuestRecord> {
 	const random = options.aiOptions?.random ?? Math.random;
@@ -438,7 +486,7 @@ async function generateDailyQuest(
 		};
 	} catch (error) {
 		if (isUniqueConstraintError(error)) {
-			const existing = await findQuestForDate(userId, questDate);
+			const existing = await findQuestForDate(userId, questDate, timeZone);
 			if (existing) {
 				return existing;
 			}
@@ -831,17 +879,13 @@ export async function resetDailyQuest(
 	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
 	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
 
-	const todayQuest = await db
-		.select({ id: questInstances.id })
-		.from(questInstances)
-		.where(and(eq(questInstances.userId, userId), eq(questInstances.questDate, today)))
-		.limit(1);
+	const todayQuest = await findQuestForDate(userId, today, timeZone);
 
-	if (todayQuest.length === 0) {
+	if (!todayQuest) {
 		return { success: false, message: 'No quest found for today' };
 	}
 
-	const questId = todayQuest[0].id;
+	const questId = todayQuest.id;
 
 	await db.transaction(async (tx) => {
 		await tx.delete(questAnswers).where(eq(questAnswers.questInstanceId, questId));

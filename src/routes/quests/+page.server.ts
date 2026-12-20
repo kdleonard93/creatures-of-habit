@@ -8,5 +8,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		throw redirect(302, '/login');
 	}
 
-	return {};
+	return {
+		userTimezone: session.user.timezone ?? null
+	};
 };

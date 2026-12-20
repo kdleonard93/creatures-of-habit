@@ -161,7 +161,7 @@ export const questInstances = sqliteTable('quest_instances', {
         .references(() => user.id, { onDelete: 'cascade' }),
     templateId: text('template_id')
         .references(() => questTemplates.id, { onDelete: 'cascade' }),
-    questDate: text('quest_date').notNull().default(''),
+    questDate: text('quest_date'),
     title: text('title').notNull(),
     description: text('description').notNull(),
     narrative: text('narrative').notNull(), // Generated story text

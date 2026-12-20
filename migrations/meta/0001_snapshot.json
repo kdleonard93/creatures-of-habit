@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "8f1d16a8-f08e-498e-a63e-110f1fd4c1c6",
+  "id": "b7557701-2f69-42d4-ac64-48474b9f8bb0",
   "prevId": "9d8c9051-37aa-4df5-a3ba-66599a80c427",
   "tables": {
     "contacts": {
@@ -1222,9 +1222,8 @@
           "name": "quest_date",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
+          "notNull": false,
+          "autoincrement": false
         },
         "title": {
           "name": "title",
