@@ -7,9 +7,10 @@ import {
     creature,
     habitStreak,
     habitFrequency,
-    dailyHabitTracker
+    dailyHabitTracker,
+    notification
 } from '$lib/server/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, desc } from 'drizzle-orm';
 import { calculateHabitXp, getLevelFromXp } from '$lib/server/xp';
 import {
 	isScheduledOn,
@@ -20,9 +21,9 @@ import {
 } from '$lib/shared/streaks/schedule';
 import { DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
-import { formatSqliteTimestamp } from '$lib/utils/date';
+import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
-import { captureServerException } from '$lib/server/observability';
+import { captureServerEvent, captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
     await rateLimit(event, RateLimitPresets.API);
@@ -210,6 +211,57 @@ export const POST: RequestHandler = async (event) => {
 
             return { completion, experienceEarned, newLevel, previousLevel };
         });
+
+        // Funnel tracking: tag completion with whether the user received a habit nudge
+        // for this habit within the last 24 hours. Best-effort so analytics never block completion.
+        try {
+            const [recentNudge] = await db
+                .select({ id: notification.id, createdAt: notification.createdAt })
+                .from(notification)
+                .where(
+                    and(
+                        eq(notification.userId, userId),
+                        eq(notification.habitId, habitData.id),
+                        eq(notification.type, 'habit_nudge')
+                    )
+                )
+                .orderBy(desc(notification.createdAt))
+                .limit(1);
+
+            let nudgedWithin24h = false;
+            let hoursSinceNudge: number | undefined;
+            if (recentNudge) {
+                const nudgeTime = parseSqliteUtcTimestamp(recentNudge.createdAt);
+                if (nudgeTime) {
+                    const diffHours = (Date.now() - nudgeTime.getTime()) / (1000 * 60 * 60);
+                    if (diffHours >= 0 && diffHours <= 24) {
+                        nudgedWithin24h = true;
+                        hoursSinceNudge = Number(diffHours.toFixed(1));
+                    }
+                }
+            }
+
+            captureServerEvent(
+                'habit_completed',
+                {
+                    habit_id: habitData.id,
+                    difficulty: habitData.difficulty,
+                    experience_earned: result.experienceEarned,
+                    new_level: result.newLevel,
+                    leveled_up: result.newLevel > result.previousLevel,
+                    nudged_within_24h: nudgedWithin24h,
+                    ...(nudgedWithin24h && recentNudge
+                        ? { nudge_id: recentNudge.id, hours_since_nudge: hoursSinceNudge }
+                        : {})
+                },
+                userId
+            );
+        } catch (analyticsError) {
+            logger.warn('Failed to capture habit completion analytics', {
+                habitId: habitData.id,
+                error: analyticsError instanceof Error ? analyticsError.message : String(analyticsError)
+            });
+        }
 
         return json({
             success: true,

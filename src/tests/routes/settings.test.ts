@@ -173,6 +173,7 @@ describe('settings/+page.server.ts', () => {
 				fields: {
 					emailNotifications: 'false',
 					pushNotifications: 'true',
+					inAppNotifications: 'false',
 					reminderNotifications: 'false'
 				}
 			}) as never
@@ -186,6 +187,7 @@ describe('settings/+page.server.ts', () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0].emailNotifications).toBe(0);
 		expect(rows[0].pushNotifications).toBe(1);
+		expect(rows[0].inAppNotifications).toBe(0);
 		expect(rows[0].reminderNotifications).toBe(0);
 
 		await actions.updateNotifications(
@@ -196,6 +198,7 @@ describe('settings/+page.server.ts', () => {
 				fields: {
 					emailNotifications: 'true',
 					pushNotifications: 'false',
+					inAppNotifications: 'true',
 					reminderNotifications: 'true'
 				}
 			}) as never
@@ -208,6 +211,7 @@ describe('settings/+page.server.ts', () => {
 		expect(rows).toHaveLength(1);
 		expect(rows[0].emailNotifications).toBe(1);
 		expect(rows[0].pushNotifications).toBe(0);
+		expect(rows[0].inAppNotifications).toBe(1);
 		expect(rows[0].reminderNotifications).toBe(1);
 	});
 });

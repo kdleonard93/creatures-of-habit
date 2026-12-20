@@ -343,9 +343,35 @@ export const userWaitlist = sqliteTable('user_waitlist', {
     };
 });
 
+export const notification = sqliteTable('notification', {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+        .notNull()
+        .references(() => user.id, { onDelete: 'cascade' }),
+    type: text('type', {
+        enum: ['habit_nudge', 'reminder', 'achievement', 'system']
+    }).notNull(),
+    habitId: text('habit_id')
+        .references(() => habit.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    readAt: text('read_at'),
+    createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        userReadIdx: index('idx_notification_user_read').on(table.userId, table.readAt),
+        userTypeCreatedIdx: index('idx_notification_user_type_created').on(
+            table.userId,
+            table.type,
+            table.createdAt
+        ),
+    };
+});
+
 // Type inference helpers
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
 export type UserPreferences = typeof userPreferences.$inferSelect;
 export type DailyHabitTracker = typeof dailyHabitTracker.$inferSelect;
 export type UserWaitlist = typeof userWaitlist.$inferSelect;
+export type NotificationRecord = typeof notification.$inferSelect;

@@ -17,10 +17,15 @@ const EXPECTED: Record<string, string[]> = {
 	contacts: ['status', 'flagged'],
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
-	quest_questions: ['choice_a_outcome', 'choice_b_outcome']
+	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
+	notification: ['user_id', 'type', 'habit_id', 'title', 'body', 'read_at']
 };
 
-const REQUIRED_INDEXES = ['unique_habit_completion_day', 'unique_user_quest_date'];
+const REQUIRED_INDEXES = [
+	'unique_habit_completion_day',
+	'unique_user_quest_date',
+	'idx_notification_user_read'
+];
 
 async function main() {
 	const { client } = createScriptClient();

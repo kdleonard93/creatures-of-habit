@@ -24,6 +24,7 @@
 		"db:migrate:remote": "DB_TARGET=remote drizzle-kit migrate",
 		"db:check-drift": "tsx scripts/check-schema-drift.ts",
 		"db:apply-additive": "tsx scripts/apply-additive-schema.ts",
+		"db:baseline": "tsx scripts/baseline-drizzle-migrations.ts",
 		"db:backfill:quest-dates": "tsx scripts/backfill-quest-dates.ts",
 		"db:backup": "tsx scripts/backup-db.ts",
 		"db:seed:dev-user": "tsx scripts/seed-dev-user.ts",

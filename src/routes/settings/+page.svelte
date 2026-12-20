@@ -21,6 +21,7 @@
 	const DEFAULT_NOTIFICATIONS = {
 		email: false,
 		push: false,
+		inApp: true,
 		reminders: true
 	};
 
@@ -39,6 +40,9 @@
 	);
 	let pushNotifications = $derived(
 		getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push)
+	);
+	let inAppNotifications = $derived(
+		getNotificationState(data.preferences?.inAppNotifications, DEFAULT_NOTIFICATIONS.inApp)
 	);
 	let reminderNotifications = $derived(
 		getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders)
@@ -132,6 +136,26 @@
 							}}
 						/>
 						<input type="hidden" name="pushNotifications" value={String(pushNotifications)} />
+					</div>
+
+					<div class="flex items-center justify-between gap-4 p-4">
+						<div class="space-y-0.5">
+							<Label>In-App Notifications</Label>
+							<p class="text-xs text-muted-foreground">
+								Show creature nudges and updates in the notification bell
+							</p>
+						</div>
+						<Switch
+							checked={inAppNotifications}
+							onCheckedChange={(checked) => {
+								inAppNotifications = checked;
+							}}
+						/>
+						<input
+							type="hidden"
+							name="inAppNotifications"
+							value={String(inAppNotifications)}
+						/>
 					</div>
 
 					<div class="flex items-center justify-between gap-4 p-4">
