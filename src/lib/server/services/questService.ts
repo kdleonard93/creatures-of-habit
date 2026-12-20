@@ -1,16 +1,34 @@
 import { db } from '$lib/server/db';
-import { questInstances, questTemplates, questQuestions, questAnswers, creatureStats, creature } from '$lib/server/db/schema';
-import { and, eq, isNull, gte, lte, sql, or, desc, asc } from 'drizzle-orm';
-import { formatDateOnly } from '$lib/utils/date';
+import {
+	user,
+	questInstances,
+	questTemplates,
+	questQuestions,
+	questAnswers,
+	creatureStats,
+	creature
+} from '$lib/server/db/schema';
+import { and, eq, sql, desc, asc, inArray } from 'drizzle-orm';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
+import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 import { generateQuestQuestions as generateQuestionTemplates } from '$lib/utils/questHelpers';
 import { getLevelFromXp } from '$lib/server/xp';
+import { captureServerEvent } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
+import { getAiConfig, isAiConfigured, type AiUsage } from '$lib/server/ai/client';
+import {
+	buildQuestAiAnalyticsEvent,
+	generateQuestContent,
+	QuestGenerationError,
+	type QuestGenerationOptions,
+	type QuestStatName
+} from '$lib/server/ai/questGenerator';
 import type { CreatureStats } from '$lib/types';
 import {
-    STAT_BOOST_POINT_CAP,
-    STAT_MAX,
-    calculateStatCheckChance,
-    getAvailableLevelPoints
+	STAT_BOOST_POINT_CAP,
+	STAT_MAX,
+	calculateStatCheckChance,
+	getAvailableLevelPoints
 } from '$lib/shared/stats';
 
 /**
@@ -22,454 +40,680 @@ import {
  * `Error` into a 400 with the raw `message`. See docs/reports/01-server-api.md S-2.
  */
 export class QuestError extends Error {
-    constructor(
-        message: string,
-        public readonly statusCode: number,
-        public readonly code: string
-    ) {
-        super(message);
-        this.name = 'QuestError';
-    }
+	constructor(
+		message: string,
+		public readonly statusCode: number,
+		public readonly code: string
+	) {
+		super(message);
+		this.name = 'QuestError';
+	}
 }
 
+export interface DailyQuestOptions {
+	timeZone?: string | null;
+	now?: Date;
+	aiOptions?: QuestGenerationOptions;
+}
+
+type DailyQuestRecord = typeof questInstances.$inferSelect & {
+	difficulty: 'easy' | 'medium' | 'hard' | null;
+};
+
+interface QuestionDraft {
+	questionText: string;
+	choiceA: string;
+	choiceB: string;
+	choiceAOutcome: string | null;
+	choiceBOutcome: string | null;
+	correctChoice: 'A' | 'B';
+	requiredStat: QuestStatName;
+}
+
+const RECENT_QUEST_HISTORY_LIMIT = 7;
+const RECENT_QUESTION_HISTORY_LIMIT = 20;
+
+// Prevent concurrent first-loads in the same process from triggering duplicate AI calls.
+const pendingQuestGenerations = new Map<string, Promise<DailyQuestRecord>>();
+
 /**
- * Helper function to strip the sensitive correct answer from question data.
- * `requiredStat` and `difficultyThreshold` are intentionally kept: the UI uses
- * them to show which stat is tested and the success chance.
+ * Strip the sensitive correct answer and post-answer outcomes from question data
+ * so the client cannot inspect which choice is wiser before answering.
+ * `requiredStat` and `difficultyThreshold` are kept so the UI can show which
+ * stat is tested and the estimated success chance.
  */
 function toSafeQuestion(question: typeof questQuestions.$inferSelect) {
-    return {
-        id: question.id,
-        questInstanceId: question.questInstanceId,
-        questionNumber: question.questionNumber,
-        questionText: question.questionText,
-        choiceA: question.choiceA,
-        choiceB: question.choiceB,
-        requiredStat: question.requiredStat,
-        difficultyThreshold: question.difficultyThreshold,
-        createdAt: question.createdAt
-    };
+	return {
+		id: question.id,
+		questInstanceId: question.questInstanceId,
+		questionNumber: question.questionNumber,
+		questionText: question.questionText,
+		choiceA: question.choiceA,
+		choiceB: question.choiceB,
+		requiredStat: question.requiredStat,
+		difficultyThreshold: question.difficultyThreshold,
+		createdAt: question.createdAt
+	};
+}
+
+async function resolveUserTimeZone(
+	userId: string,
+	providedTimeZone?: string | null
+): Promise<string> {
+	if (providedTimeZone !== undefined) {
+		return providedTimeZone ?? 'UTC';
+	}
+	const [row] = await db
+		.select({ timezone: user.timezone })
+		.from(user)
+		.where(eq(user.id, userId))
+		.limit(1);
+	return row?.timezone ?? 'UTC';
+}
+
+async function findQuestForDate(
+	userId: string,
+	questDate: string
+): Promise<DailyQuestRecord | null> {
+	const existingQuest = await db
+		.select({
+			quest: questInstances,
+			difficulty: questTemplates.difficulty
+		})
+		.from(questInstances)
+		.leftJoin(questTemplates, eq(questInstances.templateId, questTemplates.id))
+		.where(and(eq(questInstances.userId, userId), eq(questInstances.questDate, questDate)))
+		.limit(1);
+
+	if (existingQuest.length === 0) {
+		return null;
+	}
+
+	return {
+		...existingQuest[0].quest,
+		difficulty: existingQuest[0].difficulty ?? null
+	};
 }
 
 /**
- * Get the daily quest for a user (creates one if none exists)
+ * Get the daily quest for a user in their timezone (creates one if none exists).
+ * Deduplicates concurrent in-process loads so only one AI call is made per user/day.
  */
-export async function getDailyQuest(userId: string) {
-    const today = formatDateOnly(new Date());
-    
-    // Check if user already has a quest for today
-    const existingQuest = await db
-        .select({
-            quest: questInstances,
-            difficulty: questTemplates.difficulty
-        })
-        .from(questInstances)
-        .leftJoin(questTemplates, eq(questInstances.templateId, questTemplates.id))
-        .where(
-            and(
-                eq(questInstances.userId, userId),
-                gte(sql`date(${questInstances.createdAt})`, today),
-                lte(sql`date(${questInstances.createdAt})`, today)
-            )
-        )
-        .limit(1);
+export async function getDailyQuest(
+	userId: string,
+	options: DailyQuestOptions = {}
+): Promise<DailyQuestRecord> {
+	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
+	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
 
-    if (existingQuest.length > 0) {
-        return {
-            ...existingQuest[0].quest,
-            difficulty: existingQuest[0].difficulty ?? null
-        };
-    }
+	const existing = await findQuestForDate(userId, today);
+	if (existing) {
+		return existing;
+	}
 
-    // Generate a new quest for today
-    return await generateDailyQuest(userId);
+	const pendingKey = `${userId}:${today}`;
+	const inFlight = pendingQuestGenerations.get(pendingKey);
+	if (inFlight) {
+		return await inFlight;
+	}
+
+	const generationPromise = generateDailyQuest(userId, today, options);
+	pendingQuestGenerations.set(pendingKey, generationPromise);
+
+	try {
+		return await generationPromise;
+	} finally {
+		pendingQuestGenerations.delete(pendingKey);
+	}
+}
+
+function selectTemplateAvoidingRecent(
+	allTemplates: Array<typeof questTemplates.$inferSelect>,
+	recentTemplateIds: Array<string | null>,
+	random: () => number
+): typeof questTemplates.$inferSelect {
+	const recentSet = new Set(recentTemplateIds.filter((id): id is string => Boolean(id)));
+	const unused = allTemplates.filter((template) => !recentSet.has(template.id));
+
+	if (unused.length > 0) {
+		return unused[Math.floor(random() * unused.length)];
+	}
+
+	// All templates were used recently; prefer the least recently used ones.
+	const lastSeenIndex = new Map<string, number>();
+	recentTemplateIds.forEach((id, index) => {
+		if (id && !lastSeenIndex.has(id)) {
+			lastSeenIndex.set(id, index);
+		}
+	});
+
+	const sortedOldestFirst = [...allTemplates].sort((a, b) => {
+		const aIdx = lastSeenIndex.get(a.id) ?? Number.POSITIVE_INFINITY;
+		const bIdx = lastSeenIndex.get(b.id) ?? Number.POSITIVE_INFINITY;
+		return bIdx - aIdx;
+	});
+
+	const poolSize = Math.min(3, Math.max(1, sortedOldestFirst.length - 1));
+	const pool = sortedOldestFirst.slice(0, poolSize);
+	return pool[Math.floor(random() * pool.length)];
 }
 
 /**
- * Generate a new daily quest for a user
+ * Generate a new daily quest for a user (AI-written when configured, static bank fallback on failure).
  */
-async function generateDailyQuest(userId: string) {
-    // Get a random quest template
-    const templates = await db
-        .select()
-        .from(questTemplates)
-        .orderBy(sql`RANDOM()`)
-        .limit(1);
+async function generateDailyQuest(
+	userId: string,
+	questDate: string,
+	options: DailyQuestOptions = {}
+): Promise<DailyQuestRecord> {
+	const random = options.aiOptions?.random ?? Math.random;
 
-    if (templates.length === 0) {
-        throw new Error('No quest templates available');
-    }
+	const allTemplates = await db.select().from(questTemplates);
+	if (allTemplates.length === 0) {
+		throw new Error('No quest templates available');
+	}
 
-    const template = templates[0];
+	const recentQuests = await db
+		.select({
+			id: questInstances.id,
+			templateId: questInstances.templateId,
+			title: questInstances.title
+		})
+		.from(questInstances)
+		.where(eq(questInstances.userId, userId))
+		.orderBy(desc(questInstances.createdAt))
+		.limit(RECENT_QUEST_HISTORY_LIMIT);
 
-    // Create quest instance
-    const [questInstance] = await db
-        .insert(questInstances)
-        .values({
-            userId,
-            templateId: template.id,
-            title: template.title,
-            description: template.description,
-            narrative: `Welcome to "${template.title}"! ${template.description}`,
-            status: 'available'
-        })
-        .returning();
+	const template = selectTemplateAvoidingRecent(
+		allTemplates,
+		recentQuests.map((q) => q.templateId),
+		random
+	);
 
-    // Generate 5 questions for this quest
-    await generateQuestQuestions(questInstance.id, userId);
+	const recentQuestIds = recentQuests.map((q) => q.id);
+	const recentQuestions =
+		recentQuestIds.length > 0
+			? (
+					await db
+						.select({ questionText: questQuestions.questionText })
+						.from(questQuestions)
+						.where(inArray(questQuestions.questInstanceId, recentQuestIds))
+						.orderBy(desc(questQuestions.createdAt))
+						.limit(RECENT_QUESTION_HISTORY_LIMIT)
+				).map((row) => row.questionText)
+			: [];
 
-    return {
-        ...questInstance,
-        difficulty: template.difficulty
-    };
-}
+	const [creatureRow] = await db
+		.select({
+			id: creature.id,
+			name: creature.name,
+			race: creature.race,
+			class: creature.class,
+			level: creature.level,
+			background: creature.background
+		})
+		.from(creature)
+		.where(eq(creature.userId, userId))
+		.limit(1);
 
-/**
- * Generate questions for a quest instance
- */
-async function generateQuestQuestions(questInstanceId: string, userId: string) {
-    // Get user's current stats to determine difficulty thresholds
-    const userStats = await db
-        .select()
-        .from(creatureStats)
-        .innerJoin(creature, eq(creature.id, creatureStats.creatureId))
-        .where(eq(creature.userId, userId))
-        .limit(1);
+	const [statsRow] = creatureRow
+		? await db
+				.select()
+				.from(creatureStats)
+				.where(eq(creatureStats.creatureId, creatureRow.id))
+				.limit(1)
+		: [];
 
-    const stats = userStats[0]?.creature_stats || {
-        strength: 10,
-        dexterity: 10,
-        constitution: 10,
-        intelligence: 10,
-        wisdom: 10,
-        charisma: 10
-    };
+	const stats: CreatureStats = statsRow
+		? {
+				strength: statsRow.strength,
+				dexterity: statsRow.dexterity,
+				constitution: statsRow.constitution,
+				intelligence: statsRow.intelligence,
+				wisdom: statsRow.wisdom,
+				charisma: statsRow.charisma
+			}
+		: {
+				strength: 10,
+				dexterity: 10,
+				constitution: 10,
+				intelligence: 10,
+				wisdom: 10,
+				charisma: 10
+			};
 
-    // Generate diverse question templates
-    const questionTemplates = generateQuestionTemplates(5);
-    
-    // Create question records with appropriate difficulty
-    const questions = questionTemplates.map((template, index) => {
-        const userStatValue = stats[template.requiredStat as keyof typeof stats] as number;
-        
-        // Set difficulty threshold based on user's stat (slightly challenging)
-        const difficultyThreshold = Math.max(8, userStatValue - 2 + Math.floor(Math.random() * 5));
-        
-        return {
-            questInstanceId,
-            questionNumber: index + 1,
-            questionText: template.questionText,
-            choiceA: template.choiceA,
-            choiceB: template.choiceB,
-            correctChoice: (Math.random() < 0.5 ? 'A' : 'B') as 'A' | 'B',
-            requiredStat: template.requiredStat as 'strength' | 'dexterity' | 'constitution' | 'intelligence' | 'wisdom' | 'charisma',
-            difficultyThreshold
-        };
-    });
+	let questTitle = template.title;
+	let questDescription = template.description;
+	let questNarrative = `Welcome to "${template.title}"! ${template.description}`;
+	let questionDrafts: QuestionDraft[] | null = null;
 
-    await db.insert(questQuestions).values(questions);
+	const emptyUsage: AiUsage = {
+		promptTokens: null,
+		completionTokens: null,
+		totalTokens: null,
+		costUsd: null
+	};
+
+	if (isAiConfigured(options.aiOptions?.config)) {
+		try {
+			const generated = await generateQuestContent(
+				{
+					template: {
+						title: template.title,
+						description: template.description,
+						setting: template.setting,
+						difficulty: template.difficulty
+					},
+					creature: {
+						name: creatureRow?.name ?? 'Adventurer',
+						race: creatureRow?.race ?? 'human',
+						class: creatureRow?.class ?? 'warrior',
+						level: creatureRow?.level ?? 1,
+						background: creatureRow?.background ?? null
+					},
+					stats,
+					recentQuestions,
+					recentTitles: recentQuests.map((q) => q.title)
+				},
+				options.aiOptions
+			);
+
+			questTitle = generated.content.title;
+			questDescription = generated.content.description;
+			questNarrative = generated.content.narrative;
+			questionDrafts = generated.content.questions;
+
+			const analytics = buildQuestAiAnalyticsEvent({
+				source: 'ai',
+				telemetry: generated.telemetry,
+				templateSetting: template.setting,
+				templateDifficulty: template.difficulty
+			});
+			captureServerEvent(analytics.event, analytics.properties, userId);
+		} catch (error) {
+			const aiConfig = getAiConfig(options.aiOptions?.config);
+			const reason =
+				error instanceof QuestGenerationError ? error.reason : 'AI_UNEXPECTED_ERROR';
+			const telemetry =
+				error instanceof QuestGenerationError
+					? error.telemetry
+					: {
+							model: aiConfig.model,
+							provider: 'unknown',
+							baseUrl: aiConfig.baseUrl,
+							httpStatus: null,
+							latencySeconds: 0,
+							usage: emptyUsage
+						};
+
+			logger.warn('AI quest generation failed; falling back to static question bank', {
+				reason,
+				model: telemetry.model,
+				provider: telemetry.provider,
+				httpStatus: telemetry.httpStatus
+			});
+
+			const analytics = buildQuestAiAnalyticsEvent({
+				source: 'fallback',
+				fallbackReason: reason,
+				telemetry,
+				templateSetting: template.setting,
+				templateDifficulty: template.difficulty
+			});
+			captureServerEvent(analytics.event, analytics.properties, userId);
+		}
+	} else {
+		const aiConfig = getAiConfig(options.aiOptions?.config);
+		const analytics = buildQuestAiAnalyticsEvent({
+			source: 'fallback',
+			fallbackReason: 'AI_NOT_CONFIGURED',
+			telemetry: {
+				model: aiConfig.model,
+				provider: 'none',
+				baseUrl: aiConfig.baseUrl,
+				httpStatus: null,
+				latencySeconds: 0,
+				usage: emptyUsage
+			},
+			templateSetting: template.setting,
+			templateDifficulty: template.difficulty
+		});
+		captureServerEvent(analytics.event, analytics.properties, userId);
+	}
+
+	if (!questionDrafts) {
+		const staticTemplates = generateQuestionTemplates(5);
+		questionDrafts = staticTemplates.map((item) => ({
+			questionText: item.questionText,
+			choiceA: item.choiceA,
+			choiceB: item.choiceB,
+			choiceAOutcome: null,
+			choiceBOutcome: null,
+			correctChoice: (random() < 0.5 ? 'A' : 'B') as 'A' | 'B',
+			requiredStat: item.requiredStat as QuestStatName
+		}));
+	}
+
+	try {
+		const questInstance = await db.transaction(async (tx) => {
+			const [inserted] = await tx
+				.insert(questInstances)
+				.values({
+					userId,
+					templateId: template.id,
+					questDate,
+					title: questTitle,
+					description: questDescription,
+					narrative: questNarrative,
+					totalQuestions: questionDrafts.length,
+					status: 'available'
+				})
+				.returning();
+
+			const questions = questionDrafts.map((draft, index) => {
+				const userStatValue = stats[draft.requiredStat];
+				const difficultyThreshold = Math.max(8, userStatValue - 2 + Math.floor(random() * 5));
+
+				return {
+					questInstanceId: inserted.id,
+					questionNumber: index + 1,
+					questionText: draft.questionText,
+					choiceA: draft.choiceA,
+					choiceB: draft.choiceB,
+					choiceAOutcome: draft.choiceAOutcome,
+					choiceBOutcome: draft.choiceBOutcome,
+					correctChoice: draft.correctChoice,
+					requiredStat: draft.requiredStat,
+					difficultyThreshold
+				};
+			});
+
+			await tx.insert(questQuestions).values(questions);
+			return inserted;
+		});
+
+		return {
+			...questInstance,
+			difficulty: template.difficulty
+		};
+	} catch (error) {
+		if (isUniqueConstraintError(error)) {
+			const existing = await findQuestForDate(userId, questDate);
+			if (existing) {
+				return existing;
+			}
+		}
+		throw error;
+	}
 }
 
 /**
  * Activate a quest for a user
  */
 export async function activateQuest(questId: string, userId: string) {
-    // Distinguish "does not exist / not owned" (404) from "wrong state" (409)
-    // before mutating, so the handler can map the failure correctly.
-    const [existing] = await db
-        .select()
-        .from(questInstances)
-        .where(
-            and(
-                eq(questInstances.id, questId),
-                eq(questInstances.userId, userId)
-            )
-        )
-        .limit(1);
+	// Distinguish "does not exist / not owned" (404) from "wrong state" (409)
+	// before mutating, so the handler can map the failure correctly.
+	const [existing] = await db
+		.select()
+		.from(questInstances)
+		.where(and(eq(questInstances.id, questId), eq(questInstances.userId, userId)))
+		.limit(1);
 
-    if (!existing) {
-        throw new QuestError('Quest not found', 404, 'QUEST_NOT_FOUND');
-    }
+	if (!existing) {
+		throw new QuestError('Quest not found', 404, 'QUEST_NOT_FOUND');
+	}
 
-    if (existing.status !== 'available') {
-        throw new QuestError('Quest is not available to activate', 409, 'QUEST_NOT_ACTIVATABLE');
-    }
+	if (existing.status !== 'available') {
+		throw new QuestError('Quest is not available to activate', 409, 'QUEST_NOT_ACTIVATABLE');
+	}
 
-    const [updatedQuest] = await db
-        .update(questInstances)
-        .set({
-            status: 'active',
-            activatedAt: new Date().toISOString()
-        })
-        .where(
-            and(
-                eq(questInstances.id, questId),
-                eq(questInstances.userId, userId),
-                eq(questInstances.status, 'available')
-            )
-        )
-        .returning();
+	const [updatedQuest] = await db
+		.update(questInstances)
+		.set({
+			status: 'active',
+			activatedAt: new Date().toISOString()
+		})
+		.where(
+			and(
+				eq(questInstances.id, questId),
+				eq(questInstances.userId, userId),
+				eq(questInstances.status, 'available')
+			)
+		)
+		.returning();
 
-    if (!updatedQuest) {
-        // Lost a race with another activation between the check and the update.
-        throw new QuestError('Quest is not available to activate', 409, 'QUEST_NOT_ACTIVATABLE');
-    }
+	if (!updatedQuest) {
+		// Lost a race with another activation between the check and the update.
+		throw new QuestError('Quest is not available to activate', 409, 'QUEST_NOT_ACTIVATABLE');
+	}
 
-    // Get the first question
-    const firstQuestion = await db
-        .select()
-        .from(questQuestions)
-        .where(
-            and(
-                eq(questQuestions.questInstanceId, questId),
-                eq(questQuestions.questionNumber, 1)
-            )
-        )
-        .limit(1);
+	// Get the first question
+	const firstQuestion = await db
+		.select()
+		.from(questQuestions)
+		.where(and(eq(questQuestions.questInstanceId, questId), eq(questQuestions.questionNumber, 1)))
+		.limit(1);
 
-    return {
-        quest: updatedQuest,
-        firstQuestion: firstQuestion[0] ? toSafeQuestion(firstQuestion[0]) : null
-    };
+	return {
+		quest: updatedQuest,
+		firstQuestion: firstQuestion[0] ? toSafeQuestion(firstQuestion[0]) : null
+	};
 }
 
 /**
- * Answer a quest question
- * All authorization and data integrity checks are performed within this function
- * Uses individual queries with database constraints instead of explicit transactions
+ * Answer a quest question.
+ *
+ * Validation, answer insertion, progress update, and final reward completion
+ * all execute inside a single transaction so partial updates and duplicate
+ * completion rewards cannot occur.
  */
 export async function answerQuestion(
-    questId: string,
-    questionId: string,
-    choice: 'A' | 'B',
-    userId: string,
-    random: () => number = Math.random
+	questId: string,
+	questionId: string,
+	choice: 'A' | 'B',
+	userId: string,
+	random: () => number = Math.random
 ) {
-    // Validate that the quest exists and belongs to the user
-    const [questInstance] = await db
-        .select()
-        .from(questInstances)
-        .where(
-            and(
-                eq(questInstances.id, questId),
-                eq(questInstances.userId, userId)
-            )
-        )
-        .limit(1);
+	return await db.transaction(async (tx) => {
+		const [questInstance] = await tx
+			.select()
+			.from(questInstances)
+			.where(and(eq(questInstances.id, questId), eq(questInstances.userId, userId)))
+			.limit(1);
 
-    if (!questInstance) {
-        throw new QuestError('Quest not found', 404, 'QUEST_NOT_FOUND');
-    }
+		if (!questInstance) {
+			throw new QuestError('Quest not found', 404, 'QUEST_NOT_FOUND');
+		}
 
-    if (questInstance.status !== 'active') {
-        throw new QuestError('Quest is not active', 409, 'QUEST_NOT_ACTIVE');
-    }
+		if (questInstance.status !== 'active') {
+			throw new QuestError('Quest is not active', 409, 'QUEST_NOT_ACTIVE');
+		}
 
-    // Validate that the question belongs to this quest and is the next expected question
-    const [question] = await db
-        .select()
-        .from(questQuestions)
-        .where(
-            and(
-                eq(questQuestions.id, questionId),
-                eq(questQuestions.questInstanceId, questId)
-            )
-        )
-        .limit(1);
+		const [question] = await tx
+			.select()
+			.from(questQuestions)
+			.where(and(eq(questQuestions.id, questionId), eq(questQuestions.questInstanceId, questId)))
+			.limit(1);
 
-    if (!question) {
-        throw new QuestError('Question not found', 404, 'QUESTION_NOT_FOUND');
-    }
+		if (!question) {
+			throw new QuestError('Question not found', 404, 'QUESTION_NOT_FOUND');
+		}
 
-    const expectedQuestionNumber = questInstance.currentQuestion + 1;
-    if (question.questionNumber !== expectedQuestionNumber) {
-        // Do not leak the internal question counters in the public message.
-        throw new QuestError('Question is not the next one to answer', 409, 'QUESTION_OUT_OF_ORDER');
-    }
+		const expectedQuestionNumber = questInstance.currentQuestion + 1;
+		if (question.questionNumber !== expectedQuestionNumber) {
+			// Do not leak the internal question counters in the public message.
+			throw new QuestError(
+				'Question is not the next one to answer',
+				409,
+				'QUESTION_OUT_OF_ORDER'
+			);
+		}
 
-    // Ensure the question has not already been answered
-    const existingAnswer = await db
-        .select()
-        .from(questAnswers)
-        .where(
-            and(
-                eq(questAnswers.questInstanceId, questId),
-                eq(questAnswers.questionId, questionId)
-            )
-        )
-        .limit(1);
+		const existingAnswer = await tx
+			.select({ id: questAnswers.id })
+			.from(questAnswers)
+			.where(
+				and(eq(questAnswers.questInstanceId, questId), eq(questAnswers.questionId, questionId))
+			)
+			.limit(1);
 
-    if (existingAnswer.length > 0) {
-        throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
-    }
+		if (existingAnswer.length > 0) {
+			throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
+		}
 
-        // Get user's stats
-        const userStats = await db
-        .select()
-        .from(creatureStats)
-        .innerJoin(creature, eq(creature.id, creatureStats.creatureId))
-        .where(eq(creature.userId, userId))
-        .limit(1);
+		const userCreatureRows = await tx
+			.select({
+				creature,
+				stats: creatureStats
+			})
+			.from(creatureStats)
+			.innerJoin(creature, eq(creature.id, creatureStats.creatureId))
+			.where(eq(creature.userId, userId))
+			.limit(1);
 
-    const stats = userStats[0]?.creature_stats;
-    if (!stats) {
-        throw new Error('User stats not found');
-    }
+		const userCreatureRow = userCreatureRows[0];
+		if (!userCreatureRow?.stats) {
+			throw new Error('User stats not found');
+		}
 
-    // Determine if answer was correct
-    const wasCorrect = choice === question.correctChoice;
+		const stats = userCreatureRow.stats;
+		const wasCorrect = choice === question.correctChoice;
 
-    // Stat checks are probability based: a single roll per question. The same
-    // model is intended to drive boss battles later. See C-2.
-    const userStatValue = stats[question.requiredStat as keyof typeof stats] as number;
-    const successChance = calculateStatCheckChance(userStatValue, question.difficultyThreshold);
-    const passedStatCheck = random() < successChance;
+		// Stat checks are probability based: a single roll per question. The same
+		// model is intended to drive boss battles later. See C-2.
+		const userStatValue = stats[question.requiredStat as keyof typeof stats] as number;
+		const successChance = calculateStatCheckChance(userStatValue, question.difficultyThreshold);
+		const passedStatCheck = random() < successChance;
+		const outcome = choice === 'A' ? question.choiceAOutcome : question.choiceBOutcome;
 
-    // Record the answer - use try-catch to handle unique constraint violations
-    try {
-        await db.insert(questAnswers).values({
-            questInstanceId: questId,
-            questionId,
-            userChoice: choice,
-            wasCorrect,
-            passedStatCheck
-        });
-    } catch (error) {
-        // Handle unique constraint violation
-        if (isUniqueConstraintError(error)) {
-            throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
-        }
-        throw error;
-    }
+		try {
+			await tx.insert(questAnswers).values({
+				questInstanceId: questId,
+				questionId,
+				userChoice: choice,
+				wasCorrect,
+				passedStatCheck
+			});
+		} catch (error) {
+			if (isUniqueConstraintError(error)) {
+				throw new QuestError(
+					'Question has already been answered',
+					409,
+					'QUESTION_ALREADY_ANSWERED'
+				);
+			}
+			throw error;
+		}
 
-    // Update quest progress
-    const newCorrectAnswers = questInstance.correctAnswers + (wasCorrect ? 1 : 0);
-    const newCurrentQuestion = questInstance.currentQuestion + 1;
-    const newStatChecksPassed = (questInstance.statChecksPassed || 0) + (passedStatCheck ? 1: 0);
+		const newCorrectAnswers = questInstance.correctAnswers + (wasCorrect ? 1 : 0);
+		const newCurrentQuestion = questInstance.currentQuestion + 1;
+		const newStatChecksPassed =
+			(questInstance.statChecksPassed || 0) + (passedStatCheck ? 1 : 0);
+		const totalQuestions = questInstance.totalQuestions || 5;
+		const questComplete = newCurrentQuestion >= totalQuestions;
 
-    await db
-        .update(questInstances)
-        .set({
-            currentQuestion: newCurrentQuestion,
-            correctAnswers: newCorrectAnswers,
-            statChecksPassed: newStatChecksPassed
-        })
-        .where(eq(questInstances.id, questId));
+		const updatedRows = await tx
+			.update(questInstances)
+			.set({
+				currentQuestion: newCurrentQuestion,
+				correctAnswers: newCorrectAnswers,
+				statChecksPassed: newStatChecksPassed,
+				...(questComplete
+					? {
+							status: 'completed' as const,
+							completedAt: new Date().toISOString()
+						}
+					: {})
+			})
+			.where(
+				and(
+					eq(questInstances.id, questId),
+					eq(questInstances.currentQuestion, questInstance.currentQuestion),
+					eq(questInstances.status, 'active')
+				)
+			)
+			.returning({ id: questInstances.id });
 
-    // Check if quest is complete
-    const questComplete = newCurrentQuestion >= 5;
-    let rewards = null;
+		if (updatedRows.length === 0) {
+			throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
+		}
 
-    if (questComplete) {
-        rewards = await completeQuest(questId, userId, newCorrectAnswers, newStatChecksPassed);
-    }
+		let rewards: { exp: number; statBoostPoints: number } | null = null;
 
-    // Get next question if not complete
-    let nextQuestion = null;
-    if (!questComplete) {
-        const nextQuestions = await db
-            .select()
-            .from(questQuestions)
-            .where(
-                and(
-                    eq(questQuestions.questInstanceId, questId),
-                    eq(questQuestions.questionNumber, newCurrentQuestion + 1)
-                )
-            )
-            .orderBy(asc(questQuestions.questionNumber))
-            .limit(1);
-        
-        nextQuestion = nextQuestions[0] ? toSafeQuestion(nextQuestions[0]) : null;
-    }
+		if (questComplete) {
+			const baseExp = questInstance.expRewardBase ?? 50;
+			const bonusExp = newCorrectAnswers >= 3 ? (questInstance.expRewardBonus ?? 100) : 0;
+			const totalExp = baseExp + bonusExp;
 
-    return {
-        correct: wasCorrect,
-        nextQuestion,
-        questComplete,
-        rewards
-    };
-}
+			let statBoostPoints = 0;
+			if (newCorrectAnswers >= 3) {
+				statBoostPoints += 1;
+			}
+			if (newStatChecksPassed >= totalQuestions) {
+				statBoostPoints += 1;
+			}
 
-/**
- * Complete a quest and award rewards
- */
-async function completeQuest(questId: string, userId: string, correctAnswers: number, statChecksPassed: number) {
-    // Calculate rewards based on performance
-    const baseExp = 50;
-    const bonusExp = correctAnswers >= 3 ? 100 : 0;
+			const newExperience = (userCreatureRow.creature.experience || 0) + totalExp;
+			const newLevel = getLevelFromXp(newExperience);
 
-    let statBoostPoints = 0;
-    if (correctAnswers >= 3) {
-        statBoostPoints += 1; 
-    }
-    if (statChecksPassed >= 5) {
-        statBoostPoints += 1;
-    }
+			await tx
+				.update(creature)
+				.set({
+					experience: newExperience,
+					level: newLevel
+				})
+				.where(eq(creature.id, userCreatureRow.creature.id));
 
-    const totalExp = baseExp + bonusExp;
+			let creditedBoostPoints = 0;
+			if (statBoostPoints > 0) {
+				const currentBoostPoints = stats.statBoostPoints || 0;
+				creditedBoostPoints = Math.max(
+					0,
+					Math.min(statBoostPoints, STAT_BOOST_POINT_CAP - currentBoostPoints)
+				);
 
-    // Mark quest as completed
-    await db
-        .update(questInstances)
-        .set({
-            status: 'completed',
-            completedAt: new Date().toISOString()
-        })
-        .where(eq(questInstances.id, questId));
+				if (creditedBoostPoints > 0) {
+					await tx
+						.update(creatureStats)
+						.set({
+							statBoostPoints: sql`${creatureStats.statBoostPoints} + ${creditedBoostPoints}`
+						})
+						.where(eq(creatureStats.id, stats.id));
+				}
+			}
 
-    // Award experience to creature
-    const userCreature = await db
-        .select()
-        .from(creature)
-        .where(eq(creature.userId, userId))
-        .limit(1);
+			rewards = {
+				exp: totalExp,
+				statBoostPoints: creditedBoostPoints
+			};
+		}
 
-    if (userCreature.length > 0) {
-        const newExperience = (userCreature[0].experience || 0) + totalExp;
-        const newLevel = getLevelFromXp(newExperience)
+		let nextQuestion = null;
+		if (!questComplete) {
+			const nextQuestions = await tx
+				.select()
+				.from(questQuestions)
+				.where(
+					and(
+						eq(questQuestions.questInstanceId, questId),
+						eq(questQuestions.questionNumber, newCurrentQuestion + 1)
+					)
+				)
+				.orderBy(asc(questQuestions.questionNumber))
+				.limit(1);
 
-        await db
-            .update(creature)
-            .set({
-                experience: newExperience,
-                level: newLevel
-            })
-            .where(eq(creature.id, userCreature[0].id));
-    }
+			nextQuestion = nextQuestions[0] ? toSafeQuestion(nextQuestions[0]) : null;
+		}
 
-    // Award stat boost points, capped at the banked maximum. Points over the
-    // cap are simply not credited.
-    let creditedBoostPoints = 0;
-    if (statBoostPoints > 0) {
-        const userStats = await db
-            .select()
-            .from(creatureStats)
-            .innerJoin(creature, eq(creature.id, creatureStats.creatureId))
-            .where(eq(creature.userId, userId))
-            .limit(1);
-
-        if (userStats.length > 0) {
-            const currentBoostPoints = userStats[0].creature_stats.statBoostPoints || 0;
-            creditedBoostPoints = Math.max(
-                0,
-                Math.min(statBoostPoints, STAT_BOOST_POINT_CAP - currentBoostPoints)
-            );
-
-            if (creditedBoostPoints > 0) {
-                await db
-                    .update(creatureStats)
-                    .set({
-                        statBoostPoints: sql`${creatureStats.statBoostPoints} + ${creditedBoostPoints}`
-                    })
-                    .where(eq(creatureStats.id, userStats[0].creature_stats.id));
-            }
-        }
-    }
-
-    return {
-        exp: totalExp,
-        statBoostPoints: creditedBoostPoints
-    };
+		return {
+			correct: wasCorrect,
+			passedStatCheck,
+			outcome: outcome ?? null,
+			nextQuestion,
+			questComplete,
+			rewards
+		};
+	});
 }
 
 /**
@@ -487,125 +731,123 @@ export type StatPointSource = 'boost' | 'level';
  * spends cannot overspend or exceed the cap.
  */
 export async function spendStatBoostPoints(
-    userId: string,
-    stat: string,
-    points: number,
-    source: StatPointSource = 'boost'
+	userId: string,
+	stat: string,
+	points: number,
+	source: StatPointSource = 'boost'
 ) {
-    if (!Number.isInteger(points) || points <= 0) {
-        throw new QuestError('Points must be a positive whole number', 400, 'INVALID_POINTS');
-    }
+	if (!Number.isInteger(points) || points <= 0) {
+		throw new QuestError('Points must be a positive whole number', 400, 'INVALID_POINTS');
+	}
 
-    const validStats = ['strength', 'dexterity', 'constitution', 'intelligence', 'wisdom', 'charisma'];
-    if (!validStats.includes(stat)) {
-        throw new QuestError('Invalid stat type', 400, 'INVALID_STAT');
-    }
+	const validStats = [
+		'strength',
+		'dexterity',
+		'constitution',
+		'intelligence',
+		'wisdom',
+		'charisma'
+	];
+	if (!validStats.includes(stat)) {
+		throw new QuestError('Invalid stat type', 400, 'INVALID_STAT');
+	}
 
-    if (source !== 'boost' && source !== 'level') {
-        throw new QuestError('Invalid point source', 400, 'INVALID_SOURCE');
-    }
+	if (source !== 'boost' && source !== 'level') {
+		throw new QuestError('Invalid point source', 400, 'INVALID_SOURCE');
+	}
 
-    const statKey = stat as keyof CreatureStats;
+	const statKey = stat as keyof CreatureStats;
 
-    return await db.transaction(async (tx) => {
-        // Read the stats and the creature level inside the transaction.
-        const userStats = await tx
-            .select()
-            .from(creatureStats)
-            .innerJoin(creature, eq(creature.id, creatureStats.creatureId))
-            .where(eq(creature.userId, userId))
-            .limit(1);
+	return await db.transaction(async (tx) => {
+		// Read the stats and the creature level inside the transaction.
+		const userStats = await tx
+			.select()
+			.from(creatureStats)
+			.innerJoin(creature, eq(creature.id, creatureStats.creatureId))
+			.where(eq(creature.userId, userId))
+			.limit(1);
 
-        if (userStats.length === 0) {
-            // Internal data-integrity fault, not a client error: handled as a 500.
-            throw new Error('User stats not found');
-        }
+		if (userStats.length === 0) {
+			// Internal data-integrity fault, not a client error: handled as a 500.
+			throw new Error('User stats not found');
+		}
 
-        const currentStats = userStats[0].creature_stats;
-        const currentLevel = userStats[0].creature.level as number;
-        const currentValue = currentStats[statKey] as number;
+		const currentStats = userStats[0].creature_stats;
+		const currentLevel = userStats[0].creature.level as number;
+		const currentValue = currentStats[statKey] as number;
 
-        // A base stat may not be raised above the cap by any point source.
-        if (currentValue + points > STAT_MAX) {
-            throw new QuestError('Stat cannot exceed the maximum', 409, 'STAT_CAP_REACHED');
-        }
+		// A base stat may not be raised above the cap by any point source.
+		if (currentValue + points > STAT_MAX) {
+			throw new QuestError('Stat cannot exceed the maximum', 409, 'STAT_CAP_REACHED');
+		}
 
-        const updateObj: Record<string, unknown> = {};
-        let remainingPoints: number;
-        let levelStatPointsSpent = currentStats.levelStatPointsSpent || 0;
-        let availableLevelPoints = getAvailableLevelPoints(currentLevel, levelStatPointsSpent);
+		const updateObj: Record<string, unknown> = {};
+		let remainingPoints: number;
+		let levelStatPointsSpent = currentStats.levelStatPointsSpent || 0;
+		let availableLevelPoints = getAvailableLevelPoints(currentLevel, levelStatPointsSpent);
 
-        if (source === 'boost') {
-            const currentBoostPoints = currentStats.statBoostPoints || 0;
-            if (currentBoostPoints < points) {
-                throw new QuestError('Insufficient stat boost points', 409, 'INSUFFICIENT_POINTS');
-            }
-            updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${points}`;
-            remainingPoints = currentBoostPoints - points;
-        } else {
-            if (availableLevelPoints < points) {
-                throw new QuestError('Insufficient level points', 409, 'INSUFFICIENT_POINTS');
-            }
-            updateObj.levelStatPointsSpent = sql`${creatureStats.levelStatPointsSpent} + ${points}`;
-            levelStatPointsSpent += points;
-            availableLevelPoints -= points;
-            remainingPoints = availableLevelPoints;
-        }
+		if (source === 'boost') {
+			const currentBoostPoints = currentStats.statBoostPoints || 0;
+			if (currentBoostPoints < points) {
+				throw new QuestError('Insufficient stat boost points', 409, 'INSUFFICIENT_POINTS');
+			}
+			updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${points}`;
+			remainingPoints = currentBoostPoints - points;
+		} else {
+			if (availableLevelPoints < points) {
+				throw new QuestError('Insufficient level points', 409, 'INSUFFICIENT_POINTS');
+			}
+			updateObj.levelStatPointsSpent = sql`${creatureStats.levelStatPointsSpent} + ${points}`;
+			levelStatPointsSpent += points;
+			availableLevelPoints -= points;
+			remainingPoints = availableLevelPoints;
+		}
 
-        updateObj[stat] = sql`${creatureStats[statKey]} + ${points}`;
+		updateObj[stat] = sql`${creatureStats[statKey]} + ${points}`;
 
-        await tx
-            .update(creatureStats)
-            .set(updateObj)
-            .where(eq(creatureStats.id, currentStats.id));
+		await tx
+			.update(creatureStats)
+			.set(updateObj)
+			.where(eq(creatureStats.id, currentStats.id));
 
-        return {
-            success: true,
-            newStatValue: currentValue + points,
-            remainingPoints,
-            source,
-            levelStatPointsSpent,
-            availableLevelPoints
-        };
-    });
+		return {
+			success: true,
+			newStatValue: currentValue + points,
+			remainingPoints,
+			source,
+			levelStatPointsSpent,
+			availableLevelPoints
+		};
+	});
 }
 
 /**
- * Resets the daily quest (development only)
+ * Resets the daily quest for the user's current local day (development only)
  */
-export async function resetDailyQuest(userId: string) {
-    const today = formatDateOnly(new Date());
-    
-    // Find today's quest
-    const todayQuest = await db
-        .select()
-        .from(questInstances)
-        .where(
-            and(
-                eq(questInstances.userId, userId),
-                gte(sql`date(${questInstances.createdAt})`, today),
-                lte(sql`date(${questInstances.createdAt})`, today)
-            )
-        )
-        .limit(1);
+export async function resetDailyQuest(
+	userId: string,
+	options: { timeZone?: string | null; now?: Date } = {}
+) {
+	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
+	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
 
-    if (todayQuest.length === 0) {
-        return { success: false, message: 'No quest found for today' };
-    }
+	const todayQuest = await db
+		.select({ id: questInstances.id })
+		.from(questInstances)
+		.where(and(eq(questInstances.userId, userId), eq(questInstances.questDate, today)))
+		.limit(1);
 
-    const questId = todayQuest[0].id;
+	if (todayQuest.length === 0) {
+		return { success: false, message: 'No quest found for today' };
+	}
 
-    await db
-        .delete(questAnswers)
-        .where(eq(questAnswers.questInstanceId, questId));
+	const questId = todayQuest[0].id;
 
-    await db
-        .delete(questQuestions)
-        .where(eq(questQuestions.questInstanceId, questId));
+	await db.transaction(async (tx) => {
+		await tx.delete(questAnswers).where(eq(questAnswers.questInstanceId, questId));
+		await tx.delete(questQuestions).where(eq(questQuestions.questInstanceId, questId));
+		await tx.delete(questInstances).where(eq(questInstances.id, questId));
+	});
 
-    await db
-        .delete(questInstances)
-        .where(eq(questInstances.id, questId));
-
-    return { success: true, message: 'Quest reset successfully' };
+	return { success: true, message: 'Quest reset successfully' };
 }

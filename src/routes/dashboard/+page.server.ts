@@ -12,7 +12,7 @@ import {
 	habitStreak,
 	questInstances
 } from '$lib/server/db/schema';
-import { eq, and, inArray, sql, gte, lte } from 'drizzle-orm';
+import { eq, and, inArray, sql } from 'drizzle-orm';
 import { getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
 import { getHabitStatus } from '$lib/utils/habitStatus';
@@ -21,7 +21,6 @@ import {
 	getEffectiveCurrentStreak,
 	type HabitFrequencyName
 } from '$lib/shared/streaks/schedule';
-import { formatDateOnly } from '$lib/utils/date';
 import { getAvailableLevelPoints } from '$lib/shared/stats';
 import type { HabitFrequency } from '$lib/types';
 
@@ -239,16 +238,14 @@ export const load: PageServerLoad = async ({ locals }) => {
                 getAvailableLevelPoints(userCreature.level ?? 1, statsRow?.levelStatPointsSpent ?? 0);
         }
 
-        // Read-only lookup of today's quest status (matches questService.getDailyQuest).
-        const questToday = formatDateOnly(new Date());
+        // Read-only lookup of today's quest status in the user's timezone.
         const todayQuest = await db
             .select({ status: questInstances.status })
             .from(questInstances)
             .where(
                 and(
                     eq(questInstances.userId, session.user.id),
-                    gte(sql`date(${questInstances.createdAt})`, questToday),
-                    lte(sql`date(${questInstances.createdAt})`, questToday)
+                    eq(questInstances.questDate, today)
                 )
             )
             .limit(1)

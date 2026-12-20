@@ -17,6 +17,10 @@ process.env.TURSO_DATABASE_URL = testDbUrl;
 process.env.TURSO_AUTH_TOKEN = '';
 process.env.DATABASE_URL = '';
 process.env.LOCAL_DATABASE_URL = testDbUrl;
+process.env.OPENROUTER_API_KEY = '';
+process.env.AI_MODEL = '';
+process.env.AI_BASE_URL = '';
+process.env.AI_REASONING_EFFORT = '';
 
 // Silence the expected log noise from handlers under test (validation errors,
 // 429s, duplicate completions). Tests assert behavior, not console output. Set

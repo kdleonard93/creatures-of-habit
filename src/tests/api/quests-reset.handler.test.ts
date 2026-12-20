@@ -13,6 +13,7 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { questInstances, questTemplates } from '$lib/server/db/schema';
+import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 
 describe('POST /api/quests/reset (real handler)', () => {
 	let testDb: TestDb;
@@ -58,6 +59,7 @@ describe('POST /api/quests/reset (real handler)', () => {
 		await testDb.db.insert(questInstances).values({
 			userId: user.id,
 			templateId: template.id,
+			questDate: getDateOnlyInTimeZone(new Date(), 'UTC'),
 			title: 'T',
 			description: 'D',
 			narrative: 'N',
