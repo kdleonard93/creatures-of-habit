@@ -4,7 +4,7 @@ Current workflow for schema changes on Creatures of Habit. The old one-time "un-
 
 ## Safety rules
 
-- `drizzle.config.ts` and every script in `scripts/` target the **local** database by default, even when `.env` contains Turso credentials. Production requires an explicit remote flag or `DB_TARGET=remote`.
+- `drizzle.config.ts` and every script in `scripts/` target the **local** database by default, even when `.env` contains Turso credentials. Staging requires `--staging` / `DB_TARGET=staging` (`TURSO_STAGING_URL` + `TURSO_STAGING_TOKEN`), and production requires `--remote` / `DB_TARGET=remote` (`TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN`).
 - Never run `drizzle-kit push` against production. Use forward migrations and review the SQL.
 - Never edit an applied migration file. Add a new one.
 - Back up before applying a migration to production.
@@ -42,7 +42,18 @@ pnpm db:reconcile:notification-migration --remote --apply # Turso execute
 
 The reconcile script verifies that the live `notification` columns, nullability, primary key, and non-partial indexes match `0003`, then atomically replaces the legacy history row with the canonical `0002_loving_brother_voodoo` and `0003_notification_dedupe_key` records so `pnpm db:migrate[:remote]` resumes after `0003` without touching notification rows or re-running DDL.
 
-## Preview / production workflow
+## Staging / production workflow
+
+For **staging**, replace `--remote` with `--staging` and `:remote` with `:staging` (uses `TURSO_STAGING_URL` and `TURSO_STAGING_TOKEN`):
+
+```bash
+pnpm db:backup --staging
+pnpm db:check-drift --staging
+pnpm db:migrate:staging
+pnpm db:seed:quests --staging
+```
+
+For **production**:
 
 1. Write a logical backup to `.test-artifacts/backups/` (read-only against source):
 
