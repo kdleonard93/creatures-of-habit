@@ -71,11 +71,8 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Habit has ended' }, { status: 400 });
         }
 
-        // The completion, streak update, creature XP update, and daily tracker
-        // mark are one unit of work. The insert uses the unique index on
-        // (habit_id, completed_at) as the source of truth: only the request
-        // that actually inserts a row awards XP and advances the streak, so
-        // concurrent or repeated requests cannot double-award. See S-8.
+        // Atomic unit of work; unique index on (habit_id, completed_at) prevents double-awards.
+        // See Developer Runbook, "5. How one click travels through the code".
         const result = await db.transaction(async (tx) => {
             const [frequency] = habitData.frequencyId
                 ? await tx

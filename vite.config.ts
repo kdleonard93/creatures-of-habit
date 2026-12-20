@@ -27,11 +27,8 @@ export default defineConfig({
 		setupFiles: ['./src/tests/setup.ts'],
 		env: {
 			RESEND_API_KEY: 'test-api-key',
-			// Test isolation: block the live Turso credentials from `.env` so tests
-			// can never reach production. `dotenv` does not override existing keys,
-			// so defining these here keeps the real values out of the test run.
-			// Point TURSO at a throwaway file too: Vitest runs with `dev === false`,
-			// so the local fallback branch in db/index.ts is not taken.
+			// Block live Turso credentials during tests (dotenv will not override defined keys).
+			// See Developer Runbook, "Why tests can never touch production".
 			TURSO_DATABASE_URL: 'file:./local-test.db',
 			TURSO_AUTH_TOKEN: '',
 			DATABASE_URL: '',

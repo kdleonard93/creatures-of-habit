@@ -6,28 +6,8 @@ import type { Client } from '@libsql/client';
 import { createScriptClient } from './lib/dbTarget';
 
 /**
- * Reconcile a database that already applied the temporary pre-release
- * `0002_sleepy_blazing_skull` migration (which created `notification` with
- * `dedupe_key` already present).
- *
- * The canonical chain is `0002_loving_brother_voodoo` (creates `notification`)
- * followed by `0003_notification_dedupe_key` (adds `dedupe_key` and its unique
- * index). Running that chain against a legacy `0002_sleepy_blazing_skull`
- * database would retry `CREATE TABLE notification` and `ALTER TABLE ADD
- * dedupe_key`, both of which would fail.
- *
- * This script verifies the live `notification` schema matches `0003`, then
- * atomically replaces the legacy migration-history row with the canonical
- * `0002` + `0003` records. Afterwards `pnpm db:migrate[:remote]` resumes after
- * `0003`.
- *
- * Targets the local database by default; pass --remote for Turso.
- * Dry-run is the default; pass --apply to execute.
- *
- *   pnpm db:reconcile:notification-migration                                      # dry run (local)
- *   pnpm db:reconcile:notification-migration --apply                              # execute (local)
- *   pnpm db:reconcile:notification-migration --remote                             # dry run (Turso)
- *   pnpm db:reconcile:notification-migration --remote --apply                     # execute (Turso)
+ * Replace legacy `0002_sleepy_blazing_skull` history with canonical `0002` + `0003` after verifying schema.
+ * Usage: `pnpm db:reconcile:notification-migration [--remote] [--apply]` (dry run, local by default). See `MIGRATION_GUIDE.md`.
  */
 
 const LEGACY_TAG = '0002_sleepy_blazing_skull';

@@ -1,15 +1,6 @@
 /**
- * Polls the verification status endpoint until the email is verified.
- *
- * Design goals (see docs/audit-backlog.md O-8):
- * - Never produce an unhandled promise rejection. Every failure is caught.
- * - Back off exponentially on failure instead of hammering every 5 seconds.
- * - Stop after a cap of consecutive failures so a broken network does not poll
- *   forever.
- * - Pause (and back off) while the tab is hidden.
- * - Stop immediately once verification succeeds.
- *
- * The timing primitives are injectable so the behavior is unit testable.
+ * Polls verification status with exponential backoff, hidden-tab pause, and a failure cap.
+ * See Developer Runbook, "Email verification poller backoff".
  */
 export interface VerificationPollerOptions {
 	/** Resolves true when the email is verified, false otherwise. May throw. */

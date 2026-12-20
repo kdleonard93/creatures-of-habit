@@ -1,15 +1,6 @@
 /**
- * Habit scheduling and streak logic.
- *
- * Confirmed rules (see docs/domain-rules.md):
- * - A streak is per habit and resets to 0 when a scheduled occurrence is missed.
- * - daily: every day. weekly: the same weekday each week (derived from the
- *   habit start date). custom: every assigned weekday.
- * - Completing a habit on a non-scheduled day does not advance the streak and
- *   is rejected by the completion endpoint.
- *
- * Dates are UTC calendar dates in `YYYY-MM-DD` form, matching storage. Weekday
- * numbers use JavaScript convention (0 = Sunday).
+ * Shared habit schedule and streak rules (YYYY-MM-DD dates, 0 = Sunday).
+ * See Developer Runbook, "Habits, schedules, and streaks".
  */
 
 export type HabitFrequencyName = 'daily' | 'weekly' | 'custom';
@@ -36,14 +27,7 @@ export function toDateOnly(date: Date): string {
 	return date.toISOString().slice(0, 10);
 }
 
-/**
- * The calendar date (`YYYY-MM-DD`) of `date` in the given IANA time zone.
- *
- * Uses `Intl.DateTimeFormat('en-CA', ...)`, whose output is in ISO order, so a
- * user's local day is computed without any manual offset math. Falls back to the
- * UTC date when the zone is missing or not a valid IANA zone, which keeps the
- * previous UTC behavior for callers that have no user zone. See C-3.
- */
+/** Returns `YYYY-MM-DD` for `date` in an IANA timezone, falling back to UTC. See Developer Runbook, "Timezone day keys via en-CA". */
 export function getDateOnlyInTimeZone(date: Date, timeZone?: string): string {
 	if (!timeZone) {
 		return toDateOnly(date);

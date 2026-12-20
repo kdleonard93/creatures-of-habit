@@ -3,11 +3,8 @@ import { vi } from 'vitest';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-// Test isolation guard: tests must never touch the production Turso database.
-// `.env` holds live credentials, and `dotenv` won't override keys that already
-// exist, so we override them here and point all access at a throwaway file.
-// Each Vitest worker gets its own file so parallel or sequential workers never
-// contend on one SQLite file.
+// Isolate each Vitest worker onto its own throwaway SQLite file and blank live Turso keys.
+// See Developer Runbook, "Why tests can never touch production".
 const workerId = process.env.VITEST_WORKER_ID || String(process.pid);
 const artifactDir = join(process.cwd(), '.test-artifacts');
 mkdirSync(artifactDir, { recursive: true });

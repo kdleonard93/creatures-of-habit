@@ -10,17 +10,8 @@ interface RateLimitEntry {
 	resetTime: number;
 }
 
-// Default cache implementation (In-Memory).
-//
-// The store is per process instance. On a single-instance deploy this is
-// correct, but under horizontal scaling each instance keeps its own counters,
-// so the effective limit is multiplied by the number of instances, and every
-// counter resets on deploy or restart. For multi-instance deployments, back
-// this with a shared store (for example Redis, or a Turso-backed counter)
-// keyed by the same client IP plus route, and keep the in-memory cache only as
-// a fallback. The `cache` parameter already accepts any `Cache` implementation
-// (see src/lib/types.ts), so swapping it is a wiring change, not a rewrite.
-// See docs/audit-backlog.md A-2.
+// Per-process in-memory store; swap via the `Cache` parameter when scaling past one instance.
+// See Developer Runbook, "In-memory rate limiter and Cache interface".
 const defaultCache: Cache = new MemoryCache();
 
 // Export for testing purposes

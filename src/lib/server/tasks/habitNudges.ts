@@ -252,13 +252,7 @@ async function getTodayDeliveryState(
 	return { inAppDelivered, emailDelivered, emailPending };
 }
 
-/**
- * Hourly scheduler job: find verified users in their local nudge hour who have
- * stale habits and reminders enabled, generate warm creature-voiced nudges
- * (AI with templated fallback), persist in-app notifications via DB unique
- * dedupe keys, and send one optional Resend digest with atomic claim/rollback
- * so failed digests stay retryable without duplicating inbox rows.
- */
+/** Hourly job generating and delivering stale-habit nudges with DB dedupe keys. See Developer Runbook, "Habit nudge email claim lifecycle". */
 export async function runHabitNudgesTask(
 	options: HabitNudgesRunOptions = {}
 ): Promise<HabitNudgesRunSummary> {
