@@ -72,8 +72,10 @@
 </script>
 
 {#if countdown}
-	<div class="flex items-center gap-1 text-muted-foreground text-xs md:text-sm font-mono">
-		<span class="font-medium">Available in:</span>
-		<span class="text-primary font-semibold">{countdown}</span>
+	<div
+		class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-surface px-2.5 py-1 font-mono text-xs text-muted-foreground tabular-nums"
+	>
+		<span>Available in:</span>
+		<span class="font-semibold text-primary">{countdown}</span>
 	</div>
 {/if}

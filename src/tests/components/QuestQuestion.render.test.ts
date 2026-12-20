@@ -79,7 +79,7 @@ describe('QuestQuestion (rendered)', () => {
 						choiceB: 'Ignore',
 						difficultyThreshold: 20,
 						order: 2
-					},
+					} as never,
 					userStats,
 					questionNumber: 2,
 					totalQuestions: 5,

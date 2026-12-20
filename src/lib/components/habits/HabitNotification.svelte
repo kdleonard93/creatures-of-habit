@@ -21,15 +21,14 @@
         }
     }
 
-    // Choose color based on notification type
     function getColor(type: NotificationType) {
         switch (type) {
             case 'email':
-                return 'text-blue-500';
+                return 'text-primary';
             case 'in-app':
-                return 'text-purple-500';
+                return 'text-accent';
             default:
-                return 'text-green-500';
+                return 'text-success';
         }
     }
 
@@ -42,9 +41,9 @@
 </script>
 
 <div
-    class="bg-background border rounded-lg shadow-md p-4 mb-2 flex items-start justify-between max-w-md"
-    in:fly={{ y: -20, duration: 300 }}
-    out:fade={{ duration: 200 }}
+    class="bg-surface border border-border/80 rounded-lg p-3 mb-2 flex items-start justify-between gap-2 max-w-md"
+    in:fly={{ y: -12, duration: 220 }}
+    out:fade={{ duration: 150 }}
 >
     <div class="flex items-start">
         <div class="mr-3 mt-1 {getColor(props.notification.type)}">

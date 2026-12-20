@@ -10,18 +10,15 @@
 
     const props = $props<{ form: ActionData; data: PageData }>();
     let isSubmitting = $state(false);
-    
-    // Get token from load function data
-    let token = props.data.token;
     let password = $state('');
     let confirmPassword = $state('');
     let passwordsMatch = $derived(password === confirmPassword);
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-md py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Reset Password</CardTitle>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Reset Password</CardTitle>
             <CardDescription>Enter your new password below.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -85,7 +82,7 @@
                         placeholder="Confirm your new password"
                     />
                     {#if confirmPassword && !passwordsMatch}
-                        <p class="text-xs text-red-500">Passwords do not match</p>
+                        <p class="text-xs font-medium text-destructive">Passwords do not match</p>
                     {/if}
                 </div>
 

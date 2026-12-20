@@ -16,10 +16,13 @@ export class NotificationManager {
 
     constructor(backend: NotificationBackend = new ApiNotificationBackend()) {
         this.backend = backend;
-        this.requestPermission();
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+            this.permission = Notification.permission;
+        }
     }
 
-    private async requestPermission(): Promise<void> {
+    /** Request browser notification permission on an explicit user gesture. */
+    public async ensurePermission(): Promise<NotificationPermission> {
         if (typeof window !== 'undefined' && 'Notification' in window) {
             if (Notification.permission !== 'granted') {
                 this.permission = await Notification.requestPermission();
@@ -27,9 +30,13 @@ export class NotificationManager {
                 this.permission = 'granted';
             }
         }
+        return this.permission;
     }
 
     private isPermissionGranted(): boolean {
+        if (typeof window !== 'undefined' && 'Notification' in window) {
+            return Notification.permission === 'granted' || this.permission === 'granted';
+        }
         return this.permission === 'granted';
     }
 
@@ -50,7 +57,9 @@ export class NotificationManager {
 
         // Schedule the notification
         const timeoutId = setTimeout(() => {
-            this.showNotification(id, message, channel, subject, category);
+            void this.showNotification(id, message, channel, subject, category).catch((error) => {
+                console.error('Scheduled notification failed:', error);
+            });
         }, delay);
 
         // Store the timeout ID
@@ -99,6 +108,27 @@ export class NotificationManager {
         }
     }
 
+    /** Dismiss a displayed notification without cancelling pending scheduled reminders. */
+    public dismissNotification(id: string): void {
+        notifications.update(n => n.filter(notification => {
+            if (notification.id === id && notification.browserNotification) {
+                notification.browserNotification.close();
+            }
+            return notification.id !== id;
+        }));
+    }
+
+    /** Dismiss all displayed notifications while keeping pending scheduled reminders intact. */
+    public dismissAllNotifications(): void {
+        const currentNotifications = get(notifications);
+        for (const notification of currentNotifications) {
+            if (notification.browserNotification) {
+                notification.browserNotification.close();
+            }
+        }
+        notifications.set([]);
+    }
+
     public clearNotification(id: string): void {
         const timeoutId = this.timeouts.get(id);
         if (timeoutId) {
@@ -106,13 +136,7 @@ export class NotificationManager {
             this.timeouts.delete(id);
         }
 
-        // Remove from notifications store
-        notifications.update(n => n.filter(notification => {
-            if (notification.id === id && notification.browserNotification) {
-                notification.browserNotification.close();
-            }
-            return notification.id !== id;
-        }));
+        this.dismissNotification(id);
     }
 
     public clearAllNotifications(): void {
@@ -122,16 +146,7 @@ export class NotificationManager {
         }
         this.timeouts.clear();
 
-        // Close all browser notifications
-        const currentNotifications = get(notifications);
-        for (const notification of currentNotifications) {
-            if (notification.browserNotification) {
-                notification.browserNotification.close();
-            }
-        }
-
-        // Clear the notifications store
-        notifications.set([]);
+        this.dismissAllNotifications();
     }
 
     public getNotifications(): Notifications[] {

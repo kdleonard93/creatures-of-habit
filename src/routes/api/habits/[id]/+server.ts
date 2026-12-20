@@ -68,6 +68,8 @@ export const PUT = (async (event) => {
        return json({ error: 'Unauthorized' }, { status: 401 });
    }
 
+   const userId = session.user.id;
+
    try {
        let body: unknown;
        try {
@@ -91,9 +93,13 @@ export const PUT = (async (event) => {
                })
                .where(and(
                    eq(habit.id, params.id),
-                   eq(habit.userId, session.user.id)
+                   eq(habit.userId, userId)
                ))
                .returning();
+
+           if (!updatedHabit) {
+               return json({ error: 'Habit not found' }, { status: 404 });
+           }
            
            return json({ habit: updatedHabit });
        }
@@ -105,48 +111,74 @@ export const PUT = (async (event) => {
        }
        const habitData = parsed.data;
 
-       if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, session.user.id))) {
+       if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, userId))) {
            return json({ error: 'Category not found' }, { status: 400 });
        }
 
-       let frequencyId = null;
-       if (habitData.frequency === 'weekly') {
-           const [frequency] = await db
-               .insert(habitFrequency)
-               .values({
-                   name: 'weekly',
-                   days: null,
-               })
-               .returning();
-           frequencyId = frequency.id;
-       } else if (habitData.frequency === 'custom' && habitData.customFrequency) {
-           const [frequency] = await db
-               .insert(habitFrequency)
-               .values({
-                   name: 'custom',
-                   days: JSON.stringify(habitData.customFrequency.days ?? []),
-               })
-               .returning();
-           frequencyId = frequency.id;
-       }
+       const updatedHabit = await db.transaction(async (tx) => {
+           const [existing] = await tx
+               .select({ id: habit.id, frequencyId: habit.frequencyId })
+               .from(habit)
+               .where(and(
+                   eq(habit.id, params.id),
+                   eq(habit.userId, userId)
+               ));
 
-       const [updatedHabit] = await db
-           .update(habit)
-           .set({
-               title: habitData.title,
-               description: habitData.description,
-               categoryId: habitData.categoryId,
-               frequencyId,
-               difficulty: habitData.difficulty,
-               startDate: habitData.startDate,
-               endDate: habitData.endDate,
-               updatedAt: new Date().toISOString()
-           })
-           .where(and(
-               eq(habit.id, params.id),
-               eq(habit.userId, session.user.id)
-           ))
-           .returning();
+           if (!existing) {
+               return null;
+           }
+
+           let frequencyId: string | null = null;
+           if (habitData.frequency === 'weekly') {
+               const [frequency] = await tx
+                   .insert(habitFrequency)
+                   .values({
+                       name: 'weekly',
+                       days: null,
+                   })
+                   .returning();
+               frequencyId = frequency.id;
+           } else if (habitData.frequency === 'custom' && habitData.customFrequency) {
+               const [frequency] = await tx
+                   .insert(habitFrequency)
+                   .values({
+                       name: 'custom',
+                       days: JSON.stringify(habitData.customFrequency.days ?? []),
+                   })
+                   .returning();
+               frequencyId = frequency.id;
+           }
+
+           const [updated] = await tx
+               .update(habit)
+               .set({
+                   title: habitData.title,
+                   description: habitData.description,
+                   categoryId: habitData.categoryId,
+                   frequencyId,
+                   difficulty: habitData.difficulty,
+                   startDate: habitData.startDate,
+                   endDate: habitData.endDate,
+                   updatedAt: new Date().toISOString()
+               })
+               .where(and(
+                   eq(habit.id, params.id),
+                   eq(habit.userId, userId)
+               ))
+               .returning();
+
+           if (existing.frequencyId) {
+               await tx
+                   .delete(habitFrequency)
+                   .where(eq(habitFrequency.id, existing.frequencyId));
+           }
+
+           return updated ?? null;
+       });
+
+       if (!updatedHabit) {
+           return json({ error: 'Habit not found' }, { status: 404 });
+       }
 
        return json({ habit: updatedHabit });
    } catch (error) {

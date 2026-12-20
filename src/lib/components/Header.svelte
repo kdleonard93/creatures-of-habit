@@ -1,156 +1,187 @@
 <script lang="ts">
-    import { Button } from "$lib/components/ui/button";
-    import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "$lib/components/ui/sheet";
-    import { Menu, LogOut } from "@lucide/svelte";
-    import { page } from '$app/stores';
-    import { svgLogo } from '$lib/assets/appLogo';
-    import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
-    import { enhance } from '$app/forms';
-    
-    // State for mobile menu
-    let menuOpen = $state(false);
-    
-    // Function to close the mobile menu
-    function closeMenu() {
-        menuOpen = false;
-    }
-  
-    type ButtonVariant = "default" | "destructive" | "outline" | "secondary" | undefined;
+	import { Button } from '$lib/components/ui/button';
+	import {
+		Sheet,
+		SheetContent,
+		SheetDescription,
+		SheetHeader,
+		SheetTitle,
+		SheetTrigger
+	} from '$lib/components/ui/sheet';
+	import { Menu, LogOut } from '@lucide/svelte';
+	import { page } from '$app/stores';
+	import { svgLogo } from '$lib/assets/appLogo';
+	import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
+	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { enhance } from '$app/forms';
 
-    // User navigation items
-    const userNavItems = [
-      { href: '/dashboard', label: 'Dashboard' },
-      { href: '/habits', label: 'Habits' },
-      { href: '/character/details', label: 'Character' },
-      { href: '/quests', label: 'Quests' },
-      { href: '/settings', label: 'Settings'}
-    ];
+	let menuOpen = $state(false);
 
-    // Marketing navigation items (shown when not authenticated)
-    const marketingNavItems = [
-      { href: '/', label: 'Homepage'},
-      { href: '/waitlist', label: 'Waitlist' },
-      { href: '/features', label: 'Features' },
-      { href: '/how-to-play', label: 'How It Works' },
-      { href: '/faq', label: 'FAQ' }
-    ];
+	function closeMenu() {
+		menuOpen = false;
+	}
 
-    // Auth items for consistent usage
-    const authItems: Array<{ href: string; label: string; variant: ButtonVariant }> = [
-      { href: '/login', label: 'Log in', variant: 'secondary' },
-      { href: '/signup', label: 'Sign up', variant: 'default' }
-    ];
-  
-    const path = $derived($page.url.pathname);
-    const isAuthenticated = $derived(!!$page.data.user);
-    const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
+	type ButtonVariant = 'default' | 'destructive' | 'outline' | 'secondary' | undefined;
+
+	const userNavItems = [
+		{ href: '/dashboard', label: 'Dashboard' },
+		{ href: '/habits', label: 'Habits' },
+		{ href: '/character/details', label: 'Character' },
+		{ href: '/quests', label: 'Quests' },
+		{ href: '/settings', label: 'Settings' }
+	];
+
+	const marketingNavItems = [
+		{ href: '/', label: 'Home' },
+		{ href: '/waitlist', label: 'Waitlist' },
+		{ href: '/features', label: 'Features' },
+		{ href: '/how-to-play', label: 'How It Works' },
+		{ href: '/faq', label: 'FAQ' }
+	];
+
+	const authItems: Array<{ href: string; label: string; variant: ButtonVariant }> = [
+		{ href: '/login', label: 'Log in', variant: 'outline' },
+		{ href: '/signup', label: 'Sign up', variant: 'default' }
+	];
+
+	const path = $derived($page.url.pathname);
+	const isAuthenticated = $derived(!!$page.data.user);
+	const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
+
+	function isActive(href: string): boolean {
+		if (href === '/') return path === '/';
+		return path === href || path.startsWith(href + '/');
+	}
 </script>
 
-<header class="border-b">
-    <div class="container mx-auto px-2 sm:px-4 lg:px-6">
-        <div class="flex h-16 items-center justify-between">
-            <!-- Logo -->
-            <div class="flex items-center">
-                <a href="/" class="flex items-center gap-2 text-xl font-bold">
-                    {@html svgLogo} 
-                    <span>Creatures of Habit</span> 
-                </a>
-            </div>
-  
-            <!-- Desktop Navigation -->
-            <nav class="hidden md:flex items-center gap-6">
-                {#each navItems as item}
-                    <a
-                        href={item.href}
-                        class="text-sm font-medium transition-colors hover:text-primary {path === item.href ? 'text-primary' : 'text-muted-foreground'}"
-                    >
-                        {item.label}
-                    </a>
-                {/each}
-            </nav>
-  
-            <!-- User Menu (Desktop) -->
-            <div class="hidden md:flex items-center gap-4">
-                {#if isAuthenticated}
-                    <NotificationCenter />
-                {/if}
-                {#if !isAuthenticated}
-                {#each authItems as item}
-                    <Button href={item.href} variant={item.variant} size="sm">
-                        {item.label}
-                    </Button>
-                {/each}
-                {/if}
-            </div>
+<header
+	class="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md supports-[backdrop-filter]:bg-background/75"
+>
+	<div class="container mx-auto px-4 sm:px-6">
+		<div class="flex h-16 items-center justify-between gap-4">
+			<!-- Brand -->
+			<a
+				href={isAuthenticated ? '/dashboard' : '/'}
+				class="group flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-90"
+			>
+				<span
+					class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-lg border border-primary/30 bg-primary/10 p-1 transition-transform duration-150 group-hover:scale-105"
+				>
+					{@html svgLogo}
+				</span>
+				<span class="font-display text-lg font-bold tracking-tight sm:text-xl">
+					Creatures of Habit
+				</span>
+			</a>
 
-            <!-- Mobile Navigation -->
-            <div class="md:hidden flex items-center gap-2">
-                {#if isAuthenticated}
-                    <NotificationCenter />
-                {/if}
-                <Sheet bind:open={menuOpen}>
-                    <SheetTrigger 
-                        class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground h-10 w-10"
-                        aria-label="Toggle menu"
-                    >
-                        <Menu class="h-5 w-5" />
-                        <span class="sr-only">Toggle menu</span>
-                    </SheetTrigger>
-                    <SheetContent side="right" class="w-[300px] sm:w-[400px]">
-                        <SheetHeader class="mb-6">
-                            <SheetTitle class="text-xl font-bold">Menu</SheetTitle>
-                            <SheetDescription class="text-sm">
-                                Navigate through your RPG journey
-                            </SheetDescription>
-                        </SheetHeader>
-                        
-                        <div class="space-y-6">
-                            <!-- Navigation Links -->
-                            <nav class="space-y-2">
-                                {#each navItems as item}
-                                    <a
-                                        href={item.href}
-                                        class="flex items-center px-4 py-3 text-sm font-medium rounded-md hover:bg-accent hover:text-accent-foreground transition-colors {path === item.href ? 'bg-accent text-accent-foreground' : 'text-foreground'}"
-                                        onclick={closeMenu}
-                                    >
-                                        {item.label}
-                                    </a>
-                                {/each}
-                            </nav>
-                            
-                            <!-- Divider -->
-                            <div class="border-t border-border"></div>
-                            
-                            <!-- Auth Buttons / Logout -->
-                            {#if !isAuthenticated}
-                                <div class="flex flex-col gap-3">
-                                    {#each authItems as item}
-                                        <Button 
-                                            href={item.href} 
-                                            variant={item.variant} 
-                                            class="w-full"
-                                            onclick={closeMenu}
-                                        >
-                                            {item.label}
-                                        </Button>
-                                    {/each}
-                                </div>
-                            {:else}
-                                <form action="/logout" method="POST" use:enhance>
-                                    <Button 
-                                        type="submit" 
-                                        variant="outline" 
-                                        class="w-full flex items-center justify-center gap-2"
-                                    >
-                                        <LogOut class="h-4 w-4" />
-                                        Logout
-                                    </Button>
-                                </form>
-                            {/if}
-                        </div>
-                    </SheetContent>
-                </Sheet>
-            </div>
-        </div>
-    </div>
+			<!-- Desktop Navigation -->
+			<nav class="hidden items-center gap-1 md:flex" aria-label="Primary">
+				{#each navItems as item}
+					{@const active = isActive(item.href)}
+					<a
+						href={item.href}
+						aria-current={active ? 'page' : undefined}
+						class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors {active
+							? 'bg-primary/15 text-primary font-semibold'
+							: 'text-muted-foreground hover:bg-surface hover:text-foreground'}"
+					>
+						{item.label}
+					</a>
+				{/each}
+			</nav>
+
+			<!-- Right Actions (Shared ThemeToggle + Notifications, responsive Auth/Menu) -->
+			<div class="flex items-center gap-2">
+				<ThemeToggle />
+				{#if isAuthenticated}
+					<NotificationCenter />
+				{/if}
+
+				<!-- Desktop Auth / Logout -->
+				<div class="hidden items-center gap-2 md:flex">
+					{#if isAuthenticated}
+						<form action="/logout" method="POST" use:enhance>
+							<Button type="submit" variant="outline" size="sm" class="flex items-center gap-1.5">
+								<LogOut class="h-3.5 w-3.5" />
+								Logout
+							</Button>
+						</form>
+					{:else}
+						{#each authItems as item}
+							<Button href={item.href} variant={item.variant} size="sm">
+								{item.label}
+							</Button>
+						{/each}
+					{/if}
+				</div>
+
+				<!-- Mobile Menu Sheet -->
+				<div class="md:hidden">
+					<Sheet bind:open={menuOpen}>
+						<SheetTrigger
+							class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card/60 text-foreground transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+							aria-label="Toggle menu"
+						>
+							<Menu class="h-5 w-5" />
+							<span class="sr-only">Toggle menu</span>
+						</SheetTrigger>
+						<SheetContent side="right" class="w-[300px] border-l border-border bg-card sm:w-[360px]">
+							<SheetHeader class="mb-6 text-left">
+								<SheetTitle class="font-display text-xl font-bold">Menu</SheetTitle>
+								<SheetDescription class="text-sm text-muted-foreground">
+									Navigate your habit RPG adventure
+								</SheetDescription>
+							</SheetHeader>
+
+							<div class="space-y-6">
+								<nav class="space-y-1.5" aria-label="Mobile navigation">
+									{#each navItems as item}
+										{@const active = isActive(item.href)}
+										<a
+											href={item.href}
+											aria-current={active ? 'page' : undefined}
+											class="flex items-center rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors {active
+												? 'bg-primary/15 text-primary font-semibold'
+												: 'text-foreground hover:bg-surface'}"
+											onclick={closeMenu}
+										>
+											{item.label}
+										</a>
+									{/each}
+								</nav>
+
+								<div class="border-t border-border"></div>
+
+								{#if !isAuthenticated}
+									<div class="flex flex-col gap-2.5">
+										{#each authItems as item}
+											<Button
+												href={item.href}
+												variant={item.variant}
+												class="w-full"
+												onclick={closeMenu}
+											>
+												{item.label}
+											</Button>
+										{/each}
+									</div>
+								{:else}
+									<form action="/logout" method="POST" use:enhance>
+										<Button
+											type="submit"
+											variant="outline"
+											class="flex w-full items-center justify-center gap-2"
+										>
+											<LogOut class="h-4 w-4" />
+											Logout
+										</Button>
+									</form>
+								{/if}
+							</div>
+						</SheetContent>
+					</Sheet>
+				</div>
+			</div>
+		</div>
+	</div>
 </header>

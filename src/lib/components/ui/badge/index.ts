@@ -5,12 +5,15 @@ export const badgeVariants = tv({
 	base: "focus:ring-ring inline-flex select-none items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2",
 	variants: {
 		variant: {
-			default: "bg-primary text-primary-foreground hover:bg-primary/80 border-transparent",
-			secondary:
-				"bg-secondary text-secondary-foreground hover:bg-secondary/80 border-transparent",
-			destructive:
-				"bg-destructive text-destructive-foreground hover:bg-destructive/80 border-transparent",
-			outline: "text-foreground",
+			default: "bg-primary/15 text-primary border-primary/30",
+			secondary: "bg-secondary text-secondary-foreground border-border/60",
+			destructive: "bg-destructive/15 text-destructive border-destructive/30",
+			success: "bg-success/15 text-success border-success/30",
+			accent: "bg-accent/15 text-accent border-accent/30",
+			easy: "bg-easy/15 text-easy border-easy/30",
+			medium: "bg-medium/15 text-medium border-medium/30",
+			hard: "bg-hard/15 text-hard border-hard/30",
+			outline: "text-foreground border-border",
 		},
 	},
 	defaultVariants: {

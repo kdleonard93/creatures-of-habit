@@ -1,4 +1,5 @@
 import type { RequestEvent } from '@sveltejs/kit';
+import * as auth from '$lib/server/auth';
 
 export interface RequestEventOptions {
 	method?: string;
@@ -24,7 +25,8 @@ export interface RequestEventOptions {
 	locals?: Record<string, unknown>;
 }
 
-export interface TestRequestEvent extends RequestEvent {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export interface TestRequestEvent extends RequestEvent<any, any> {
 	/** Headers the handler set via `event.setHeaders`. */
 	capturedHeaders: Headers;
 }
@@ -67,6 +69,7 @@ export function createRequestEvent(options: RequestEventOptions = {}): TestReque
 		serialize: () => ''
 	};
 
+	const explicitUser = options.user !== undefined;
 	const user = options.user ?? null;
 	const session = options.session ?? null;
 	const capturedHeaders = new Headers();
@@ -80,7 +83,19 @@ export function createRequestEvent(options: RequestEventOptions = {}): TestReque
 			user,
 			session,
 			nonce: 'test-nonce',
-			auth: async () => (user ? { user, session } : null),
+			auth: async () => {
+				if (explicitUser) {
+					return user ? { user, session } : null;
+				}
+				const token = cookieMap.get(auth.sessionCookieName);
+				if (!token) {
+					return null;
+				}
+				const result = await auth.validateSessionToken(token);
+				return result.user && result.session
+					? { user: result.user, session: result.session }
+					: null;
+			},
 			...options.locals
 		},
 		getClientAddress: () => options.clientAddress ?? '127.0.0.1',

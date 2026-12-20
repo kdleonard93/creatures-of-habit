@@ -136,11 +136,25 @@ export const POST: RequestHandler = async (event) => {
     setSessionTokenCookie(event, sessionToken, session.expiresAt);
 
     // Send verification email (don't block registration if this fails)
+    let emailVerificationSent = false;
     try {
       const verificationToken = await createEmailVerificationToken(newUser.id, validatedData.email);
-      await sendVerificationEmail(validatedData.email, validatedData.username, verificationToken);
+      const emailResult = await sendVerificationEmail(
+        validatedData.email,
+        validatedData.username,
+        verificationToken
+      );
+      emailVerificationSent = emailResult.success;
+      if (!emailResult.success) {
+        console.error('Failed to send verification email during registration:', emailResult.error);
+        captureServerException(
+          new Error(`Verification email failed: ${emailResult.error ?? 'Unknown error'}`),
+          { operation: 'auth.register_verification_email' }
+        );
+      }
     } catch (error) {
       console.error('Failed to send verification email during registration:', error);
+      captureServerException(error, { operation: 'auth.register_verification_email' });
       // Continue with registration even if email fails
     }
 
@@ -148,7 +162,7 @@ export const POST: RequestHandler = async (event) => {
       success: true, 
       userId: newUser.id, 
       redirectUrl: '/verify-email-pending',
-      emailVerificationSent: true
+      emailVerificationSent
     });
   } catch (error) {
     console.error('Registration error:', error);

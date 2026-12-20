@@ -24,18 +24,18 @@
 	} from '@lucide/svelte';
 </script>
 
-<div class="container mx-auto py-8 space-y-8">
+<div class="space-y-10">
 	<!-- Hero Section -->
-	<div class="text-center space-y-4">
-		<div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-4 py-2 rounded-full text-sm font-medium">
-			<Sparkles class="h-4 w-4" />
+	<div class="mx-auto max-w-2xl space-y-4 text-center">
+		<div class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+			<Sparkles class="h-3.5 w-3.5" />
 			App Features
 		</div>
-		<h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+		<h1 class="font-display text-4xl font-bold tracking-tight text-foreground md:text-5xl">
 			Powerful Features
 		</h1>
-		<p class="text-xl text-muted-foreground max-w-2xl mx-auto">
-			Discover all the tools and features that make Creatures of Habit the ultimate gamified habit tracker
+		<p class="text-base text-muted-foreground md:text-lg">
+			Discover all the tools and RPG mechanics that make Creatures of Habit built for daily consistency.
 		</p>
 	</div>
 
@@ -71,10 +71,10 @@
 		</Card>
 
 		<!-- Character System -->
-		<Card class="border-secondary/20 hover:border-secondary/40 transition-colors">
+		<Card class="transition-colors hover:border-primary/40">
 			<CardHeader>
 				<div class="flex items-center gap-2">
-					<Sword class="h-6 w-6 text-secondary" />
+					<Sword class="h-6 w-6 text-accent" />
 					<CardTitle class="text-lg">Character Creation</CardTitle>
 				</div>
 			</CardHeader>
@@ -92,7 +92,7 @@
 						<span>8 classes with unique abilities</span>
 					</div>
 					<div class="flex items-center gap-2 text-xs">
-						<div class="h-2 w-2 rounded-full bg-secondary"></div>
+						<div class="h-2 w-2 rounded-full bg-success"></div>
 						<span>6 customizable stats</span>
 					</div>
 				</div>
@@ -234,13 +234,17 @@
 						</li>
 						<li class="flex items-center gap-2">
 							<CheckCircle class="h-4 w-4 text-success" />
+							Four curated themes with Dark and Light mode
+						</li>
+						<li class="flex items-center gap-2">
+							<CheckCircle class="h-4 w-4 text-success" />
 							Email notification preferences
 						</li>
 					</ul>
 				</div>
 				<div class="space-y-4">
 					<h3 class="font-semibold flex items-center gap-2">
-						<Lock class="h-5 w-5 text-secondary" />
+						<Lock class="h-5 w-5 text-primary" />
 						Security & Privacy
 					</h3>
 					<ul class="space-y-2 text-sm text-muted-foreground">
@@ -286,7 +290,7 @@
 				</div>
 				<div class="p-4 rounded-lg bg-muted/30 border border-muted">
 					<div class="flex items-center gap-2 mb-2">
-						<Users class="h-5 w-5 text-secondary" />
+						<Users class="h-5 w-5 text-accent" />
 						<h4 class="font-semibold">Social Features</h4>
 					</div>
 					<p class="text-sm text-muted-foreground">
@@ -311,13 +315,13 @@
 						Unlock badges and achievements for completing milestones.
 					</p>
 				</div>
-				<div class="p-4 rounded-lg bg-muted/30 border border-muted">
-					<div class="flex items-center gap-2 mb-2">
-						<Palette class="h-5 w-5 text-secondary" />
-						<h4 class="font-semibold">Dark Mode</h4>
+				<div class="rounded-xl border border-border/80 bg-surface/60 p-4">
+					<div class="mb-2 flex items-center gap-2">
+						<Palette class="h-5 w-5 text-primary" />
+						<h4 class="font-semibold text-foreground">Custom Creature Art</h4>
 					</div>
 					<p class="text-sm text-muted-foreground">
-						Customize your experience with light and dark themes.
+						Unlock visual evolutions and portrait cosmetics as your companion levels up.
 					</p>
 				</div>
 				<div class="p-4 rounded-lg bg-muted/30 border border-muted">

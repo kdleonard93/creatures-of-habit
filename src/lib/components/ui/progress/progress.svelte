@@ -11,11 +11,11 @@
 </script>
 
 <ProgressPrimitive.Root
-	class={cn("bg-muted relative h-4 w-full overflow-hidden rounded-full", className)}
+	class={cn("bg-muted relative h-2.5 w-full overflow-hidden rounded-full", className)}
 	{...$$restProps}
 >
 	<div
-		class="bg-primary h-full w-full flex-1 transition-all"
+		class="xp-gradient h-full w-full flex-1 rounded-full transition-all duration-500 ease-out"
 		style={`transform: translateX(-${100 - (100 * (value ?? 0)) / (max ?? 1)}%)`}
 	></div>
 </ProgressPrimitive.Root>

@@ -58,11 +58,12 @@ describe('login/+page.server.ts', () => {
 			fields: { username: 'alice', password: 'wrong-password' }
 		});
 
-		const result = await actions.default(event as never);
+		const result: unknown = await actions.default(event as never);
 		expect(isActionFailure(result)).toBe(true);
 		if (isActionFailure(result)) {
 			expect(result.status).toBe(400);
-			expect(result.data?.message).toMatch(/incorrect/i);
+			const data = result.data as { message?: string } | undefined;
+			expect(data?.message).toMatch(/incorrect/i);
 		}
 
 		const rows = await testDb.db.select().from(session);

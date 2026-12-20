@@ -41,16 +41,22 @@ describe('Notification Service', () => {
             expect(result.reason).toBe('User not found');
         });
 
+        const mockUser = () => ({
+            id: 'user-1',
+            email: 'test@example.com',
+            username: 'testuser',
+            passwordHash: 'hash',
+            age: null,
+            createdAt: new Date().toISOString(),
+            emailVerified: true,
+            emailVerifiedAt: null,
+            isAdmin: false,
+            timezone: null
+        });
+
         it('should not send email when user has disabled email notifications', async () => {
             // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue({
-                id: 'user-1',
-                email: 'test@example.com',
-                username: 'testuser',
-                passwordHash: 'hash',
-                age: null,
-                createdAt: new Date().toISOString()
-            });
+            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
 
             // Mock: Email notifications disabled
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
@@ -75,14 +81,7 @@ describe('Notification Service', () => {
 
         it('should send email when user has enabled email notifications', async () => {
             // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue({
-                id: 'user-1',
-                email: 'test@example.com',
-                username: 'testuser',
-                passwordHash: 'hash',
-                age: null,
-                createdAt: new Date().toISOString(),
-            });
+            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
 
             // Mock: Email notifications enabled
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
@@ -107,14 +106,7 @@ describe('Notification Service', () => {
 
         it('should use default preferences when no preferences exist', async () => {
             // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue({
-                id: 'user-1',
-                email: 'test@example.com',
-                username: 'testuser',
-                passwordHash: 'hash',
-                age: null,
-                createdAt: new Date().toISOString(),
-            });
+            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
 
             // Mock: No preferences exist
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue(undefined);
@@ -132,14 +124,7 @@ describe('Notification Service', () => {
 
         it('should return not implemented for push notifications', async () => {
             // Mock: User exists with push enabled
-            vi.mocked(db.query.user.findFirst).mockResolvedValue({
-                id: 'user-1',
-                email: 'test@example.com',
-                username: 'testuser',
-                passwordHash: 'hash',
-                age: null,
-                createdAt: new Date().toISOString(),
-            });
+            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
 
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
                 id: 'pref-1',
@@ -162,14 +147,7 @@ describe('Notification Service', () => {
         });
 
         it('escapes HTML in the message and sanitizes the subject', async () => {
-            vi.mocked(db.query.user.findFirst).mockResolvedValue({
-                id: 'user-1',
-                email: 'test@example.com',
-                username: 'testuser',
-                passwordHash: 'hash',
-                age: null,
-                createdAt: new Date().toISOString()
-            });
+            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue(undefined);
 
             const received: Array<{ subject: string; html: string }> = [];

@@ -3,6 +3,8 @@ import { load } from '../../routes/dashboard/+page.server';
 import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
+import { habitStreak, creatureStats } from '$lib/server/db/schema';
+import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 
 /**
  * Representative tests for the dashboard page server load: session gating,
@@ -66,8 +68,11 @@ describe('dashboard/+page.server.ts', () => {
 		const data = (await load(event as never)) as {
 			user: Record<string, unknown>;
 			creature: { name: string } | null;
-			habits: Array<{ title: string }>;
+			habits: Array<{ title: string; currentStreak: number; longestStreak: number }>;
 			progressStats: { total: number; completed: number };
+			bestActiveStreak: number;
+			unspentStatPoints: number;
+			dailyQuestStatus: 'available' | 'active' | 'completed';
 		};
 
 		expect(data.user.id).toBe(user.id);
@@ -76,7 +81,85 @@ describe('dashboard/+page.server.ts', () => {
 		expect(data.creature?.name).toBe('Sparky');
 		expect(data.habits).toHaveLength(1);
 		expect(data.habits[0].title).toBe('Read a book');
+		expect(data.habits[0].currentStreak).toBe(0);
 		expect(data.progressStats.total).toBe(1);
+		expect(data.bestActiveStreak).toBe(0);
+		expect(data.unspentStatPoints).toBe(0);
+		expect(data.dailyQuestStatus).toBe('available');
+	});
+
+	it('load surfaces habit streaks, bestActiveStreak, and unspentStatPoints from the database', async () => {
+		const user = await seedUser(testDb.db, { emailVerified: true });
+		const seededCreature = await seedCreature(testDb.db, user.id, { name: 'Krag', level: 5 });
+		const seededHabit = await seedHabit(testDb.db, user.id, { title: 'Strength Training' });
+
+		const today = getDateOnlyInTimeZone(new Date(), 'UTC');
+		await testDb.db.insert(habitStreak).values({
+			habitId: seededHabit.id,
+			userId: user.id,
+			currentStreak: 7,
+			longestStreak: 12,
+			lastCompletedAt: today
+		});
+		await testDb.db.insert(creatureStats).values({
+			creatureId: seededCreature.id,
+			statBoostPoints: 2
+		});
+
+		const event = createRequestEvent({
+			url: '/dashboard',
+			user: {
+				id: user.id,
+				username: user.username,
+				email: user.email,
+				emailVerified: true
+			}
+		});
+
+		const data = (await load(event as never)) as {
+			habits: Array<{ currentStreak: number; longestStreak: number }>;
+			bestActiveStreak: number;
+			unspentStatPoints: number;
+		};
+
+		expect(data.habits[0].currentStreak).toBe(7);
+		expect(data.habits[0].longestStreak).toBe(12);
+		expect(data.bestActiveStreak).toBe(7);
+		// 2 quest boost points + 1 level point earned at level 5
+		expect(data.unspentStatPoints).toBe(3);
+	});
+
+	it('load derives effective currentStreak as 0 when a scheduled day was missed while preserving longestStreak', async () => {
+		const user = await seedUser(testDb.db, { emailVerified: true });
+		await seedCreature(testDb.db, user.id, { name: 'Krag' });
+		const seededHabit = await seedHabit(testDb.db, user.id, { title: 'Daily Stretch' });
+
+		await testDb.db.insert(habitStreak).values({
+			habitId: seededHabit.id,
+			userId: user.id,
+			currentStreak: 10,
+			longestStreak: 15,
+			lastCompletedAt: '2020-01-01'
+		});
+
+		const event = createRequestEvent({
+			url: '/dashboard',
+			user: {
+				id: user.id,
+				username: user.username,
+				email: user.email,
+				emailVerified: true
+			}
+		});
+
+		const data = (await load(event as never)) as {
+			habits: Array<{ currentStreak: number; longestStreak: number }>;
+			bestActiveStreak: number;
+		};
+
+		expect(data.habits[0].currentStreak).toBe(0);
+		expect(data.habits[0].longestStreak).toBe(15);
+		expect(data.bestActiveStreak).toBe(0);
 	});
 
 	it('load throws 404 (not 500) when the session user row is missing', async () => {

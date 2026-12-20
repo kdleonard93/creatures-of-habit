@@ -4,7 +4,11 @@ import { db } from '$lib/server/db';
 import { habit, habitFrequency, habitCategory, habitCompletion, creature, habitStreak } from '$lib/server/db/schema';
 import { eq, and, desc } from 'drizzle-orm';
 import { getHabitStatus } from '$lib/utils/habitStatus';
-import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import {
+	getDateOnlyInTimeZone,
+	getEffectiveCurrentStreak,
+	type HabitFrequencyName
+} from '$lib/shared/streaks/schedule';
 import { logger } from '$lib/utils/logger';
 import type { HabitFrequency } from '$lib/types';
 
@@ -71,6 +75,28 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.where(eq(creature.userId, session.user.id))
 		.then((rows) => rows[0]);
 
+	const streaks = await db
+		.select({
+			habitId: habitStreak.habitId,
+			currentStreak: habitStreak.currentStreak,
+			longestStreak: habitStreak.longestStreak,
+			lastCompletedAt: habitStreak.lastCompletedAt
+		})
+		.from(habitStreak)
+		.where(eq(habitStreak.userId, session.user.id));
+
+	const streakMap = new Map<
+		string,
+		{ currentStreak: number; longestStreak: number; lastCompletedAt: string | null }
+	>();
+	for (const row of streaks) {
+		streakMap.set(row.habitId, {
+			currentStreak: row.currentStreak,
+			longestStreak: row.longestStreak,
+			lastCompletedAt: row.lastCompletedAt
+		});
+	}
+
 	const lastCompletionMap = new Map<string, string>();
 	for (const completion of lastCompletions) {
 		if (!lastCompletionMap.has(completion.habitId)) {
@@ -91,6 +117,17 @@ export const load: PageServerLoad = async ({ locals }) => {
 		})();
 		const completedToday = completions.some((c) => c.habitId === h.id);
 		const lastCompletion = lastCompletionMap.get(h.id);
+		const streakInfo = streakMap.get(h.id);
+		const effectiveStreak = getEffectiveCurrentStreak(
+			streakInfo?.currentStreak ?? 0,
+			streakInfo?.lastCompletedAt ?? lastCompletion ?? null,
+			{
+				frequency: frequency as HabitFrequencyName,
+				days: customFrequency?.days ?? null,
+				startDate: (h.startDate ?? h.createdAt ?? '1970-01-01').slice(0, 10)
+			},
+			today
+		);
 
 		const status = getHabitStatus(
 			{
@@ -115,7 +152,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 			isActiveToday: status.isActiveToday,
 			nextActiveDate: status.nextActiveDate,
 			daysUntilActive: status.daysUntilActive,
-			availabilityMessage: status.availabilityMessage
+			availabilityMessage: status.availabilityMessage,
+			currentStreak: effectiveStreak,
+			longestStreak: streakInfo?.longestStreak ?? 0
 		};
 	});
 

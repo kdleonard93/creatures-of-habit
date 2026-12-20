@@ -11,10 +11,10 @@
     let isSubmitting = $state(false);
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-md py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Forgot Password</CardTitle>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Forgot Password</CardTitle>
             <CardDescription>Enter your username and we'll send you a password reset link.</CardDescription>
         </CardHeader>
         <CardContent>

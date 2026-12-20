@@ -77,7 +77,7 @@ describe('HabitReminder (rendered)', () => {
 		expect(mocks.toastSuccess).not.toHaveBeenCalled();
 	});
 
-	it('loads an existing reminder from localStorage and removes it on request', async () => {
+	it('loads and re-schedules an existing reminder from localStorage, and removes it on request', async () => {
 		localStorage.setItem(
 			`reminder_${habitId}`,
 			JSON.stringify({ time: '08:30', habitTitle })
@@ -86,6 +86,7 @@ describe('HabitReminder (rendered)', () => {
 		render(HabitReminder, { props: { habitId, habitTitle } });
 
 		expect(screen.getByText('Set for 08:30')).toBeInTheDocument();
+		expect(mocks.scheduleNotification).toHaveBeenCalledTimes(1);
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 

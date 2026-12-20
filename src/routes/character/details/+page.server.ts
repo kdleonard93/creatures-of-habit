@@ -1,4 +1,4 @@
-import { error, redirect } from '@sveltejs/kit';
+import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { creature, creatureStats, creatureEquipment } from '$lib/server/db/schema';
@@ -39,6 +39,9 @@ export const load = (async ({ locals }) => {
             equipment: equipment || []
         };
     } catch (e) {
+        if (isHttpError(e)) {
+            throw e;
+        }
         console.error('Error loading character data:', e);
         throw error(500, 'Error loading character data');
     }

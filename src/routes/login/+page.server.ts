@@ -7,6 +7,11 @@ import { eq } from 'drizzle-orm';
 import * as auth from '$lib/server/auth';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 
+// Precomputed cost-10 bcrypt hash used when a username does not exist, so
+// unknown-user requests take comparable time to wrong-password checks (A-7).
+const DUMMY_PASSWORD_HASH =
+    '$2b$10$CwTycUXWue0Thq9StjUM0uJ8l4pQ6J3V8kX9pM1vF3kN8dR2cW6eW';
+
 export const load: PageServerLoad = async (event) => {
     if (event.locals.user) {
         return redirect(302, '/dashboard');
@@ -34,6 +39,7 @@ export const actions = {
             .then(rows => rows[0]);
 
         if (!existingUser) {
+            await verifyPassword(DUMMY_PASSWORD_HASH, password);
             return fail(400, { message: 'Incorrect username or password' });
         }
 

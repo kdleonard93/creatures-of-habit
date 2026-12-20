@@ -16,14 +16,47 @@
     // Check if local storage is available
     const hasLocalStorage = typeof localStorage !== 'undefined';
     
-    // Get existing reminders from local storage
+    function computeDelayMs(time: string): number {
+        const [hours, minutes] = time.split(':').map(Number);
+        if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+            throw new Error('Invalid reminder time');
+        }
+        const now = new Date();
+        const reminderDate = new Date();
+        reminderDate.setHours(hours, minutes, 0, 0);
+        if (reminderDate <= now) {
+            reminderDate.setDate(reminderDate.getDate() + 1);
+        }
+        return reminderDate.getTime() - now.getTime();
+    }
+
+    function scheduleForTime(time: string) {
+        const delay = computeDelayMs(time);
+        notificationManager.scheduleNotification(
+            `habit-reminder-${props.habitId}`,
+            `Time to complete your habit: ${props.habitTitle}`,
+            'email',
+            'Habit Reminder',
+            delay,
+            'reminder'
+        );
+    }
+
+    // Restore and re-schedule any saved reminder when the component mounts.
     $effect(() => {
         if (hasLocalStorage && props.habitId) {
             const savedReminder = localStorage.getItem(`reminder_${props.habitId}`);
             if (savedReminder) {
-                const reminderData = JSON.parse(savedReminder);
-                reminderTime = reminderData.time;
-                reminderEnabled = true;
+                try {
+                    const reminderData = JSON.parse(savedReminder);
+                    if (typeof reminderData?.time === 'string' && reminderData.time) {
+                        reminderTime = reminderData.time;
+                        reminderEnabled = true;
+                        scheduleForTime(reminderData.time);
+                    }
+                } catch {
+                    localStorage.removeItem(`reminder_${props.habitId}`);
+                }
             }
         }
     });
@@ -36,30 +69,8 @@
         }
 
         try {
-            // Parse the time input (HH:MM)
-            const [hours, minutes] = reminderTime.split(':').map(Number);
-            
-            // Calculate when the reminder should trigger
-            const now = new Date();
-            const reminderDate = new Date();
-            reminderDate.setHours(hours, minutes, 0, 0);
-            
-            // If the time is earlier today, schedule for tomorrow
-            if (reminderDate <= now) {
-                reminderDate.setDate(reminderDate.getDate() + 1);
-            }
-            
-            const delay = reminderDate.getTime() - now.getTime();
-            
-            // Schedule the notification (will send email + show in-app)
-            notificationManager.scheduleNotification(
-                `habit-reminder-${props.habitId}`,
-                `Time to complete your habit: ${props.habitTitle}`,
-                'email',
-                'Habit Reminder',
-                delay,
-                'reminder'
-            );
+            void notificationManager.ensurePermission?.();
+            scheduleForTime(reminderTime);
             
             if (hasLocalStorage) {
                 localStorage.setItem(`reminder_${props.habitId}`, JSON.stringify({
@@ -90,34 +101,34 @@
     }
 </script>
 
-<div class="border-t pt-3 mt-3">
-    <div class="flex items-center gap-2 mb-2">
-        <Bell size={16} class="text-primary" />
-        <span class="text-sm font-medium">Reminder</span>
+<div class="mt-2 border-t border-border/70 pt-3">
+    <div class="mb-2 flex items-center gap-1.5">
+        <Bell size={14} class="text-primary" />
+        <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reminder</span>
     </div>
     
     {#if reminderEnabled}
-        <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-sm">
-                <Clock size={14} />
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5">
+            <div class="flex items-center gap-1.5 font-mono text-xs text-foreground tabular-nums">
+                <Clock size={13} class="text-primary" />
                 <span>Set for {reminderTime}</span>
             </div>
-            <Button variant="destructive" size="sm" on:click={removeReminder} class="h-7 px-2 text-xs">
+            <Button variant="ghost" size="sm" on:click={removeReminder} class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
                 Remove
             </Button>
         </div>
     {:else}
-        <div class="flex gap-2 items-center">
+        <div class="flex items-center gap-2">
             <Input
                 type="time"
                 bind:value={reminderTime}
-                class="h-8 w-32 text-sm"
+                class="h-8 flex-1 font-mono text-xs"
             />
             <Button 
                 on:click={scheduleReminder} 
                 size="sm" 
                 variant="outline" 
-                class="h-8 text-xs"
+                class="h-8 shrink-0 text-xs"
             >
                 Set Reminder
             </Button>

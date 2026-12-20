@@ -71,40 +71,40 @@
 	});
 </script>
 
-<div class="min-h-screen flex items-center justify-center bg-background p-4">
-	<div class="max-w-md w-full bg-card rounded-lg border border-border shadow-lg p-8">
+<div class="flex items-center justify-center py-10">
+	<div class="w-full max-w-md rounded-2xl border border-border/90 bg-card p-8 shadow-card">
 		<!-- Icon -->
-		<div class="flex justify-center mb-6">
-			<div class="bg-primary rounded-full p-4">
-				<Mail class="w-12 h-12 text-primary-foreground" />
+		<div class="mb-6 flex justify-center">
+			<div class="rounded-full bg-primary/15 p-4 text-primary ring-1 ring-primary/30">
+				<Mail class="h-10 w-10" />
 			</div>
 		</div>
 		
 		<!-- Title -->
-		<h1 class="text-3xl font-bold text-center mb-4 text-foreground">
+		<h1 class="mb-4 text-center font-display text-3xl font-bold text-foreground">
 			Verify Your Email
 		</h1>
 		
 		<!-- Message -->
-		<div class="text-center space-y-4 mb-8">
+		<div class="mb-7 space-y-3 text-center">
 			<p class="text-muted-foreground">
 				Welcome, <span class="font-semibold text-primary">{data.user.username}</span>!
 			</p>
-			<p class="text-muted-foreground">
+			<p class="text-sm text-muted-foreground">
 				We've sent a verification email to:
 			</p>
-			<p class="font-semibold text-foreground">
+			<p class="font-mono text-sm font-semibold text-foreground">
 				{data.user.email}
 			</p>
-			<p class="text-sm text-muted-foreground">
+			<p class="text-xs leading-relaxed text-muted-foreground">
 				Click the link in the email to activate your account and start your journey!
 			</p>
 		</div>
 		
 		<!-- Info Box -->
-		<div class="bg-muted border border-border rounded-lg p-4 mb-6">
-			<p class="text-sm text-foreground">
-				<strong>📬 Check your inbox</strong><br/>
+		<div class="mb-6 rounded-xl border border-border/80 bg-surface p-4">
+			<p class="text-xs leading-relaxed text-foreground sm:text-sm">
+				<strong class="block font-semibold">Check your inbox</strong>
 				The verification link expires in 24 hours. Don't forget to check your spam folder!
 			</p>
 		</div>
