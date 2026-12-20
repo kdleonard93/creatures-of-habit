@@ -20,60 +20,59 @@
 	} from '@lucide/svelte';
 </script>
 
-<div class="container mx-auto py-8 space-y-8">
+<div class="space-y-10">
 	<!-- Hero Section -->
-	<div class="text-center space-y-4">
-		<div class="inline-flex items-center gap-2 bg-primary/10 text-primary px-4 py-2 rounded-full text-sm font-medium">
-			<Gamepad2 class="h-4 w-4" />
+	<div class="mx-auto max-w-2xl space-y-4 text-center">
+		<div class="inline-flex items-center gap-2 rounded-full border border-primary/30 bg-primary/10 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
+			<Gamepad2 class="h-3.5 w-3.5" />
 			Game Guide
 		</div>
-		<h1 class="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary to-secondary bg-clip-text text-transparent">
+		<h1 class="font-display text-4xl font-bold tracking-tight text-foreground md:text-5xl">
 			How to Play
 		</h1>
-		<p class="text-xl text-muted-foreground max-w-2xl mx-auto">
-			Learn how to master the art of habit building and level up your life!
+		<p class="text-base text-muted-foreground md:text-lg">
+			Learn how to master habit streaks, daily quests, and creature progression.
 		</p>
 	</div>
 
 	<!-- Quick Start Section -->
-	<Card class="border-primary/20 bg-gradient-to-br from-primary/20 to-secondary/20">
+	<Card class="border-primary/25">
 		<CardHeader>
 			<div class="flex items-center gap-2">
-				<Zap class="h-6 w-6 text-primary" />
+				<Zap class="h-5 w-5 text-primary" />
 				<CardTitle class="text-2xl">Quick Start Guide</CardTitle>
 			</div>
 			<CardDescription>
-				<!-- Add your quick start description here -->
 				Get started in just a few simple steps
 			</CardDescription>
 		</CardHeader>
 		<CardContent class="space-y-4">
-			<div class="grid md:grid-cols-3 gap-4">
-				<div class="flex flex-col items-center text-center p-4 rounded-lg bg-background/50">
-					<div class="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center mb-3">
-						<span class="text-primary font-bold">1</span>
+			<div class="grid gap-4 md:grid-cols-3">
+				<div class="flex flex-col items-center rounded-xl border border-border/80 bg-surface/60 p-5 text-center">
+					<div class="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/15">
+						<span class="font-mono font-bold text-primary">1</span>
 					</div>
-					<h3 class="font-semibold mb-2">Create an Account & Creature</h3>
+					<h3 class="mb-2 font-semibold text-foreground">Create an Account & Creature</h3>
 					<p class="text-sm text-muted-foreground">
-                        Start your journey by creating an account and a creature.
+						Start your journey by creating an account and customizing your creature.
 					</p>
 				</div>
-				<div class="flex flex-col items-center text-center p-4 rounded-lg bg-background/50">
-					<div class="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center mb-3">
-						<span class="text-primary font-bold">2</span>
+				<div class="flex flex-col items-center rounded-xl border border-border/80 bg-surface/60 p-5 text-center">
+					<div class="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/15">
+						<span class="font-mono font-bold text-primary">2</span>
 					</div>
-					<h3 class="font-semibold mb-2">Create Your First Habit...Or Six</h3>
+					<h3 class="mb-2 font-semibold text-foreground">Create Your First Habit... Or Six</h3>
 					<p class="text-sm text-muted-foreground">
-						Create your first habit(s) and start earning XP.
+						Set your schedule and difficulty to start earning XP right away.
 					</p>
 				</div>
-				<div class="flex flex-col items-center text-center p-4 rounded-lg bg-background/50">
-					<div class="h-12 w-12 rounded-full bg-primary/20 flex items-center justify-center mb-3">
-						<span class="text-primary font-bold">3</span>
+				<div class="flex flex-col items-center rounded-xl border border-border/80 bg-surface/60 p-5 text-center">
+					<div class="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/15">
+						<span class="font-mono font-bold text-primary">3</span>
 					</div>
-					<h3 class="font-semibold mb-2">Explore the App and Complete Some Habits!</h3>
+					<h3 class="mb-2 font-semibold text-foreground">Complete Habits & Tackle Quests</h3>
 					<p class="text-sm text-muted-foreground">
-						Check out your character stats, pick a quest,and start knocking out your habits!
+						Check off habits, run your daily quest, and spend stat points as you level up.
 					</p>
 				</div>
 			</div>
@@ -158,10 +157,10 @@
 	</div>
 
 	<!-- Character System -->
-	<Card class="border-secondary/20">
+	<Card>
 		<CardHeader>
 			<div class="flex items-center gap-2">
-				<Sword class="h-6 w-6 text-secondary" />
+				<Sword class="h-5 w-5 text-accent" />
 				<CardTitle class="text-2xl">Character & Creature System</CardTitle>
 			</div>
 			<CardDescription>
@@ -169,10 +168,10 @@
 			</CardDescription>
 		</CardHeader>
 		<CardContent>
-			<div class="grid md:grid-cols-2 gap-6">
-                <div class="space-y-4">
-					<h3 class="font-semibold flex items-center gap-2">
-						<Sparkles class="h-5 w-5 text-secondary" />
+			<div class="grid gap-6 md:grid-cols-2">
+				<div class="space-y-4">
+					<h3 class="flex items-center gap-2 font-semibold text-foreground">
+						<Sparkles class="h-4 w-4 text-accent" />
 						Your Creature Companion
 					</h3>
 					<p class="text-sm text-muted-foreground">
@@ -298,7 +297,7 @@
 				<p class="text-sm text-muted-foreground mb-3">
 					For the ambitious! Hard habits are challenging commitments like intensive workouts, major projects, or significant study sessions. Maximum effort, maximum rewards!
 				</p>
-				<div class="text-xs bg-secondary/10 text-hard p-2 rounded">
+				<div class="text-xs bg-hard/15 text-hard p-2 rounded">
 					Reward: 40 XP Base (60 XP with max streak)
 				</div>
 			</CardContent>

@@ -96,8 +96,12 @@ export function getPreviousScheduledDate(
 	switch (schedule.frequency) {
 		case 'daily':
 			return addDays(dateStr, -1);
-		case 'weekly':
-			return addDays(dateStr, -7);
+		case 'weekly': {
+			const assigned = getAssignedWeekday(schedule);
+			let delta = (getWeekday(dateStr) - assigned + 7) % 7;
+			if (delta === 0) delta = 7;
+			return addDays(dateStr, -delta);
+		}
 		case 'custom': {
 			const days = schedule.days ?? [];
 			if (days.length === 0) return null;
@@ -163,4 +167,31 @@ export function computeStreakUpdate(input: {
 		currentStreak,
 		longestStreak: Math.max(state.longestStreak, currentStreak)
 	};
+}
+
+/**
+ * Derive the effective active streak for display without mutating storage.
+ *
+ * A stored streak remains active only if the habit was completed today or on
+ * the most recent scheduled date before today. Once a scheduled occurrence is
+ * missed, the effective streak is 0 (matching the reset that computeStreakUpdate
+ * will apply on the next completion).
+ */
+export function getEffectiveCurrentStreak(
+	storedStreak: number,
+	lastCompletedAt: string | null | undefined,
+	schedule: HabitSchedule,
+	today: string
+): number {
+	if (storedStreak <= 0 || !lastCompletedAt) {
+		return 0;
+	}
+
+	const lastDate = lastCompletedAt.slice(0, 10);
+	if (lastDate === today) {
+		return storedStreak;
+	}
+
+	const previous = getPreviousScheduledDate(today, schedule);
+	return previous !== null && lastDate === previous ? storedStreak : 0;
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark" data-palette="guildhall">
 	<head>
 		<meta charset="utf-8" />
 		<link rel="icon" href="%sveltekit.assets%/logo.png" />
@@ -13,6 +13,25 @@
 		<meta name="twitter:title" content="Creatures of Habit" />
 		<meta name="twitter:description" content="Build and maintain habits with your personal creature companion" />
 		<meta name="twitter:image" content="%sveltekit.assets%/logo.png" />
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap"
+			rel="stylesheet"
+		/>
+		<script>
+			(function () {
+				try {
+					var palettes = ['guildhall', 'moss', 'vintage', 'imperial'];
+					var p = localStorage.getItem('coh_palette');
+					var m = localStorage.getItem('coh_mode');
+					var root = document.documentElement;
+					if (p && palettes.indexOf(p) !== -1) root.dataset.palette = p;
+					if (m === 'light') root.classList.remove('dark');
+					else if (m === 'dark') root.classList.add('dark');
+				} catch (e) {}
+			})();
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

@@ -13,9 +13,9 @@
 	}
 </script>
 
-<div class="container mx-auto max-w-4xl space-y-8 py-8">
-	<div>
-		<h1 class="text-2xl font-bold">Submission review</h1>
+<div class="mx-auto max-w-4xl space-y-8 py-4">
+	<div class="space-y-1 border-b border-border/70 pb-5">
+		<h1 class="font-display text-3xl font-bold tracking-tight text-foreground">Submission Review</h1>
 		<p class="text-sm text-muted-foreground">
 			Recent contact and waitlist submissions, newest first.
 		</p>

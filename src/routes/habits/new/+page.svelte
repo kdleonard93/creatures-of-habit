@@ -25,6 +25,6 @@
     }
 </script>
 
-<div class="container mx-auto px-4 py-6">
+<div class="py-2">
     <HabitForm onSubmit={handleSubmit} categories={data.categories}/>
 </div>

@@ -11,10 +11,10 @@
     let isSubmitting = $state(false);
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-md py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Forgot Username</CardTitle>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Forgot Username</CardTitle>
             <CardDescription>Enter your email address and we'll send you your username.</CardDescription>
         </CardHeader>
         <CardContent>

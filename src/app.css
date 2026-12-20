@@ -3,63 +3,405 @@
 @tailwind utilities;
 
 @layer base {
-  :root {
-    --background: #111827; /* Dark charcoal */
-    --foreground: #F9FAFB; /* Light gray text */
-    
-    --success: #15803D; /* Dark emerald green */
-    --success-foreground: #FFFFFF;
-    
-    --muted: #1F2937; /* Dark gray */
-    --muted-foreground: #9CA3AF; /* Medium gray */
-    
-    --popover: #1F2937; /* Dark gray */
-    --popover-foreground: #F9FAFB;
-    
-    --card: #1F2937; /* Dark gray */
-    --card-foreground: #F9FAFB;
-    
-    --border: #2F3A4A; /* Gray border */
-    --input: #2F3A4A;
-    
-    --primary: #D97706; /* Warm amber */
-    --primary-foreground: #FFFFFF;
-    
-    --secondary: #64748B; /* Slate gray */
-    --secondary-foreground: #FFFFFF;
-    
-    --accent: #14B8A6; /* Teal */
-    --accent-foreground: #FFFFFF;
-    
-    --destructive: #EF4444; /* Red */
-    --destructive-foreground: #FFFFFF;
+	/* =========================================================================
+	   1. GUILDHALL (Default): Warm Parchment Light / Obsidian & Ember Dark
+	   ========================================================================= */
+	:root,
+	:root[data-palette="guildhall"] {
+		color-scheme: light;
+		--background: 42 33% 95%;
+		--foreground: 24 10% 10%;
+		--card: 0 0% 100%;
+		--card-foreground: 24 10% 10%;
+		--surface: 43 33% 97%;
+		--popover: 0 0% 100%;
+		--popover-foreground: 24 10% 10%;
+		--primary: 33 85% 34%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 38 18% 88%;
+		--secondary-foreground: 24 10% 14%;
+		--muted: 40 22% 90%;
+		--muted-foreground: 36 8% 37%;
+		--accent: 175 77% 26%;
+		--accent-foreground: 0 0% 100%;
+		--success: 142 72% 29%;
+		--success-foreground: 0 0% 100%;
+		--destructive: 0 74% 42%;
+		--destructive-foreground: 0 0% 100%;
+		--border: 40 20% 86%;
+		--input: 40 20% 82%;
+		--ring: 33 85% 38%;
+		--badge: 40 24% 89%;
+		--badge-foreground: 24 10% 16%;
+		--icon: 175 77% 26%;
+		--icon-foreground: 0 0% 100%;
+		--easy: 142 72% 29%;
+		--easy-foreground: 0 0% 100%;
+		--medium: 32 95% 37%;
+		--medium-foreground: 0 0% 100%;
+		--hard: 0 74% 42%;
+		--hard-foreground: 0 0% 100%;
+		--xp-from: 33 85% 38%;
+		--xp-to: 37 72% 56%;
+		--glow: 33 85% 38%;
+		--logo-base: 216 32% 24%;
+		--logo-cream: 46 89% 87%;
+		--logo-accent: 36 74% 56%;
+		--logo-energy: 215 74% 60%;
+		--card-shadow: 0 1px 2px rgb(28 25 23 / 0.05), 0 6px 18px rgb(28 25 23 / 0.04);
+		--radius: 0.75rem;
+	}
 
-    --badge: #E09F3E;
-    --badge-foreground: #FFFFFF;
+	:root.dark,
+	:root.dark[data-palette="guildhall"] {
+		color-scheme: dark;
+		--background: 223 28% 5%;
+		--foreground: 216 25% 96%;
+		--card: 221 32% 10%;
+		--card-foreground: 216 25% 96%;
+		--surface: 220 31% 13%;
+		--popover: 221 32% 10%;
+		--popover-foreground: 216 25% 96%;
+		--primary: 36 74% 60%;
+		--primary-foreground: 37 56% 5%;
+		--secondary: 220 26% 18%;
+		--secondary-foreground: 216 25% 95%;
+		--muted: 220 28% 15%;
+		--muted-foreground: 215 19% 64%;
+		--accent: 172 66% 50%;
+		--accent-foreground: 180 60% 8%;
+		--success: 158 64% 52%;
+		--success-foreground: 160 60% 7%;
+		--destructive: 0 91% 71%;
+		--destructive-foreground: 0 50% 8%;
+		--border: 220 22% 18%;
+		--input: 220 22% 20%;
+		--ring: 36 74% 60%;
+		--badge: 220 25% 17%;
+		--badge-foreground: 216 22% 90%;
+		--icon: 172 66% 50%;
+		--icon-foreground: 180 60% 8%;
+		--easy: 158 64% 52%;
+		--easy-foreground: 160 60% 7%;
+		--medium: 38 92% 50%;
+		--medium-foreground: 36 55% 7%;
+		--hard: 0 91% 71%;
+		--hard-foreground: 0 50% 8%;
+		--xp-from: 33 69% 51%;
+		--xp-to: 39 85% 69%;
+		--glow: 36 74% 60%;
+		--logo-base: 216 32% 27%;
+		--logo-cream: 46 89% 87%;
+		--logo-accent: 36 76% 60%;
+		--logo-energy: 215 76% 62%;
+		--card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 30px rgb(0 0 0 / 0.35);
+	}
 
-    --easy: #10B981;
-    --easy-foreground: #FFFFFF;
-    
-    --medium: #F59E0B;
-    --medium-foreground: #111827;
-    
-    --hard: #EF4444;
-    --hard-foreground: #FFFFFF;
-    
-    --ring: #D97706;
-    --radius: 0.5rem;
-  }
+	/* =========================================================================
+	   2. VERDANT MOSS (Visme #40): Warm Stone Light / Matte Charcoal Forest Dark
+	   ========================================================================= */
+	:root[data-palette="moss"] {
+		color-scheme: light;
+		--background: 40 20% 95%;
+		--foreground: 270 4% 10%;
+		--card: 0 0% 100%;
+		--card-foreground: 270 4% 10%;
+		--surface: 40 23% 96%;
+		--popover: 0 0% 100%;
+		--popover-foreground: 270 4% 10%;
+		--primary: 141 40% 34%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 35 16% 88%;
+		--secondary-foreground: 270 4% 14%;
+		--muted: 35 18% 90%;
+		--muted-foreground: 5 6% 38%;
+		--accent: 46 42% 45%;
+		--accent-foreground: 0 0% 100%;
+		--success: 141 43% 29%;
+		--success-foreground: 0 0% 100%;
+		--destructive: 335 29% 43%;
+		--destructive-foreground: 0 0% 100%;
+		--border: 30 15% 85%;
+		--input: 30 15% 81%;
+		--ring: 141 40% 34%;
+		--badge: 35 16% 89%;
+		--badge-foreground: 270 4% 16%;
+		--icon: 141 40% 34%;
+		--icon-foreground: 0 0% 100%;
+		--easy: 141 43% 29%;
+		--easy-foreground: 0 0% 100%;
+		--medium: 45 48% 36%;
+		--medium-foreground: 0 0% 100%;
+		--hard: 335 29% 43%;
+		--hard-foreground: 0 0% 100%;
+		--xp-from: 141 40% 34%;
+		--xp-to: 46 40% 52%;
+		--glow: 141 40% 34%;
+		--logo-base: 148 26% 20%;
+		--logo-cream: 46 48% 85%;
+		--logo-accent: 139 46% 45%;
+		--logo-energy: 46 50% 62%;
+		--card-shadow: 0 1px 3px rgb(25 24 26 / 0.06), 0 6px 16px rgb(25 24 26 / 0.04);
+	}
+
+	:root.dark[data-palette="moss"] {
+		color-scheme: dark;
+		--background: 240 5% 8%;
+		--foreground: 30 18% 94%;
+		--card: 260 5% 12%;
+		--card-foreground: 30 18% 94%;
+		--surface: 270 5% 15%;
+		--popover: 260 5% 12%;
+		--popover-foreground: 30 18% 94%;
+		--primary: 139 46% 54%;
+		--primary-foreground: 140 50% 7%;
+		--secondary: 270 5% 20%;
+		--secondary-foreground: 30 18% 93%;
+		--muted: 270 5% 17%;
+		--muted-foreground: 3 10% 66%;
+		--accent: 46 44% 66%;
+		--accent-foreground: 40 30% 10%;
+		--success: 139 46% 61%;
+		--success-foreground: 140 50% 8%;
+		--destructive: 339 46% 72%;
+		--destructive-foreground: 340 40% 10%;
+		--border: 6 9% 22%;
+		--input: 6 9% 24%;
+		--ring: 139 36% 44%;
+		--badge: 270 5% 19%;
+		--badge-foreground: 30 16% 88%;
+		--icon: 46 44% 66%;
+		--icon-foreground: 40 30% 10%;
+		--easy: 139 46% 61%;
+		--easy-foreground: 140 50% 8%;
+		--medium: 46 44% 66%;
+		--medium-foreground: 40 30% 10%;
+		--hard: 339 46% 72%;
+		--hard-foreground: 340 40% 10%;
+		--xp-from: 139 36% 44%;
+		--xp-to: 46 44% 66%;
+		--glow: 139 36% 44%;
+		--logo-base: 148 24% 24%;
+		--logo-cream: 46 48% 86%;
+		--logo-accent: 139 46% 52%;
+		--logo-energy: 46 52% 66%;
+		--card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 28px rgb(0 0 0 / 0.42);
+	}
+
+	/* =========================================================================
+	   3. VINTAGE FORGE (Visme #2): Sunlit Cream Light / Marine Slate Dark
+	   ========================================================================= */
+	:root[data-palette="vintage"] {
+		color-scheme: light;
+		--background: 36 67% 94%;
+		--foreground: 197 39% 18%;
+		--card: 38 100% 98%;
+		--card-foreground: 197 39% 18%;
+		--surface: 36 60% 90%;
+		--popover: 38 100% 98%;
+		--popover-foreground: 197 39% 18%;
+		--primary: 7 72% 46%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 35 42% 86%;
+		--secondary-foreground: 197 39% 18%;
+		--muted: 35 42% 87%;
+		--muted-foreground: 191 15% 38%;
+		--accent: 196 40% 24%;
+		--accent-foreground: 0 0% 100%;
+		--success: 196 40% 24%;
+		--success-foreground: 0 0% 100%;
+		--destructive: 7 69% 45%;
+		--destructive-foreground: 0 0% 100%;
+		--border: 35 44% 81%;
+		--input: 35 40% 77%;
+		--ring: 7 70% 51%;
+		--badge: 35 44% 87%;
+		--badge-foreground: 197 39% 18%;
+		--icon: 7 70% 51%;
+		--icon-foreground: 0 0% 100%;
+		--easy: 196 40% 24%;
+		--easy-foreground: 0 0% 100%;
+		--medium: 12 35% 39%;
+		--medium-foreground: 0 0% 100%;
+		--hard: 7 69% 45%;
+		--hard-foreground: 0 0% 100%;
+		--xp-from: 7 70% 51%;
+		--xp-to: 12 35% 39%;
+		--glow: 7 70% 51%;
+		--logo-base: 196 40% 24%;
+		--logo-cream: 35 84% 90%;
+		--logo-accent: 7 76% 54%;
+		--logo-energy: 178 24% 62%;
+		--card-shadow: 0 2px 10px rgb(36 72 85 / 0.08);
+	}
+
+	:root.dark[data-palette="vintage"] {
+		color-scheme: dark;
+		--background: 198 40% 13%;
+		--foreground: 35 84% 90%;
+		--card: 198 40% 20%;
+		--card-foreground: 35 84% 90%;
+		--surface: 196 40% 24%;
+		--popover: 198 40% 19%;
+		--popover-foreground: 35 84% 90%;
+		--primary: 7 72% 46%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 196 36% 27%;
+		--secondary-foreground: 35 84% 90%;
+		--muted: 197 38% 24%;
+		--muted-foreground: 178 18% 66%;
+		--accent: 178 16% 62%;
+		--accent-foreground: 198 42% 10%;
+		--success: 178 24% 64%;
+		--success-foreground: 198 42% 10%;
+		--destructive: 7 100% 72%;
+		--destructive-foreground: 7 50% 10%;
+		--border: 190 25% 31%;
+		--input: 190 25% 33%;
+		--ring: 7 78% 55%;
+		--badge: 196 36% 27%;
+		--badge-foreground: 35 84% 90%;
+		--icon: 7 78% 55%;
+		--icon-foreground: 0 0% 100%;
+		--easy: 178 24% 64%;
+		--easy-foreground: 198 42% 10%;
+		--medium: 35 84% 90%;
+		--medium-foreground: 198 40% 13%;
+		--hard: 7 100% 72%;
+		--hard-foreground: 7 50% 10%;
+		--xp-from: 7 78% 55%;
+		--xp-to: 35 84% 90%;
+		--glow: 7 78% 55%;
+		--logo-base: 196 38% 30%;
+		--logo-cream: 35 84% 90%;
+		--logo-accent: 7 78% 57%;
+		--logo-energy: 178 28% 66%;
+		--card-shadow: 0 12px 30px rgb(8 18 22 / 0.45);
+	}
+
+	/* =========================================================================
+	   4. IMPERIAL JOURNAL (Visme #15 + #19): Blush Linen Light / Royal Navy Dark
+	   ========================================================================= */
+	:root[data-palette="imperial"] {
+		color-scheme: light;
+		--background: 23 36% 93%;
+		--foreground: 211 71% 24%;
+		--card: 24 45% 98%;
+		--card-foreground: 211 71% 24%;
+		--surface: 25 35% 90%;
+		--popover: 24 45% 98%;
+		--popover-foreground: 211 71% 24%;
+		--primary: 340 49% 45%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 24 28% 86%;
+		--secondary-foreground: 211 71% 24%;
+		--muted: 24 28% 88%;
+		--muted-foreground: 247 4% 39%;
+		--accent: 211 71% 24%;
+		--accent-foreground: 0 0% 100%;
+		--success: 165 56% 28%;
+		--success-foreground: 0 0% 100%;
+		--destructive: 340 55% 42%;
+		--destructive-foreground: 0 0% 100%;
+		--border: 23 26% 83%;
+		--input: 23 24% 79%;
+		--ring: 340 49% 45%;
+		--badge: 24 28% 88%;
+		--badge-foreground: 211 71% 24%;
+		--icon: 340 49% 45%;
+		--icon-foreground: 0 0% 100%;
+		--easy: 165 56% 28%;
+		--easy-foreground: 0 0% 100%;
+		--medium: 24 65% 37%;
+		--medium-foreground: 0 0% 100%;
+		--hard: 340 49% 45%;
+		--hard-foreground: 0 0% 100%;
+		--xp-from: 211 71% 24%;
+		--xp-to: 340 49% 45%;
+		--glow: 340 49% 45%;
+		--logo-base: 211 71% 24%;
+		--logo-cream: 24 60% 90%;
+		--logo-accent: 340 56% 49%;
+		--logo-energy: 18 65% 80%;
+		--card-shadow: 0 2px 12px rgb(18 60 105 / 0.08);
+	}
+
+	:root.dark[data-palette="imperial"] {
+		color-scheme: dark;
+		--background: 215 60% 11%;
+		--foreground: 26 44% 94%;
+		--card: 214 62% 19%;
+		--card-foreground: 26 44% 94%;
+		--surface: 214 60% 24%;
+		--popover: 214 62% 18%;
+		--popover-foreground: 26 44% 94%;
+		--primary: 341 60% 48%;
+		--primary-foreground: 0 0% 100%;
+		--secondary: 214 52% 27%;
+		--secondary-foreground: 26 44% 94%;
+		--muted: 214 54% 23%;
+		--muted-foreground: 218 22% 74%;
+		--accent: 18 61% 82%;
+		--accent-foreground: 215 60% 11%;
+		--success: 156 72% 67%;
+		--success-foreground: 160 60% 8%;
+		--destructive: 341 86% 70%;
+		--destructive-foreground: 340 50% 10%;
+		--border: 214 40% 30%;
+		--input: 214 40% 32%;
+		--ring: 341 61% 58%;
+		--badge: 214 50% 26%;
+		--badge-foreground: 26 44% 92%;
+		--icon: 18 61% 82%;
+		--icon-foreground: 215 60% 11%;
+		--easy: 156 72% 67%;
+		--easy-foreground: 160 60% 8%;
+		--medium: 18 61% 82%;
+		--medium-foreground: 215 60% 11%;
+		--hard: 341 86% 70%;
+		--hard-foreground: 340 50% 10%;
+		--xp-from: 341 61% 58%;
+		--xp-to: 18 61% 82%;
+		--glow: 341 61% 58%;
+		--logo-base: 214 58% 30%;
+		--logo-cream: 24 60% 92%;
+		--logo-accent: 341 66% 60%;
+		--logo-energy: 18 65% 82%;
+		--card-shadow: 0 1px 0 rgb(237 199 183 / 0.06) inset, 0 14px 32px rgb(4 10 20 / 0.5);
+	}
 }
 
 @layer base {
-  * {
-    @apply border-border;
-  }
-  body {
-    @apply bg-background text-foreground;
-  }
+	* {
+		@apply border-border;
+	}
+	html {
+		scroll-behavior: smooth;
+	}
+	body {
+		@apply bg-background text-foreground font-sans antialiased;
+		background-image: radial-gradient(
+			900px 420px at 18% -8%,
+			hsl(var(--glow) / 0.1),
+			transparent 65%
+		);
+		background-attachment: fixed;
+	}
+	h1,
+	h2 {
+		@apply font-display tracking-tight;
+	}
+}
+
+@layer utilities {
+	.xp-gradient {
+		background-image: linear-gradient(90deg, hsl(var(--xp-from)), hsl(var(--xp-to)));
+	}
+	.tabular-nums {
+		font-variant-numeric: tabular-nums;
+	}
 }
 
 .capitalize {
-  text-transform: capitalize;
+	text-transform: capitalize;
 }

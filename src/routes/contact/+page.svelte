@@ -27,10 +27,10 @@
 
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-lg py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Contact Us</CardTitle>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Contact Us</CardTitle>
             <CardDescription>Send us a message and we'll get back to you as soon as possible.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -74,7 +74,7 @@
                         name="message" 
                         bind:value={formData.message}
                         required
-                        class="min-h-[150px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="min-h-[150px] w-full rounded-lg border border-input bg-surface/60 px-3 py-2 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     ></textarea>
                 </div>
 

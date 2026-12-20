@@ -21,10 +21,10 @@
     });
 </script>
 
-<div class="container mx-auto py-8 max-w-md">
+<div class="mx-auto max-w-md py-6">
     <Card>
-        <CardHeader>
-            <CardTitle>Change Password</CardTitle>
+        <CardHeader class="space-y-1">
+            <CardTitle class="text-2xl">Change Password</CardTitle>
             <CardDescription>Update your account password</CardDescription>
         </CardHeader>
         <CardContent>

@@ -7,6 +7,7 @@ import {
 	getNextScheduledDate,
 	getDateOnlyInTimeZone,
 	computeStreakUpdate,
+	getEffectiveCurrentStreak,
 	type HabitSchedule
 } from '$lib/shared/streaks/schedule';
 
@@ -163,6 +164,35 @@ describe('habit schedule', () => {
 					state: { currentStreak: 2, longestStreak: 2 }
 				})
 			).toEqual({ currentStreak: 1, longestStreak: 2 });
+		});
+	});
+
+	describe('getEffectiveCurrentStreak', () => {
+		it('keeps a daily streak active on today or yesterday, and returns 0 once a day is missed', () => {
+			const schedule: HabitSchedule = { frequency: 'daily', startDate: MONDAY };
+			expect(getEffectiveCurrentStreak(10, '2026-01-06', schedule, '2026-01-06')).toBe(10);
+			expect(getEffectiveCurrentStreak(10, '2026-01-05', schedule, '2026-01-06')).toBe(10);
+			// Missed Jan 6 -> loading on Jan 7 derives 0 even though stored streak is still 10.
+			expect(getEffectiveCurrentStreak(10, '2026-01-05', schedule, '2026-01-07')).toBe(0);
+			expect(getEffectiveCurrentStreak(10, null, schedule, '2026-01-07')).toBe(0);
+		});
+
+		it('keeps a weekly streak active mid-week and on the next due weekday, and resets after a missed week', () => {
+			const schedule: HabitSchedule = { frequency: 'weekly', startDate: MONDAY };
+			// Completed Mon Jan 5 -> still active Thu Jan 8 and Mon Jan 12.
+			expect(getEffectiveCurrentStreak(3, MONDAY, schedule, '2026-01-08')).toBe(3);
+			expect(getEffectiveCurrentStreak(3, MONDAY, schedule, '2026-01-12')).toBe(3);
+			// Missed Mon Jan 12 -> loading Tue Jan 13 derives 0.
+			expect(getEffectiveCurrentStreak(3, MONDAY, schedule, '2026-01-13')).toBe(0);
+		});
+
+		it('tracks custom schedule continuity between occurrences and resets after a missed scheduled day', () => {
+			const schedule: HabitSchedule = { frequency: 'custom', days: [1, 5], startDate: MONDAY };
+			// Completed Mon Jan 5 -> active Wed Jan 7 and Fri Jan 9.
+			expect(getEffectiveCurrentStreak(4, MONDAY, schedule, '2026-01-07')).toBe(4);
+			expect(getEffectiveCurrentStreak(4, MONDAY, schedule, FRIDAY)).toBe(4);
+			// Missed Fri Jan 9 -> loading Sat Jan 10 derives 0.
+			expect(getEffectiveCurrentStreak(4, MONDAY, schedule, '2026-01-10')).toBe(0);
 		});
 	});
 });

@@ -1,49 +1,44 @@
 <script lang="ts">
-    import {onMount, onDestroy} from 'svelte';
-    import {getTimeUntilMidnight, formatRemainingTime} from '$lib/utils/timer'
-    import { Clock } from '@lucide/svelte';
+	import { onMount, onDestroy } from 'svelte';
+	import { getTimeUntilMidnight, formatRemainingTime } from '$lib/utils/timer';
+	import { Clock } from '@lucide/svelte';
 
-    const { 
-        showIcon = true,
-        class: className = ''
-    } = $props<{
-        showIcon?: boolean;
-        class?: string;
-    }>();
+	const { showIcon = true, class: className = '' } = $props<{
+		showIcon?: boolean;
+		class?: string;
+	}>();
 
-    // State
-    let remainingTime = $state({ hours: 0, minutes: 0, seconds: 0 });
-    let intervalId: number | null = null;
+	let remainingTime = $state({ hours: 0, minutes: 0, seconds: 0 });
+	let intervalId: number | null = null;
 
-    // Update timer every second
-    function updateTimer() {
-        remainingTime = getTimeUntilMidnight();
-    }
+	function updateTimer() {
+		remainingTime = getTimeUntilMidnight();
+	}
 
-    // Lifecycle
-    onMount(() => {
-        updateTimer(); // Initial update
-        intervalId = window.setInterval(updateTimer, 1000);
-    });
+	onMount(() => {
+		updateTimer();
+		intervalId = window.setInterval(updateTimer, 1000);
+	});
 
-    onDestroy(() => {
-        if (intervalId !== null) {
-            clearInterval(intervalId);
-        }
-    });
+	onDestroy(() => {
+		if (intervalId !== null) {
+			clearInterval(intervalId);
+		}
+	});
 
-    // Derived values
-    const formattedTime = $derived(
-        formatRemainingTime(remainingTime.hours, remainingTime.minutes, remainingTime.seconds)
-    );
+	const formattedTime = $derived(
+		formatRemainingTime(remainingTime.hours, remainingTime.minutes, remainingTime.seconds)
+	);
 </script>
 
-<div class="flex items-center gap-2 {className}">
-{#if showIcon}
-    <Clock class="w-3 h-3 text-muted-foreground" />
-{/if}
-<span class="text-sm text-muted-foreground">
-    Brand Spankin' New Quest In <span class="text-md text-primary">{formattedTime}</span>
-</span>
+<div
+	class="inline-flex items-center gap-2 rounded-lg border border-border/80 bg-surface px-3 py-1.5 text-xs text-muted-foreground {className}"
+>
+	{#if showIcon}
+		<Clock class="h-3.5 w-3.5 shrink-0 text-primary" />
+	{/if}
+	<span>
+		Next quest in
+		<span class="font-mono font-semibold text-primary tabular-nums">{formattedTime}</span>
+	</span>
 </div>
-    

@@ -1,12 +1,28 @@
 import { redirect, error, isHttpError } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { user, creature, habit, habitFrequency, habitCategory, habitCompletion } from '$lib/server/db/schema';
-import { eq, and, desc, inArray, sql } from 'drizzle-orm';
-import { ensureDailyTrackerEntries, getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
+import {
+	user,
+	creature,
+	creatureStats,
+	habit,
+	habitFrequency,
+	habitCategory,
+	habitCompletion,
+	habitStreak,
+	questInstances
+} from '$lib/server/db/schema';
+import { eq, and, inArray, sql, gte, lte } from 'drizzle-orm';
+import { getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
 import { getHabitStatus } from '$lib/utils/habitStatus';
-import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import {
+	getDateOnlyInTimeZone,
+	getEffectiveCurrentStreak,
+	type HabitFrequencyName
+} from '$lib/shared/streaks/schedule';
+import { formatDateOnly } from '$lib/utils/date';
+import { getAvailableLevelPoints } from '$lib/shared/stats';
 import type { HabitFrequency } from '$lib/types';
 
 export const load: PageServerLoad = async ({ locals }) => {
@@ -118,6 +134,33 @@ export const load: PageServerLoad = async ({ locals }) => {
             lastCompletionMap.set(completion.habitId, completion.completedAt);
         }
 
+        const streaks = habitIds.length > 0
+            ? await db
+                .select({
+                    habitId: habitStreak.habitId,
+                    currentStreak: habitStreak.currentStreak,
+                    longestStreak: habitStreak.longestStreak,
+                    lastCompletedAt: habitStreak.lastCompletedAt
+                })
+                .from(habitStreak)
+                .where(and(
+                    eq(habitStreak.userId, session.user.id),
+                    inArray(habitStreak.habitId, habitIds)
+                ))
+            : [];
+
+        const streakMap = new Map<
+            string,
+            { currentStreak: number; longestStreak: number; lastCompletedAt: string | null }
+        >();
+        for (const row of streaks) {
+            streakMap.set(row.habitId, {
+                currentStreak: row.currentStreak,
+                longestStreak: row.longestStreak,
+                lastCompletedAt: row.lastCompletedAt
+            });
+        }
+
         const habitsWithCompletions = habits.map((h) => {
             const frequency = h.frequency || 'daily';
             const customFrequency = (() => {
@@ -131,6 +174,17 @@ export const load: PageServerLoad = async ({ locals }) => {
             })();
             const completedToday = completions.some((c) => c.habitId === h.id);
             const lastCompletion = lastCompletionMap.get(h.id);
+            const streakInfo = streakMap.get(h.id);
+            const effectiveStreak = getEffectiveCurrentStreak(
+                streakInfo?.currentStreak ?? 0,
+                streakInfo?.lastCompletedAt ?? lastCompletion ?? null,
+                {
+                    frequency: frequency as HabitFrequencyName,
+                    days: customFrequency?.days ?? null,
+                    startDate: (h.startDate ?? h.createdAt ?? '1970-01-01').slice(0, 10)
+                },
+                today
+            );
 
             const status = getHabitStatus(
                 {
@@ -155,20 +209,62 @@ export const load: PageServerLoad = async ({ locals }) => {
                 isActiveToday: status.isActiveToday,
                 nextActiveDate: status.nextActiveDate,
                 daysUntilActive: status.daysUntilActive,
-                availabilityMessage: status.availabilityMessage
+                availabilityMessage: status.availabilityMessage,
+                currentStreak: effectiveStreak,
+                longestStreak: streakInfo?.longestStreak ?? 0
             };
         });
 
-        await ensureDailyTrackerEntries(session.user.id, timeZone);
-        
-        // Get daily progress stats from the tracker
+        // Get daily progress stats from the tracker (syncs today's due-habit entries internally)
         const progressStats = await getDailyProgressStats(session.user.id, timeZone);
+
+        const bestActiveStreak = habitsWithCompletions.reduce(
+            (max, h) => Math.max(max, h.currentStreak),
+            0
+        );
+
+        let unspentStatPoints = 0;
+        if (userCreature) {
+            const statsRow = await db
+                .select({
+                    statBoostPoints: creatureStats.statBoostPoints,
+                    levelStatPointsSpent: creatureStats.levelStatPointsSpent
+                })
+                .from(creatureStats)
+                .where(eq(creatureStats.creatureId, userCreature.id))
+                .then((rows) => rows[0]);
+
+            unspentStatPoints =
+                (statsRow?.statBoostPoints ?? 0) +
+                getAvailableLevelPoints(userCreature.level ?? 1, statsRow?.levelStatPointsSpent ?? 0);
+        }
+
+        // Read-only lookup of today's quest status (matches questService.getDailyQuest).
+        const questToday = formatDateOnly(new Date());
+        const todayQuest = await db
+            .select({ status: questInstances.status })
+            .from(questInstances)
+            .where(
+                and(
+                    eq(questInstances.userId, session.user.id),
+                    gte(sql`date(${questInstances.createdAt})`, questToday),
+                    lte(sql`date(${questInstances.createdAt})`, questToday)
+                )
+            )
+            .limit(1)
+            .then((rows) => rows[0]);
+
+        const dailyQuestStatus: 'available' | 'active' | 'completed' =
+            todayQuest?.status ?? 'available';
 
         return {
             user: userInfo,
             creature: userCreature,
             habits: habitsWithCompletions,
-            progressStats
+            progressStats,
+            bestActiveStreak,
+            unspentStatPoints,
+            dailyQuestStatus
         };
     } catch (err) {
         if (isHttpError(err)) {

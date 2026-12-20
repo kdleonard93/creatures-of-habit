@@ -152,23 +152,26 @@
 	}
 </script>
 
-<Card class="w-full max-w-lg mx-auto">
-	<CardHeader>
-		<CardTitle>{initialData ? 'Edit' : 'Create New'} Habit</CardTitle>
+<Card class="mx-auto w-full max-w-xl">
+	<CardHeader class="space-y-1">
+		<CardTitle class="text-2xl">{initialData ? 'Edit' : 'Create New'} Habit</CardTitle>
+		<p class="text-sm text-muted-foreground">
+			Choose a schedule and difficulty that fits your daily routine.
+		</p>
 	</CardHeader>
 	<CardContent>
-		<form class="space-y-4" onsubmit={handleSubmit}>
+		<form class="space-y-5" onsubmit={handleSubmit}>
 			<!-- Title -->
-			<div>
+			<div class="space-y-1.5">
 				<Label for="title">Title</Label>
-				<Input id="title" bind:value={formData.title} placeholder="Enter habit title" />
+				<Input id="title" bind:value={formData.title} placeholder="e.g. Read 20 pages" />
 				{#if errors.title}
-					<p class="text-red-500 text-sm mt-1">{errors.title}</p>
+					<p class="text-xs font-medium text-destructive">{errors.title}</p>
 				{/if}
 			</div>
 
 			<!-- Category -->
-			<div>
+			<div class="space-y-1.5">
 				<Label for="category">Category</Label>
 				<Select.Root {selected} onSelectedChange={handleSelectedChange}>
 					<Select.Trigger>
@@ -185,71 +188,82 @@
 					</Select.Content>
 				</Select.Root>
 				{#if errors.category}
-					<p class="text-red-500 text-sm mt-1">{errors.category}</p>
+					<p class="text-xs font-medium text-destructive">{errors.category}</p>
 				{/if}
 			</div>
 
 			<!-- Description -->
-			<div>
+			<div class="space-y-1.5">
 				<Label for="description">Description (Optional)</Label>
 				<Input
 					id="description"
 					bind:value={formData.description}
-					placeholder="Describe your habit"
+					placeholder="Describe what counts as complete"
 				/>
 			</div>
 
 			<!-- Frequency -->
-			<div>
+			<div class="space-y-2">
 				<Label>Frequency</Label>
-				<div class="grid grid-cols-3 gap-4 mt-2">
+				<div class="grid grid-cols-3 gap-3">
 					{#each frequencies as freq}
 						<button
 							type="button"
-							class="p-4 border rounded-lg text-center transition-colors
-                                {formData.frequency === freq.value
-								? 'border-primary bg-primary/10'
-								: 'hover:bg-primary/5'}"
+							class="rounded-xl border px-3 py-3 text-center text-sm font-medium transition-all {formData.frequency ===
+							freq.value
+								? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
+								: 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
 							onclick={() => (formData.frequency = freq.value)}
 						>
 							{freq.label}
 						</button>
 					{/each}
 				</div>
+				{#if errors.frequency}
+					<p class="text-xs font-medium text-destructive">{errors.frequency}</p>
+				{/if}
 			</div>
 
 			<!-- Custom Frequency Options -->
 			{#if formData.frequency === 'custom'}
-				<div class="space-y-4">
-					<div>
-						<Label>Select Days</Label>
-						<div class="grid grid-cols-2 gap-2 mt-2">
-							{#each weekDays as day}
-								<label class="flex items-center space-x-2">
-									<input
-										type="checkbox"
-										checked={formData.customFrequency?.days?.includes(day.value)}
-                                        onclick={(e) => handleDaySelect(day.value, e.currentTarget.checked)}
-									/>
-									<span>{day.label}</span>
-								</label>
-							{/each}
-						</div>
+				<div class="space-y-2 rounded-xl border border-border/80 bg-surface/50 p-4">
+					<Label>Select Days</Label>
+					<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+						{#each weekDays as day}
+							{@const checked = formData.customFrequency?.days?.includes(day.value)}
+							<label
+								class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors {checked
+									? 'border-primary bg-primary/15 text-foreground'
+									: 'border-border bg-card text-muted-foreground hover:text-foreground'}"
+							>
+								<input
+									type="checkbox"
+									class="accent-primary"
+									{checked}
+									onclick={(e) => handleDaySelect(day.value, e.currentTarget.checked)}
+								/>
+								<span>{day.label}</span>
+							</label>
+						{/each}
 					</div>
 				</div>
 			{/if}
 
 			<!-- Difficulty -->
-			<div>
+			<div class="space-y-2">
 				<Label>Difficulty</Label>
-				<div class="grid grid-cols-3 gap-4 mt-2">
+				<div class="grid grid-cols-3 gap-3">
 					{#each difficulties as diff}
+						{@const active = formData.difficulty === diff.value}
 						<button
 							type="button"
-							class="p-4 border rounded-lg text-center transition-colors
-                                {formData.difficulty === diff.value
-								? 'border-primary bg-primary/10'
-								: 'hover:bg-primary/5'}"
+							class="rounded-xl border px-3 py-3 text-center text-sm font-semibold transition-all {active
+								? diff.value === 'easy'
+									? 'border-easy bg-easy/15 text-easy ring-1 ring-easy/40'
+									: diff.value === 'medium'
+										? 'border-medium bg-medium/15 text-medium ring-1 ring-medium/40'
+										: 'border-hard bg-hard/15 text-hard ring-1 ring-hard/40'
+								: 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
 							onclick={() => (formData.difficulty = diff.value)}
 						>
 							{diff.label}
@@ -259,16 +273,20 @@
 			</div>
 
 			<!-- Start Date -->
-			<div>
+			<div class="space-y-1.5">
 				<Label for="startDate">Start Date</Label>
 				<Input id="startDate" type="date" bind:value={formData.startDate} />
 			</div>
 
 			{#if errors.general}
-				<p class="text-red-500 text-sm">{errors.general}</p>
+				<div
+					class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+				>
+					{errors.general}
+				</div>
 			{/if}
 
-			<Button type="submit" class="w-full">
+			<Button type="submit" class="w-full" size="lg">
 				{initialData ? 'Update' : 'Create'} Habit
 			</Button>
 		</form>

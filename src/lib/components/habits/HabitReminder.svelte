@@ -101,34 +101,34 @@
     }
 </script>
 
-<div class="border-t pt-3 mt-3">
-    <div class="flex items-center gap-2 mb-2">
-        <Bell size={16} class="text-primary" />
-        <span class="text-sm font-medium">Reminder</span>
+<div class="mt-2 border-t border-border/70 pt-3">
+    <div class="mb-2 flex items-center gap-1.5">
+        <Bell size={14} class="text-primary" />
+        <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Reminder</span>
     </div>
     
     {#if reminderEnabled}
-        <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2 text-sm">
-                <Clock size={14} />
+        <div class="flex items-center justify-between gap-2 rounded-lg bg-surface px-2.5 py-1.5">
+            <div class="flex items-center gap-1.5 font-mono text-xs text-foreground tabular-nums">
+                <Clock size={13} class="text-primary" />
                 <span>Set for {reminderTime}</span>
             </div>
-            <Button variant="destructive" size="sm" on:click={removeReminder} class="h-7 px-2 text-xs">
+            <Button variant="ghost" size="sm" on:click={removeReminder} class="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
                 Remove
             </Button>
         </div>
     {:else}
-        <div class="flex gap-2 items-center">
+        <div class="flex items-center gap-2">
             <Input
                 type="time"
                 bind:value={reminderTime}
-                class="h-8 w-32 text-sm"
+                class="h-8 flex-1 font-mono text-xs"
             />
             <Button 
                 on:click={scheduleReminder} 
                 size="sm" 
                 variant="outline" 
-                class="h-8 text-xs"
+                class="h-8 shrink-0 text-xs"
             >
                 Set Reminder
             </Button>
