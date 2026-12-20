@@ -106,6 +106,7 @@ describe('NotificationCenter (rendered)', () => {
 		await waitFor(() => {
 			expect(patchCalls).toContainEqual({ id: 'n-1' });
 			expect(bellButton).toHaveTextContent('1');
+			expect(screen.getByRole('button', { name: 'Mark all read' })).not.toBeDisabled();
 		});
 
 		// Mark all read
