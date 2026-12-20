@@ -4,52 +4,8 @@ import type { RequestEvent } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import * as schema from '$lib/server/db/schema';
 import { eq, sql } from 'drizzle-orm';
-import { getClientIP } from '$lib/server/rateLimit';
+import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
-
-// Rate limiting implementation
-const rateLimiter = {
-  ipRequests: new Map<string, { count: number, timestamp: number }>(),
-  lastCleanup: Date.now(),
-  
-  isRateLimited(ip: string): boolean {
-    const now = Date.now();
-    
-    // Cleanup expired entries every 5 minutes to prevent memory leaks
-    if (now - this.lastCleanup > 300000) {
-      this.cleanup(now);
-      this.lastCleanup = now;
-    }
-    
-    const requestInfo = this.ipRequests.get(ip);
-    
-    if (!requestInfo || now - requestInfo.timestamp > 60000) {
-      this.ipRequests.set(ip, { count: 1, timestamp: now });
-      return false;
-    }
-    
-    if (requestInfo.count > 10) {
-      return true;
-    }
-    
-    this.ipRequests.set(ip, { 
-      count: requestInfo.count + 1, 
-      timestamp: requestInfo.timestamp 
-    });
-    
-    return false;
-  },
-  
-  cleanup(now: number): void {
-    // Remove entries older than 1 hour
-    const expiryTime = now - 3600000;
-    for (const [ip, data] of this.ipRequests.entries()) {
-      if (data.timestamp < expiryTime) {
-        this.ipRequests.delete(ip);
-      }
-    }
-  }
-};
 
 // Input validation functions
 function isValidEmail(email: string): boolean {
@@ -78,16 +34,9 @@ function sanitizeInput(input: string): string {
 }
 
 export const GET = async (event: RequestEvent) => {
+  await rateLimit(event, RateLimitPresets.VALIDATE);
+
   try {
-    const clientIp = getClientIP(event);
-    
-    if (rateLimiter.isRateLimited(clientIp)) {
-      return json({
-        available: false,
-        error: 'Too many requests. Please try again later.'
-      }, { status: 429 });
-    }
-    
     const type = event.url.searchParams.get('type');
     let value = event.url.searchParams.get('value');
     

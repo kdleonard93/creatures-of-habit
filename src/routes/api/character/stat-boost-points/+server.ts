@@ -9,13 +9,17 @@ import { getAvailableLevelPoints, getLevelStatPoints } from '$lib/shared/stats';
 import { equipmentDefinitions } from '$lib/data/equipment';
 import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
 import { captureServerException } from '$lib/server/observability';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 
-export const GET: RequestHandler = async ({ locals }) => {
+export const GET: RequestHandler = async (event) => {
+    const session = await event.locals.auth();
+    if (!session?.user) {
+        return json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    await rateLimit(event, RateLimitPresets.API, perUserKey('stat-boost-points'));
+
     try {
-        const session = await locals.auth();
-        if (!session?.user) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
 
         // Get user's creature
         const userCreature = await db

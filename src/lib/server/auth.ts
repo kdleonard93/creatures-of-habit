@@ -257,14 +257,26 @@ export async function invalidatePasswordResetToken(tokenId: string, dbInstance =
 	await dbInstance.delete(table.passwordResetToken).where(eq(table.passwordResetToken.id, tokenId));
 }
 
-export async function cleanupExpiredTokens(dbInstance = db) {
+export async function cleanupExpiredSessions(dbInstance = db): Promise<number> {
 	const now = new Date();
-	await dbInstance.delete(table.passwordResetToken)
-		.where(lt(table.passwordResetToken.expiresAt, now));
+	const result = await dbInstance
+		.delete(table.session)
+		.where(lt(table.session.expiresAt, now));
+	return result.rowsAffected || 0;
 }
 
-export async function cleanupExpiredVerificationTokens(dbInstance = db) {
+export async function cleanupExpiredTokens(dbInstance = db): Promise<number> {
 	const now = new Date();
-	await dbInstance.delete(table.emailVerificationToken)
+	const result = await dbInstance
+		.delete(table.passwordResetToken)
+		.where(lt(table.passwordResetToken.expiresAt, now));
+	return result.rowsAffected || 0;
+}
+
+export async function cleanupExpiredVerificationTokens(dbInstance = db): Promise<number> {
+	const now = new Date();
+	const result = await dbInstance
+		.delete(table.emailVerificationToken)
 		.where(lt(table.emailVerificationToken.expiresAt, now));
+	return result.rowsAffected || 0;
 }

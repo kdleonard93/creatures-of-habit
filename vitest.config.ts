@@ -32,14 +32,14 @@ export default mergeConfig(
 					'src/routes/**/+page.svelte',
 					'src/routes/**/+layout.svelte'
 				],
-				// Baseline recorded 2026-10-09: 63.9 stmts / 74.66 branch /
-				// 62.33 funcs / 63.9 lines. Floors are set just below so coverage
-				// cannot regress; ratchet upward as gaps close.
+				// Baseline recorded 2026-12-20: 81.14 stmts / 78.37 branch /
+				// 81.33 funcs / 81.14 lines. Floors are ratcheted upward so coverage
+				// cannot regress while leaving modest headroom for new code.
 				thresholds: {
-					statements: 60,
-					branches: 70,
-					functions: 55,
-					lines: 60
+					statements: 75,
+					branches: 74,
+					functions: 75,
+					lines: 75
 				}
 			}
 		}

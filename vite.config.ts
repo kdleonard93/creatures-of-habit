@@ -2,6 +2,7 @@ import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
 
 const release = process.env.VITE_APP_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || '';
+const appEnv = process.env.VITE_APP_ENV || process.env.APP_ENV || '';
 
 // Source maps only when uploading to PostHog; the upload deletes them.
 const uploadSourceMaps = Boolean(process.env.POSTHOG_CLI_API_KEY);
@@ -9,7 +10,8 @@ const uploadSourceMaps = Boolean(process.env.POSTHOG_CLI_API_KEY);
 export default defineConfig({
 	plugins: [sveltekit()],
 	define: {
-		'import.meta.env.VITE_APP_RELEASE': JSON.stringify(release)
+		'import.meta.env.VITE_APP_RELEASE': JSON.stringify(release),
+		'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv)
 	},
 	build: {
 		sourcemap: uploadSourceMaps ? 'hidden' : false

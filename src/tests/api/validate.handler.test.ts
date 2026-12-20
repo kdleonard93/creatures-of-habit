@@ -9,10 +9,6 @@ import { clearRateLimitStore } from '$lib/server/rateLimit';
  * Representative tests for the GET /api/validate availability endpoint. These
  * replace validate.api.test.ts, which POSTed to a GET-only route and asserted
  * on a fetch mock. See docs/reports/07-tests.md T-1.
- *
- * Note: this route uses a private module-level limiter (10 per minute per IP),
- * separate from the shared rateLimit store, so keep total requests per file
- * under the cap. clearRateLimitStore() does not clear it.
  */
 describe('GET /api/validate (real handler)', () => {
 	let testDb: TestDb;
@@ -130,5 +126,16 @@ describe('GET /api/validate (real handler)', () => {
 		expect(response.status).toBe(200);
 		// `<bob>` becomes `bob`, which is a valid username.
 		expect(await response.json()).toEqual({ available: true });
+	});
+
+	it('enforces the shared VALIDATE rate limit (10 per minute per IP)', async () => {
+		for (let i = 0; i < 10; i++) {
+			const response = await GET(request('email', 'not-an-email', '10.9.9.9'));
+			expect(response.status).toBe(400);
+		}
+
+		await expect(GET(request('email', 'not-an-email', '10.9.9.9'))).rejects.toMatchObject({
+			status: 429
+		});
 	});
 });

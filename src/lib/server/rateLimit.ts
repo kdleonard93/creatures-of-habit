@@ -183,6 +183,11 @@ export const RateLimitPresets = {
 		maxRequests: 60,
 		windowMs: 15 * 60 * 1000,
 		message: 'Too many quest requests.'
+	},
+	VALIDATE: {
+		maxRequests: 10,
+		windowMs: 60 * 1000,
+		message: 'Too many validation requests.'
 	}
 } as const;
 
