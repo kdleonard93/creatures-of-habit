@@ -17,7 +17,7 @@
 			Privacy Policy
 		</h1>
 		<p class="mx-auto max-w-2xl text-base text-muted-foreground">
-			Last Updated: December 19, 2026
+			Last Updated: December 20, 2026
 		</p>
 	</div>
 
@@ -56,8 +56,9 @@
 					<h2 class="text-xl font-semibold mb-3 text-primary">3. Service Providers</h2>
 					<ul class="list-disc list-inside space-y-2 text-muted-foreground ml-4">
 						<li><strong>Database and hosting:</strong> Application data is stored in Turso (libSQL) and served from Railway.</li>
-						<li><strong>Transactional email:</strong> We use Resend to send email verification links, password resets, username recovery, contact notifications, and opt-in habit reminders.</li>
-						<li><strong>Analytics and error tracking:</strong> We use PostHog (proxied via this site) to measure pageviews, web vitals, and unexpected 5xx application errors. Signed-in analytics use your opaque user ID rather than your email or username, and session recording is disabled.</li>
+						<li><strong>Transactional email:</strong> We use Resend to send email verification links, password resets, username recovery, contact notifications, and opt-in habit reminder digests.</li>
+						<li><strong>AI content generation:</strong> When enabled, we use OpenRouter to generate daily RPG quests and companion nudges for stale habits. Quest prompts include your creature's name, race, class, level, stats, and preset background. When habit reminders are enabled in Settings, scheduled nudge prompts also include stale habit titles, schedule metadata, and missed-occurrence counts. We never send your email address, username, password, custom background text, or habit notes to OpenRouter, and we send OpenRouter's <code class="text-foreground">data_collection: deny</code> routing flag so upstream providers do not retain or train on prompts. You can turn off habit reminders or individual channels anytime in <a href="/settings" class="text-primary hover:underline">Settings</a>.</li>
+						<li><strong>Analytics and error tracking:</strong> We use PostHog (proxied via this site) to measure pageviews, web vitals, unexpected 5xx application errors, AI generation latency/cost metrics, and account-linked product funnel events (such as habit nudge delivery/opens and habit completions using opaque user and habit IDs and counts). We do not send emails, usernames, or raw AI prompts to PostHog, and session recording is disabled.</li>
 					</ul>
 				</section>
 

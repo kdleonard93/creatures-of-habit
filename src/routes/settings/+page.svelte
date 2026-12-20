@@ -21,6 +21,7 @@
 	const DEFAULT_NOTIFICATIONS = {
 		email: false,
 		push: false,
+		inApp: true,
 		reminders: true
 	};
 
@@ -39,6 +40,9 @@
 	);
 	let pushNotifications = $derived(
 		getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push)
+	);
+	let inAppNotifications = $derived(
+		getNotificationState(data.preferences?.inAppNotifications, DEFAULT_NOTIFICATIONS.inApp)
 	);
 	let reminderNotifications = $derived(
 		getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders)
@@ -108,10 +112,14 @@
 				<div class="divide-y divide-border/70 rounded-xl border border-border/80 bg-surface/40">
 					<div class="flex items-center justify-between gap-4 p-4">
 						<div class="space-y-0.5">
-							<Label>Email Notifications</Label>
+							<Label for="email-notifications" id="email-notifications-label">
+								Email Notifications
+							</Label>
 							<p class="text-xs text-muted-foreground">Receive account and habit updates via email</p>
 						</div>
 						<Switch
+							id="email-notifications"
+							aria-labelledby="email-notifications-label"
 							checked={emailNotifications}
 							onCheckedChange={(checked) => {
 								emailNotifications = checked;
@@ -122,10 +130,14 @@
 
 					<div class="flex items-center justify-between gap-4 p-4">
 						<div class="space-y-0.5">
-							<Label>Push Notifications</Label>
+							<Label for="push-notifications" id="push-notifications-label">
+								Push Notifications
+							</Label>
 							<p class="text-xs text-muted-foreground">Receive real-time browser notifications</p>
 						</div>
 						<Switch
+							id="push-notifications"
+							aria-labelledby="push-notifications-label"
 							checked={pushNotifications}
 							onCheckedChange={(checked) => {
 								pushNotifications = checked;
@@ -136,10 +148,38 @@
 
 					<div class="flex items-center justify-between gap-4 p-4">
 						<div class="space-y-0.5">
-							<Label>Habit Reminders</Label>
+							<Label for="in-app-notifications" id="in-app-notifications-label">
+								In-App Notifications
+							</Label>
+							<p class="text-xs text-muted-foreground">
+								Show creature nudges and updates in the notification bell
+							</p>
+						</div>
+						<Switch
+							id="in-app-notifications"
+							aria-labelledby="in-app-notifications-label"
+							checked={inAppNotifications}
+							onCheckedChange={(checked) => {
+								inAppNotifications = checked;
+							}}
+						/>
+						<input
+							type="hidden"
+							name="inAppNotifications"
+							value={String(inAppNotifications)}
+						/>
+					</div>
+
+					<div class="flex items-center justify-between gap-4 p-4">
+						<div class="space-y-0.5">
+							<Label for="reminder-notifications" id="reminder-notifications-label">
+								Habit Reminders
+							</Label>
 							<p class="text-xs text-muted-foreground">Get nudges for scheduled habits</p>
 						</div>
 						<Switch
+							id="reminder-notifications"
+							aria-labelledby="reminder-notifications-label"
 							checked={reminderNotifications}
 							onCheckedChange={(checked) => {
 								reminderNotifications = checked;

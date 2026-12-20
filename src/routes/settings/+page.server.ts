@@ -87,6 +87,9 @@ export const actions: Actions = {
         const data = await request.formData();
         const emailNotifications = data.get('emailNotifications') === 'true' ? 1 : 0;
         const pushNotifications = data.get('pushNotifications') === 'true' ? 1 : 0;
+        const inAppRaw = data.get('inAppNotifications');
+        const hasInAppField = inAppRaw !== null;
+        const inAppNotifications = inAppRaw === 'true' ? 1 : 0;
         const reminderNotifications = data.get('reminderNotifications') === 'true' ? 1 : 0;
 
         await db
@@ -95,6 +98,7 @@ export const actions: Actions = {
                 userId: authSession.user.id,
                 emailNotifications,
                 pushNotifications,
+                ...(hasInAppField ? { inAppNotifications } : {}),
                 reminderNotifications
             })
             .onConflictDoUpdate({
@@ -102,6 +106,8 @@ export const actions: Actions = {
                 set: {
                     emailNotifications,
                     pushNotifications,
+                    // Preserve an existing in-app opt-out when an older client tab omits the field.
+                    ...(hasInAppField ? { inAppNotifications } : {}),
                     reminderNotifications
                 }
             });
