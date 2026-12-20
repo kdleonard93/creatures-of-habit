@@ -1,5 +1,5 @@
 import { relations, sql } from 'drizzle-orm';
-import { integer, sqliteTable, text, index, unique } from 'drizzle-orm/sqlite-core';
+import { integer, sqliteTable, text, index, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { CreatureClass, CreatureRace } from '../../types';
 
 export const user = sqliteTable('user', {
@@ -64,10 +64,9 @@ export const creatureEquipment = sqliteTable('creature_equipment', {
     equipped: integer('equipped').notNull().default(1),
 }, (table) => {
     return {
-        uniqueCreatureEquipmentSlot: unique('unique_creature_equipment_slot').on(
-            table.creatureId,
-            table.slot
-        ),
+        uniqueCreatureEquipmentSlot: uniqueIndex('unique_creature_equipment_slot')
+            .on(table.creatureId, table.slot)
+            .where(sql`${table.equipped} = 1`),
     };
 });
 

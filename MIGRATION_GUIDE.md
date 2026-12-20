@@ -29,7 +29,7 @@ pnpm db:migrate
 
 5. Run the test suite. Tests replay the real migration chain into throwaway databases via `src/tests/db/test-db.ts`, so a broken migration fails there.
 
-Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), `migrations/0002_loving_brother_voodoo.sql` (`notification` inbox table and indexes), and `migrations/0003_notification_dedupe_key.sql` (adds `notification.dedupe_key` plus its unique index on top of `0002`). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
+Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), `migrations/0002_loving_brother_voodoo.sql` (`notification` inbox table and indexes), `migrations/0003_notification_dedupe_key.sql` (adds `notification.dedupe_key` plus its unique index on top of `0002`), and `migrations/0004_db_constraint_hardening.sql` (drops redundant tracker/question indexes, reconciles duplicate `habit_category` rows, and adds unique constraints for `creature`, `creature_equipment` where `equipped = 1`, `habit_category`, `habit_streak`, and `quest_questions`). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns, indexes, and duplicate-row invariants against a live database.
 
 Earlier commits of the habit-nudges branch temporarily shipped a single pre-release migration, `0002_sleepy_blazing_skull`, which created `notification` with `dedupe_key` already included. Databases that recorded that legacy migration must reconcile migration history before running the canonical migration chain. Dry-run is the default; pass `--apply` to execute, and add `--remote` for Turso:
 
@@ -50,11 +50,13 @@ The reconcile script verifies that the live `notification` columns, nullability,
 pnpm db:backup --remote
 ```
 
-2. Check schema state and drift (read-only):
+2. Check schema state, drift, and duplicate-row invariants (read-only):
 
 ```bash
 pnpm db:check-drift --remote
 ```
+
+Before applying `0004_db_constraint_hardening.sql`, confirm the duplicate-row checks for `creature(user_id)`, equipped `creature_equipment(creature_id, slot)`, `habit_streak(habit_id)`, and `quest_questions(quest_instance_id, question_number)` all report `0`. `0004` reconciles `habit_category(user_id, name)` duplicates automatically by repointing `habit.category_id` to the canonical keeper, but intentionally does not auto-delete duplicate creatures, streaks, or quest questions because deleting those rows cascades into stats, streak history, or quest answers. If any of those four checks reports duplicates on a target database, reconcile them manually from a backup before running `pnpm db:migrate:remote`.
 
 3. **Only if repairing a legacy pre-`0000` database** missing the baseline audit columns (`user.is_admin`, `user.timezone`, `creature_stats.level_stat_points_spent`, moderation columns, `unique_habit_completion_day`), preview and apply the baseline repair:
 

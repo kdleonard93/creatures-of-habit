@@ -50,8 +50,8 @@ const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 		sql: 'SELECT user_id, count() AS c FROM creature GROUP BY user_id HAVING c > 1 LIMIT 5'
 	},
 	{
-		label: 'duplicate creature_equipment(creature_id, slot) rows',
-		sql: 'SELECT creature_id, slot, count() AS c FROM creature_equipment GROUP BY creature_id, slot HAVING c > 1 LIMIT 5'
+		label: 'duplicate equipped creature_equipment(creature_id, slot) rows',
+		sql: 'SELECT creature_id, slot, count() AS c FROM creature_equipment WHERE equipped = 1 GROUP BY creature_id, slot HAVING c > 1 LIMIT 5'
 	},
 	{
 		label: 'duplicate habit_category(user_id, name) rows',

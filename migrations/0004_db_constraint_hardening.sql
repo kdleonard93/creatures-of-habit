@@ -2,7 +2,7 @@ DROP INDEX IF EXISTS `idx_daily_tracker_user_habit_date`;--> statement-breakpoin
 DROP INDEX IF EXISTS `idx_quest_questions_instance`;--> statement-breakpoint
 CREATE UNIQUE INDEX `unique_quest_question_number` ON `quest_questions` (`quest_instance_id`,`question_number`);--> statement-breakpoint
 CREATE UNIQUE INDEX `unique_creature_user` ON `creature` (`user_id`);--> statement-breakpoint
-CREATE UNIQUE INDEX `unique_creature_equipment_slot` ON `creature_equipment` (`creature_id`,`slot`);--> statement-breakpoint
+CREATE UNIQUE INDEX `unique_creature_equipment_slot` ON `creature_equipment` (`creature_id`,`slot`) WHERE "creature_equipment"."equipped" = 1;--> statement-breakpoint
 UPDATE `habit`
 SET `category_id` = (
 	SELECT keeper.`id`

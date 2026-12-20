@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "43ecb325-5cee-4f00-a455-e8127f9dda87",
+  "id": "b9c806c6-3708-49de-85b6-184b9c3b5b6c",
   "prevId": "47db1f29-7ad8-42d8-9df1-81a449eeeaf2",
   "tables": {
     "contacts": {
@@ -218,7 +218,8 @@
             "creature_id",
             "slot"
           ],
-          "isUnique": true
+          "isUnique": true,
+          "where": "\"creature_equipment\".\"equipped\" = 1"
         }
       },
       "foreignKeys": {

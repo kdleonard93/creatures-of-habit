@@ -64,21 +64,40 @@ describe('database uniqueness constraints and indexes (D-2, D-6)', () => {
 		).rejects.toThrow();
 	});
 
-	it('rejects duplicate equipment slots on the same creature', async () => {
+	it('enforces one equipped item per slot while allowing unequipped items in the same slot', async () => {
 		const user = await seedUser(testDb.db);
 		const created = await seedCreature(testDb.db, user.id);
 
 		await testDb.db.insert(creatureEquipment).values({
 			creatureId: created.id,
 			slot: 'weapon',
-			itemId: 'iron-sword'
+			itemId: 'iron-sword',
+			equipped: 1
 		});
 
+		// Multiple unequipped items in the same slot are allowed.
+		await testDb.db.insert(creatureEquipment).values([
+			{
+				creatureId: created.id,
+				slot: 'weapon',
+				itemId: 'training-sword',
+				equipped: 0
+			},
+			{
+				creatureId: created.id,
+				slot: 'weapon',
+				itemId: 'wooden-sword',
+				equipped: 0
+			}
+		]);
+
+		// A second equipped item in the same slot is rejected.
 		await expect(
 			testDb.db.insert(creatureEquipment).values({
 				creatureId: created.id,
 				slot: 'weapon',
-				itemId: 'steel-sword'
+				itemId: 'steel-sword',
+				equipped: 1
 			})
 		).rejects.toThrow();
 	});
