@@ -71,6 +71,23 @@ export const load: PageServerLoad = async ({ locals }) => {
 		.where(eq(creature.userId, session.user.id))
 		.then((rows) => rows[0]);
 
+	const streaks = await db
+		.select({
+			habitId: habitStreak.habitId,
+			currentStreak: habitStreak.currentStreak,
+			longestStreak: habitStreak.longestStreak
+		})
+		.from(habitStreak)
+		.where(eq(habitStreak.userId, session.user.id));
+
+	const streakMap = new Map<string, { currentStreak: number; longestStreak: number }>();
+	for (const row of streaks) {
+		streakMap.set(row.habitId, {
+			currentStreak: row.currentStreak,
+			longestStreak: row.longestStreak
+		});
+	}
+
 	const lastCompletionMap = new Map<string, string>();
 	for (const completion of lastCompletions) {
 		if (!lastCompletionMap.has(completion.habitId)) {
@@ -91,6 +108,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 		})();
 		const completedToday = completions.some((c) => c.habitId === h.id);
 		const lastCompletion = lastCompletionMap.get(h.id);
+		const streakInfo = streakMap.get(h.id);
 
 		const status = getHabitStatus(
 			{
@@ -115,7 +133,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 			isActiveToday: status.isActiveToday,
 			nextActiveDate: status.nextActiveDate,
 			daysUntilActive: status.daysUntilActive,
-			availabilityMessage: status.availabilityMessage
+			availabilityMessage: status.availabilityMessage,
+			currentStreak: streakInfo?.currentStreak ?? 0,
+			longestStreak: streakInfo?.longestStreak ?? 0
 		};
 	});
 

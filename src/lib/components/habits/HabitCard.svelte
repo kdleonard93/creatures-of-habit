@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
 	import { Badge, type Variant as BadgeVariant } from '$lib/components/ui/badge';
-	import { CircleCheck, Pen, Trophy, Trash2 } from '@lucide/svelte';
+	import { CircleCheck, Flame, Pen, Trophy, Trash2 } from '@lucide/svelte';
 	import HabitReminder from './HabitReminder.svelte';
 	import HabitCountdown from './HabitCountdown.svelte';
+	import { calculateHabitXp } from '$lib/shared/xp/calculations';
 	import type { HabitFrequency } from '$lib/types';
 
 	interface Habit {
@@ -18,6 +19,8 @@
 		completedToday: boolean;
 		availabilityMessage: string;
 		nextActiveDate: string | null;
+		currentStreak?: number;
+		longestStreak?: number;
 	}
 
 	interface Props {
@@ -26,9 +29,17 @@
 		onDelete: (habitId: string, habitTitle: string) => void;
 		onComplete: (habitId: string) => void;
 		showReminder?: boolean;
+		completing?: boolean;
 	}
 
-	let { habit, onEdit, onDelete, onComplete, showReminder = true }: Props = $props();
+	let {
+		habit,
+		onEdit,
+		onDelete,
+		onComplete,
+		showReminder = true,
+		completing = false
+	}: Props = $props();
 
 	function formatCustomDays(days: number[] | undefined): string {
 		if (!days || !days.length) return 'Custom';
@@ -53,6 +64,15 @@
 		if (lower === 'hard') return 'hard';
 		return 'secondary';
 	}
+
+	const currentStreak = $derived(habit.currentStreak ?? 0);
+	const longestStreak = $derived(Math.max(habit.longestStreak ?? 0, currentStreak));
+
+	const expectedXp = $derived.by(() => {
+		const lower = habit.difficulty.toLowerCase();
+		const diff = lower === 'easy' || lower === 'hard' ? lower : 'medium';
+		return calculateHabitXp(diff, currentStreak);
+	});
 </script>
 
 <article
@@ -72,8 +92,10 @@
 					</p>
 				{/if}
 			</div>
-			<Badge variant={difficultyVariant(habit.difficulty)} class="shrink-0 capitalize">
-				{habit.difficulty}
+			<Badge variant={difficultyVariant(habit.difficulty)} class="shrink-0 gap-1 capitalize">
+				<span>{habit.difficulty}</span>
+				<span class="opacity-60">·</span>
+				<span class="font-mono tabular-nums">{expectedXp} XP</span>
 			</Badge>
 		</div>
 
@@ -83,9 +105,22 @@
 					? formatCustomDays(habit.customFrequency.days)
 					: habit.frequency}
 			</Badge>
-			<Badge variant="outline" class="max-w-[150px] truncate capitalize font-medium text-muted-foreground">
+			<Badge
+				variant="outline"
+				class="max-w-[150px] truncate capitalize font-medium text-muted-foreground"
+			>
 				{habit.category?.name ?? 'Uncategorized'}
 			</Badge>
+			{#if currentStreak > 0}
+				<Badge
+					variant="medium"
+					class="gap-1 font-mono tabular-nums"
+					title={`Best streak: ${longestStreak} ${longestStreak === 1 ? 'day' : 'days'}`}
+				>
+					<Flame class="h-3 w-3" />
+					<span>{currentStreak}d streak</span>
+				</Badge>
+			{/if}
 		</div>
 
 		{#if habit.completedToday}
@@ -115,11 +150,18 @@
 				variant={habit.completedToday ? 'secondary' : 'default'}
 				size="sm"
 				onclick={() => onComplete(habit.id)}
-				disabled={habit.completedToday || !habit.isActiveToday}
+				disabled={completing || habit.completedToday || !habit.isActiveToday}
 				class="flex flex-1 items-center justify-center gap-1.5"
 			>
-				<CircleCheck class="h-4 w-4" />
-				<span>{habit.completedToday ? 'Completed' : 'Complete'}</span>
+				{#if completing}
+					<span
+						class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+					></span>
+					<span>Completing...</span>
+				{:else}
+					<CircleCheck class="h-4 w-4" />
+					<span>{habit.completedToday ? 'Completed' : 'Complete'}</span>
+				{/if}
 			</Button>
 
 			<Button

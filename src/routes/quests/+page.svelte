@@ -9,6 +9,8 @@
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import QuestTimer from '$lib/components/quests/QuestTimer.svelte';
+	import { CheckCircle2, XCircle } from '@lucide/svelte';
+	import { toast } from 'svelte-sonner';
 
 	let dailyQuest: any = null;
 	let currentQuestion: any = null;
@@ -20,6 +22,10 @@
 
 	let showQuestion = false;
 	let showStatBoost = false;
+	let lastAnswerFeedback: {
+		questionNumber: number;
+		correct: boolean;
+	} | null = null;
 
 	const strengthIcon = getSvg('muscle-up');
 	const dexterityIcon = getSvg('bullseye');
@@ -51,6 +57,8 @@
 
 			if (dailyQuest.status === 'active') {
 				await loadQuestProgress();
+			} else {
+				showQuestion = false;
 			}
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'An error occurred';
@@ -78,6 +86,7 @@
 
 	async function activateQuest() {
 		try {
+			lastAnswerFeedback = null;
 			const response = await fetch(`/api/quests/${dailyQuest.id}/activate`, {
 				method: 'POST'
 			});
@@ -93,7 +102,8 @@
 	}
 
 	async function answerQuestion(choice: 'A' | 'B') {
-		if (!currentQuestion) return;
+		if (!currentQuestion || isAnswering) return;
+		const answeredNumber = (dailyQuest?.currentQuestion ?? 0) + 1;
 
 		try {
 			isAnswering = true;
@@ -113,6 +123,28 @@
 			}
 
 			const result = await response.json();
+			const passed = Boolean(result.correct);
+			lastAnswerFeedback = { questionNumber: answeredNumber, correct: passed };
+
+			if (result.questComplete || result.questCompleted) {
+				const rewards = result.rewards;
+				const totalExp =
+					typeof rewards?.totalExp === 'number'
+						? rewards.totalExp
+						: (rewards?.baseExp ?? 0) + (rewards?.bonusExp ?? 0);
+				const boostPts = rewards?.statBoostPoints ?? 0;
+
+				const rewardSummary =
+					boostPts > 0
+						? `Quest complete! Earned ${totalExp} XP and +${boostPts} Stat Boost ${boostPts === 1 ? 'Point' : 'Points'}.`
+						: `Quest complete! Earned ${totalExp} XP.`;
+				toast.success(rewardSummary, { duration: 5000 });
+			} else if (passed) {
+				toast.success(`Question ${answeredNumber}: Smart choice!`);
+			} else {
+				toast.info(`Question ${answeredNumber}: Tough break. Keep going!`);
+			}
+
 			await loadQuestData();
 
 			if (result.questComplete || result.questCompleted) {
@@ -121,6 +153,7 @@
 			}
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to submit answer';
+			toast.error(error);
 		} finally {
 			isAnswering = false;
 		}
@@ -185,7 +218,28 @@
 	{:else}
 		<div class="grid gap-6 lg:grid-cols-12">
 			<!-- Main Quest Area -->
-			<div class="space-y-6 lg:col-span-7">
+			<div class="space-y-4 lg:col-span-7">
+				{#if lastAnswerFeedback && showQuestion}
+					<div
+						role="status"
+						class="flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium {lastAnswerFeedback.correct
+							? 'border-success/35 bg-success/10 text-success'
+							: 'border-medium/35 bg-medium/10 text-medium'}"
+					>
+						{#if lastAnswerFeedback.correct}
+							<CheckCircle2 class="h-4 w-4 shrink-0" />
+							<span>
+								Question {lastAnswerFeedback.questionNumber} passed! Your choice paid off.
+							</span>
+						{:else}
+							<XCircle class="h-4 w-4 shrink-0" />
+							<span>
+								Question {lastAnswerFeedback.questionNumber} missed. On to the next encounter!
+							</span>
+						{/if}
+					</div>
+				{/if}
+
 				{#if showQuestion && currentQuestion && userStats}
 					<QuestQuestion
 						question={currentQuestion}
@@ -203,7 +257,12 @@
 			<!-- Sidebar -->
 			<div class="space-y-6 lg:col-span-5">
 				{#if dev}
-					<QuestReset onReset={loadQuestData} />
+					<QuestReset
+						onReset={async () => {
+							lastAnswerFeedback = null;
+							await loadQuestData();
+						}}
+					/>
 				{/if}
 
 				{#if userStats && (showStatBoost || dailyQuest?.status === 'completed')}
@@ -220,7 +279,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html strengthIcon} STR
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">
@@ -230,7 +291,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html dexterityIcon} DEX
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">
@@ -240,7 +303,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html constitutionIcon} CON
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">
@@ -250,7 +315,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html intelligenceIcon} INT
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">
@@ -260,7 +327,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html wisdomIcon} WIS
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">
@@ -270,7 +339,9 @@
 								<div
 									class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 								>
-									<span class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary">
+									<span
+										class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
+									>
 										{@html charismaIcon} CHA
 									</span>
 									<span class="font-mono text-base font-bold text-foreground tabular-nums">

@@ -9,15 +9,26 @@
 	} from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import { classIcons } from '$lib/assets/classIcons';
 	import { raceIcons } from '$lib/assets/raceIcons';
 	import type { CreatureClassType, CreatureRaceType } from '$lib/types';
-	import { ScanEye, ShieldAlert, Plus, Filter, Calendar, Swords } from '@lucide/svelte';
+	import {
+		ScanEye,
+		ShieldAlert,
+		Plus,
+		Filter,
+		Calendar,
+		Swords,
+		Flame,
+		Sparkles
+	} from '@lucide/svelte';
 	import XPBar from '$lib/components/character/XPBar.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import DailyProgressSummary from '$lib/components/dashboard/DailyProgressSummary.svelte';
 	import HabitCard from '$lib/components/habits/HabitCard.svelte';
+	import { sortHabitsForDisplay } from '$lib/utils/habitSorting';
 
 	const props = $props<{ data: PageData }>();
 
@@ -30,18 +41,49 @@
 		})
 	);
 
-	const displayedHabits = $derived(props.data.habits?.slice(0, 6) || []);
-	const totalHabits = $derived(props.data.habits?.length || 0);
+	const sortedHabits = $derived(
+		sortHabitsForDisplay<PageData['habits'][number]>(props.data.habits ?? [])
+	);
+	const displayedHabits = $derived(sortedHabits.slice(0, 6));
+	const totalHabits = $derived(sortedHabits.length);
 	const hasMoreHabits = $derived(totalHabits > 6);
 
+	const bestActiveStreak = $derived(props.data.bestActiveStreak ?? 0);
+	const unspentStatPoints = $derived(props.data.unspentStatPoints ?? 0);
+	const dailyQuestStatus = $derived(props.data.dailyQuestStatus ?? 'available');
+
+	const questStatusLabel = $derived(
+		dailyQuestStatus === 'completed'
+			? 'Done'
+			: dailyQuestStatus === 'active'
+				? 'In Progress'
+				: 'Ready'
+	);
+
+	let completingIds = $state<Record<string, boolean>>({});
+	let pendingDelete = $state<{ id: string; title: string } | null>(null);
+	let isDeleting = $state(false);
+
 	async function completeHabit(habitId: string) {
+		if (completingIds[habitId]) return;
+		completingIds = { ...completingIds, [habitId]: true };
+
 		try {
 			const response = await fetch(`/api/habits/${habitId}/complete`, {
 				method: 'POST'
 			});
 
 			if (!response.ok) {
-				throw new Error('Failed to complete habit');
+				let message = 'Failed to complete habit';
+				try {
+					const errBody = await response.json();
+					if (errBody && typeof errBody.error === 'string') {
+						message = errBody.error;
+					}
+				} catch {
+					// Keep fallback message when body is not JSON.
+				}
+				throw new Error(message);
 			}
 
 			const data = await response.json();
@@ -54,7 +96,11 @@
 			await invalidateAll();
 		} catch (error) {
 			console.error('Error completing habit:', error);
-			toast.error('Failed to complete habit');
+			toast.error(error instanceof Error ? error.message : 'Failed to complete habit');
+		} finally {
+			const next = { ...completingIds };
+			delete next[habitId];
+			completingIds = next;
 		}
 	}
 
@@ -62,11 +108,17 @@
 		goto(`/habits/${habitId}/edit`);
 	}
 
-	async function deleteHabit(habitId: string, habitTitle: string) {
-		if (!confirm('Are you sure you want to delete this habit?')) return;
+	function requestDeleteHabit(habitId: string, habitTitle: string) {
+		pendingDelete = { id: habitId, title: habitTitle };
+	}
+
+	async function confirmDeleteHabit() {
+		if (!pendingDelete || isDeleting) return;
+		const target = pendingDelete;
+		isDeleting = true;
 
 		try {
-			const response = await fetch(`/api/habits/${habitId}`, {
+			const response = await fetch(`/api/habits/${target.id}`, {
 				method: 'DELETE'
 			});
 
@@ -74,10 +126,13 @@
 				throw new Error('Failed to delete habit');
 			}
 
-			toast.success(`${habitTitle} deleted successfully`);
+			toast.success(`${target.title} moved to deleted habits`);
+			pendingDelete = null;
 			await invalidateAll();
 		} catch (error) {
-			toast.error(`Error deleting habit: ${error}`);
+			toast.error(`Error deleting habit: ${error instanceof Error ? error.message : error}`);
+		} finally {
+			isDeleting = false;
 		}
 	}
 </script>
@@ -85,8 +140,10 @@
 <div class="space-y-8">
 	<!-- Top Hero Row -->
 	<div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
-		<div class="space-y-2 lg:col-span-7">
-			<div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary">
+		<div class="space-y-3 lg:col-span-7">
+			<div
+				class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-primary"
+			>
 				<Calendar class="h-3.5 w-3.5" />
 				<span>{formattedDate}</span>
 			</div>
@@ -96,6 +153,45 @@
 			<p class="max-w-xl text-sm text-muted-foreground sm:text-base">
 				Check off today's habits to earn XP, build streaks, and grow your creature companion.
 			</p>
+
+			<!-- Quick Daily Loop Badges -->
+			<div class="flex flex-wrap items-center gap-2 pt-1">
+				<span
+					class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-sm"
+				>
+					<Flame class="h-3.5 w-3.5 text-medium" />
+					<span>Best streak:</span>
+					<strong class="font-mono tabular-nums">{bestActiveStreak}d</strong>
+				</span>
+
+				<a
+					href="/quests"
+					class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-surface"
+				>
+					<Swords class="h-3.5 w-3.5 text-accent" />
+					<span>Daily Quest:</span>
+					<strong
+						class={dailyQuestStatus === 'completed'
+							? 'text-success'
+							: dailyQuestStatus === 'active'
+								? 'text-primary'
+								: 'text-accent'}
+					>
+						{questStatusLabel}
+					</strong>
+				</a>
+
+				{#if unspentStatPoints > 0}
+					<a
+						href="/quests"
+						class="inline-flex items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/15 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+					>
+						<Sparkles class="h-3.5 w-3.5" />
+						<span class="font-mono tabular-nums">{unspentStatPoints}</span>
+						<span>{unspentStatPoints === 1 ? 'stat point' : 'stat points'} to spend</span>
+					</a>
+				{/if}
+			</div>
 		</div>
 
 		<div class="lg:col-span-5">
@@ -109,7 +205,9 @@
 			<div class="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
 				<div class="space-y-1">
 					<CardTitle class="text-xl sm:text-2xl">Today's Habits</CardTitle>
-					<CardDescription>Complete active habits to build streaks and level up</CardDescription>
+					<CardDescription>
+						Actionable habits due today appear first so you can focus on what's next
+					</CardDescription>
 				</div>
 				<div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
 					<Button
@@ -140,8 +238,9 @@
 						<HabitCard
 							{habit}
 							onEdit={editHabit}
-							onDelete={deleteHabit}
+							onDelete={requestDeleteHabit}
 							onComplete={completeHabit}
+							completing={Boolean(completingIds[habit.id])}
 							showReminder={false}
 						/>
 					{/each}
@@ -159,16 +258,14 @@
 					</div>
 				{/if}
 			{:else}
-				<div class="rounded-xl border border-dashed border-border bg-surface/40 px-6 py-12 text-center">
+				<div
+					class="rounded-xl border border-dashed border-border bg-surface/40 px-6 py-12 text-center"
+				>
 					<p class="font-display text-lg font-semibold text-foreground">No habits yet</p>
 					<p class="mt-1 text-sm text-muted-foreground">
 						Create your first habit to start earning XP for your creature.
 					</p>
-					<Button
-						variant="default"
-						class="mt-5"
-						onclick={() => goto('/habits/new')}
-					>
+					<Button variant="default" class="mt-5" onclick={() => goto('/habits/new')}>
 						<Plus class="mr-1.5 h-4 w-4" />
 						Create Your First Habit
 					</Button>
@@ -244,7 +341,12 @@
 								class="flex w-full items-center justify-center gap-2"
 							>
 								<Swords class="h-4 w-4" />
-								Daily Quests
+								<span>Daily Quests</span>
+								<span
+									class="rounded-full bg-primary-foreground/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+								>
+									{questStatusLabel}
+								</span>
 							</Button>
 						</div>
 					</div>
@@ -273,7 +375,9 @@
 						</div>
 						<div class="flex items-center justify-between gap-4 py-2.5">
 							<dt class="text-muted-foreground">Age</dt>
-							<dd class="font-mono font-medium text-foreground tabular-nums">{props.data.user.age}</dd>
+							<dd class="font-mono font-medium text-foreground tabular-nums">
+								{props.data.user.age}
+							</dd>
 						</div>
 						<div class="flex items-center justify-between gap-4 py-2.5">
 							<dt class="text-muted-foreground">Member since</dt>
@@ -297,3 +401,16 @@
 		</Card>
 	</div>
 </div>
+
+<ConfirmDialog
+	open={pendingDelete !== null}
+	title="Delete habit?"
+	description={pendingDelete
+		? `Move "${pendingDelete.title}" to Deleted Habits? You can restore it later if you change your mind.`
+		: ''}
+	confirmLabel="Delete Habit"
+	variant="destructive"
+	loading={isDeleting}
+	onConfirm={confirmDeleteHabit}
+	onCancel={() => (pendingDelete = null)}
+/>

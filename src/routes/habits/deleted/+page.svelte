@@ -1,22 +1,27 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import { Trash2, RotateCcw, ArrowLeft } from '@lucide/svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
 
-	export let data: PageData;
+	const { data } = $props<{ data: PageData }>();
 
-	async function permanentlyDeleteHabit(habitId: string, habitTitle: string) {
-		if (
-			!confirm(
-				`Are you sure you want to permanently delete "${habitTitle}"? This cannot be undone.`
-			)
-		)
-			return;
+	let pendingPermanentDelete = $state<{ id: string; title: string } | null>(null);
+	let isDeleting = $state(false);
+
+	function requestPermanentDelete(habitId: string, habitTitle: string) {
+		pendingPermanentDelete = { id: habitId, title: habitTitle };
+	}
+
+	async function confirmPermanentDelete() {
+		if (!pendingPermanentDelete || isDeleting) return;
+		const target = pendingPermanentDelete;
+		isDeleting = true;
 
 		try {
-			const response = await fetch(`/api/habits/${habitId}/permanent-delete`, {
+			const response = await fetch(`/api/habits/${target.id}/permanent-delete`, {
 				method: 'DELETE'
 			});
 
@@ -24,10 +29,13 @@
 				throw new Error('Failed to delete habit');
 			}
 
-			toast.success(`${habitTitle} permanently deleted`);
+			toast.success(`${target.title} permanently deleted`);
+			pendingPermanentDelete = null;
 			await invalidateAll();
 		} catch (error) {
-			toast.error(`Error deleting habit: ${error}`);
+			toast.error(`Error deleting habit: ${error instanceof Error ? error.message : error}`);
+		} finally {
+			isDeleting = false;
 		}
 	}
 
@@ -48,13 +56,15 @@
 			toast.success(`${habitTitle} restored`);
 			await invalidateAll();
 		} catch (error) {
-			toast.error(`Error restoring habit: ${error}`);
+			toast.error(`Error restoring habit: ${error instanceof Error ? error.message : error}`);
 		}
 	}
 </script>
 
 <div class="space-y-6">
-	<div class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end">
+	<div
+		class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end"
+	>
 		<div class="space-y-1">
 			<h1 class="font-display text-3xl font-bold tracking-tight text-foreground">Deleted Habits</h1>
 			<p class="text-sm text-muted-foreground">
@@ -69,7 +79,7 @@
 
 	{#if data.deletedHabits?.length > 0}
 		<div class="space-y-3">
-			{#each data.deletedHabits as habit}
+			{#each data.deletedHabits as habit (habit.id)}
 				<div
 					class="flex flex-col items-start justify-between gap-4 rounded-xl border border-border/80 bg-card/80 p-5 shadow-card sm:flex-row sm:items-center"
 				>
@@ -98,7 +108,7 @@
 						<Button
 							variant="destructive"
 							size="sm"
-							onclick={() => permanentlyDeleteHabit(habit.id, habit.title)}
+							onclick={() => requestPermanentDelete(habit.id, habit.title)}
 							class="flex flex-1 items-center justify-center gap-1.5 sm:flex-none"
 						>
 							<Trash2 class="h-3.5 w-3.5" />
@@ -109,7 +119,9 @@
 			{/each}
 		</div>
 	{:else}
-		<div class="rounded-xl border border-dashed border-border bg-card/60 px-6 py-16 text-center shadow-card">
+		<div
+			class="rounded-xl border border-dashed border-border bg-card/60 px-6 py-16 text-center shadow-card"
+		>
 			<p class="font-display text-lg font-semibold text-foreground">Archive is empty</p>
 			<p class="mt-1 text-sm text-muted-foreground">
 				No deleted habits. All your habits are active!
@@ -117,3 +129,16 @@
 		</div>
 	{/if}
 </div>
+
+<ConfirmDialog
+	open={pendingPermanentDelete !== null}
+	title="Permanently delete habit?"
+	description={pendingPermanentDelete
+		? `Permanently delete "${pendingPermanentDelete.title}" and its completion history? This action cannot be undone.`
+		: ''}
+	confirmLabel="Delete Forever"
+	variant="destructive"
+	loading={isDeleting}
+	onConfirm={confirmPermanentDelete}
+	onCancel={() => (pendingPermanentDelete = null)}
+/>
