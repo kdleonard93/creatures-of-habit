@@ -195,12 +195,12 @@ export interface Cache {
     clear(): Promise<void>;
 }
 
-export interface EmailOptions {
+export type EmailOptions = {
 	from: string;
 	to: string;
 	subject: string;
-	html: string;
-}
+	replyTo?: string;
+} & ({ html: string; text?: string } | { text: string; html?: string });
 
 export interface EmailProvider {
 	sendEmail(options: EmailOptions): Promise<{ success: boolean; error?: string }>;

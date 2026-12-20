@@ -112,6 +112,40 @@ describe('POST /api/categories/defaults (real handler)', () => {
 		expect(health[0].description).toBe('existing');
 	});
 
+	it('preserves an existing non-default category with a default name instead of failing', async () => {
+		await testDb.db.insert(habitCategory).values({
+			userId: seededUser.id,
+			name: 'Health',
+			description: 'my custom health category',
+			isDefault: false
+		});
+
+		const response = await POST(callAs(seededUser));
+		expect(response.status).toBe(200);
+		const body = await response.json();
+		expect(body.categories).toHaveLength(6);
+
+		const health = await testDb.db
+			.select()
+			.from(habitCategory)
+			.where(and(eq(habitCategory.userId, seededUser.id), eq(habitCategory.name, 'Health')));
+		expect(health).toHaveLength(1);
+		expect(health[0].description).toBe('my custom health category');
+		expect(health[0].isDefault).toBe(false);
+	});
+
+	it('handles concurrent calls without unique-constraint errors', async () => {
+		const [first, second] = await Promise.all([POST(callAs(seededUser)), POST(callAs(seededUser))]);
+		expect(first.status).toBe(200);
+		expect(second.status).toBe(200);
+
+		const rows = await testDb.db
+			.select()
+			.from(habitCategory)
+			.where(eq(habitCategory.userId, seededUser.id));
+		expect(rows).toHaveLength(6);
+	});
+
 	it('scopes inserted categories to the calling user', async () => {
 		const other = await seedUser(testDb.db, {
 			email: 'other@example.com',

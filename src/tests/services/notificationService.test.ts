@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { sendNotification, NotificationService } from '../../lib/server/services/notificationService';
 import { db } from '../../lib/server/db';
+import type { EmailOptions } from '$lib/types';
 
 // Mock the database
 vi.mock('../../lib/server/db', () => ({
@@ -150,9 +151,9 @@ describe('Notification Service', () => {
             vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
             vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue(undefined);
 
-            const received: Array<{ subject: string; html: string }> = [];
+            const received: Array<EmailOptions> = [];
             const provider = {
-                sendEmail: vi.fn(async (options: { subject: string; html: string }) => {
+                sendEmail: vi.fn(async (options: EmailOptions) => {
                     received.push(options);
                     return { success: true };
                 })

@@ -1,13 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { isActionFailure } from '@sveltejs/kit';
 
-// Stub the Resend network boundary. The action constructs a client at import
-// time, so the mock must be hoisted above the route import.
-const { mockSend } = vi.hoisted(() => ({
-	mockSend: vi.fn().mockResolvedValue({ data: { id: 'test-email' }, error: null })
+// Stub the Resend network boundary and observability capture. The action
+// constructs a provider at import time, so mocks must be hoisted above import.
+const { mockSend, mockCaptureServerException } = vi.hoisted(() => ({
+	mockSend: vi.fn().mockResolvedValue({ data: { id: 'test-email' }, error: null }),
+	mockCaptureServerException: vi.fn()
 }));
 vi.mock('resend', () => ({
 	Resend: vi.fn().mockImplementation(() => ({ emails: { send: mockSend } }))
+}));
+vi.mock('$lib/server/observability', () => ({
+	captureServerException: mockCaptureServerException
 }));
 
 import { actions } from '../../routes/forgot-username/+page.server';
@@ -30,6 +34,7 @@ describe('forgot-username/+page.server.ts', () => {
 		clearRateLimitStore();
 		mockSend.mockReset();
 		mockSend.mockResolvedValue({ data: { id: 'test-email' }, error: null });
+		mockCaptureServerException.mockReset();
 	});
 
 	afterEach(() => {
@@ -95,7 +100,7 @@ describe('forgot-username/+page.server.ts', () => {
 		expect(payload.to).toBe('user@example.com');
 	});
 
-	it('fails when Resend resolves with an error result', async () => {
+	it('returns generic success and captures exception when Resend resolves with an error result', async () => {
 		await seedUser(testDb.db, { email: 'user@example.com' });
 		mockSend.mockResolvedValue({
 			data: null,
@@ -111,8 +116,37 @@ describe('forgot-username/+page.server.ts', () => {
 			}) as never
 		);
 
-		expect(isActionFailure(result)).toBe(true);
-		if (isActionFailure(result)) expect(result.status).toBe(500);
+		// Matches unknown-email response so a provider outage cannot enumerate accounts (S-5).
+		expect(result).toMatchObject({ success: true });
+		expect(mockCaptureServerException).toHaveBeenCalledOnce();
+		expect(mockCaptureServerException.mock.calls[0][1]).toMatchObject({
+			operation: 'auth.forgot_username_email'
+		});
+	});
+
+	it('returns 500 identically for unknown emails when Resend is unconfigured', async () => {
+		const prevKey = process.env.RESEND_API_KEY;
+		process.env.RESEND_API_KEY = '';
+		vi.resetModules();
+
+		try {
+			const freshModule = await import('../../routes/forgot-username/+page.server');
+			const result = await freshModule.actions.default(
+				createFormRequestEvent({
+					method: 'POST',
+					url: '/forgot-username',
+					user: null,
+					fields: { email: 'nobody@example.com' }
+				}) as never
+			);
+
+			expect(isActionFailure(result)).toBe(true);
+			if (isActionFailure(result)) expect(result.status).toBe(500);
+			expect(mockCaptureServerException).toHaveBeenCalledOnce();
+		} finally {
+			process.env.RESEND_API_KEY = prevKey;
+			vi.resetModules();
+		}
 	});
 
 	it('requires an email', async () => {

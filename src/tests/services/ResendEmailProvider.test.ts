@@ -62,8 +62,32 @@ describe('ResendEmailProvider', () => {
 
 	it('returns a failure when no API key is configured', async () => {
 		const provider = new ResendEmailProvider(undefined);
+		expect(provider.isConfigured()).toBe(false);
 		const result = await provider.sendEmail(options);
 
 		expect(result).toEqual({ success: false, error: 'Email service not configured' });
+	});
+
+	it('forwards plain-text body and replyTo without requiring html', async () => {
+		mockSend.mockResolvedValue({ data: { id: 'email-2' }, error: null });
+
+		const provider = new ResendEmailProvider('test-key');
+		expect(provider.isConfigured()).toBe(true);
+		const result = await provider.sendEmail({
+			from: 'Contact Form <onboarding@resend.dev>',
+			to: 'contact@digitaldopamine.dev',
+			subject: 'New contact form submission',
+			text: 'Name: Ada\nEmail: ada@example.com\n\nHello',
+			replyTo: 'ada@example.com'
+		});
+
+		expect(result).toEqual({ success: true });
+		expect(mockSend).toHaveBeenCalledWith({
+			from: 'Contact Form <onboarding@resend.dev>',
+			to: 'contact@digitaldopamine.dev',
+			subject: 'New contact form submission',
+			text: 'Name: Ada\nEmail: ada@example.com\n\nHello',
+			replyTo: 'ada@example.com'
+		});
 	});
 });

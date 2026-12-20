@@ -12,6 +12,10 @@ export class ResendEmailProvider implements EmailProvider {
 		}
 	}
 
+	isConfigured(): boolean {
+		return this.resend !== null;
+	}
+
 	async sendEmail(options: EmailOptions): Promise<{ success: boolean; error?: string }> {
 		if (!this.resend) {
 			console.warn('Resend client not initialized - email not sent');
@@ -19,12 +23,25 @@ export class ResendEmailProvider implements EmailProvider {
 		}
 
 		try {
-			const { error } = await this.resend.emails.send({
-				from: options.from,
-				to: options.to,
-				subject: options.subject,
-				html: options.html
-			});
+			const payload =
+				options.html !== undefined
+					? {
+							from: options.from,
+							to: options.to,
+							subject: options.subject,
+							html: options.html,
+							...(options.text !== undefined ? { text: options.text } : {}),
+							...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {})
+						}
+					: {
+							from: options.from,
+							to: options.to,
+							subject: options.subject,
+							text: options.text as string,
+							...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {})
+						};
+
+			const { error } = await this.resend.emails.send(payload);
 
 			// The Resend SDK resolves with `{ data, error }` instead of throwing on
 			// API level failures, so a present error must be surfaced. See
