@@ -1,0 +1,169 @@
+import { describe, it, expect } from 'vitest';
+import { CreatureClass, CreatureRace, type CreatureClassType, type CreatureStats } from '$lib/types';
+import { raceDefinitions } from '$lib/data/races';
+import { classDefinitions } from '$lib/data/classes';
+import { equipmentDefinitions } from '$lib/data/equipment';
+import { raceIcons } from '$lib/assets/raceIcons';
+import { classIcons } from '$lib/assets/classIcons';
+import gameIconsSubset from '$lib/assets/game-icons.json';
+import { getSvg } from '$lib/utils/icons';
+
+const VALID_STAT_KEYS = new Set<keyof CreatureStats>([
+	'strength',
+	'dexterity',
+	'constitution',
+	'intelligence',
+	'wisdom',
+	'charisma'
+]);
+
+const VALID_EQUIPMENT_SLOTS = new Set(['weapon', 'armor', 'accessory']);
+
+const STAT_ICON_SLUGS = [
+	'muscle-up',
+	'bullseye',
+	'hearts',
+	'materials-science',
+	'brain',
+	'three-friends'
+];
+
+describe('RPG content catalog integrity', () => {
+	const allRaces = Object.values(CreatureRace);
+	const allClasses = Object.values(CreatureClass);
+	const validClassSet = new Set<string>(allClasses);
+
+	it('defines a complete, valid catalog entry and icon for every CreatureRace', () => {
+		expect(Object.keys(raceDefinitions).sort()).toEqual([...allRaces].sort());
+
+		for (const raceKey of allRaces) {
+			const def = raceDefinitions[raceKey];
+			expect(def, `missing race definition for ${raceKey}`).toBeDefined();
+			expect(def.name).toBe(raceKey);
+			expect(def.description.trim().length).toBeGreaterThan(0);
+
+			const bonusEntries = Object.entries(def.statBonuses);
+			expect(bonusEntries.length).toBeGreaterThan(0);
+			for (const [statKey, value] of bonusEntries) {
+				expect(VALID_STAT_KEYS.has(statKey as keyof CreatureStats)).toBe(true);
+				expect(Number.isInteger(value)).toBe(true);
+				expect(value).toBeGreaterThan(0);
+			}
+
+			expect(def.abilities.length).toBeGreaterThan(0);
+			for (const ability of def.abilities) {
+				expect(ability.name.trim().length).toBeGreaterThan(0);
+				expect(ability.description.trim().length).toBeGreaterThan(0);
+			}
+
+			expect(def.backgroundOptions.length).toBeGreaterThan(0);
+			for (const bg of def.backgroundOptions) {
+				expect(bg.title.trim().length).toBeGreaterThan(0);
+				expect(bg.description.trim().length).toBeGreaterThan(0);
+			}
+
+			const iconSvg = raceIcons[raceKey];
+			expect(iconSvg, `missing SVG icon for race ${raceKey}`).toContain('<svg');
+		}
+	});
+
+	it('defines a complete, valid catalog entry, starting equipment, and icon for every CreatureClass', () => {
+		expect(Object.keys(classDefinitions).sort()).toEqual([...allClasses].sort());
+
+		for (const classKey of allClasses) {
+			const def = classDefinitions[classKey];
+			expect(def, `missing class definition for ${classKey}`).toBeDefined();
+			expect(def.name).toBe(classKey);
+			expect(def.description.trim().length).toBeGreaterThan(0);
+
+			expect(def.primaryStats.length).toBeGreaterThan(0);
+			const uniquePrimaryStats = new Set(def.primaryStats);
+			expect(uniquePrimaryStats.size).toBe(def.primaryStats.length);
+			for (const stat of def.primaryStats) {
+				expect(VALID_STAT_KEYS.has(stat)).toBe(true);
+			}
+
+			expect(def.startingSkills.length).toBeGreaterThan(0);
+			for (const skill of def.startingSkills) {
+				expect(skill.trim().length).toBeGreaterThan(0);
+			}
+
+			expect(def.abilities.length).toBeGreaterThan(0);
+			for (const ability of def.abilities) {
+				expect(ability.name.trim().length).toBeGreaterThan(0);
+				expect(ability.description.trim().length).toBeGreaterThan(0);
+				expect(Number.isInteger(ability.levelRequired)).toBe(true);
+				expect(ability.levelRequired).toBeGreaterThanOrEqual(1);
+			}
+
+			const usedSlots = new Set<string>();
+			for (const startingItem of def.startingEquipment) {
+				const item = equipmentDefinitions[startingItem.itemId];
+				expect(
+					item,
+					`class ${classKey} references missing startingEquipment itemId "${startingItem.itemId}"`
+				).toBeDefined();
+				expect(startingItem.slot).toBe(item.slot);
+				expect(startingItem.name).toBe(item.name);
+				expect(
+					usedSlots.has(startingItem.slot),
+					`class ${classKey} has duplicate starting equipment slot "${startingItem.slot}"`
+				).toBe(false);
+				usedSlots.add(startingItem.slot);
+
+				if (item.classRestrictions) {
+					expect(
+						item.classRestrictions.includes(classKey as CreatureClassType),
+						`starting item "${item.id}" restricts out its own class "${classKey}"`
+					).toBe(true);
+				}
+			}
+
+			const iconSvg = classIcons[classKey];
+			expect(iconSvg, `missing SVG icon for class ${classKey}`).toContain('<svg');
+		}
+	});
+
+	it('validates every equipment catalog entry has consistent IDs, slots, bonuses, and class restrictions', () => {
+		const entries = Object.entries(equipmentDefinitions);
+		expect(entries.length).toBeGreaterThan(0);
+
+		for (const [key, item] of entries) {
+			expect(item.id).toBe(key);
+			expect(item.name.trim().length).toBeGreaterThan(0);
+			expect(VALID_EQUIPMENT_SLOTS.has(item.slot)).toBe(true);
+
+			expect(item.bonuses, `equipment "${key}" is missing bonuses`).toBeDefined();
+			const bonusEntries = Object.entries(item.bonuses ?? {});
+			expect(bonusEntries.length).toBeGreaterThan(0);
+			for (const [statKey, value] of bonusEntries) {
+				expect(VALID_STAT_KEYS.has(statKey as keyof CreatureStats)).toBe(true);
+				expect(Number.isInteger(value)).toBe(true);
+				expect(value).toBeGreaterThan(0);
+			}
+
+			if (item.classRestrictions) {
+				expect(item.classRestrictions.length).toBeGreaterThan(0);
+				const uniqueRestrictions = new Set(item.classRestrictions);
+				expect(uniqueRestrictions.size).toBe(item.classRestrictions.length);
+				for (const restrictedClass of item.classRestrictions) {
+					expect(validClassSet.has(restrictedClass)).toBe(true);
+				}
+			}
+		}
+	});
+
+	it('bundles all required stat icons and valid SVG data in game-icons.json', () => {
+		for (const slug of STAT_ICON_SLUGS) {
+			expect(getSvg(slug), `missing bundled stat icon "${slug}"`).toContain('<svg');
+		}
+
+		const bundledKeys = Object.keys(gameIconsSubset.icons);
+		expect(bundledKeys.length).toBeGreaterThanOrEqual(
+			STAT_ICON_SLUGS.length + allRaces.length + allClasses.length
+		);
+		for (const slug of bundledKeys) {
+			expect(getSvg(slug), `bundled icon "${slug}" failed to render`).toContain('<svg');
+		}
+	});
+});
