@@ -1,6 +1,6 @@
 import { db } from '$lib/server/db';
 import { creature, notification, user, userPreferences } from '$lib/server/db/schema';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { escapeHtml } from '$lib/utils/html';
@@ -103,7 +103,7 @@ export function createHabitNudgeDigestHtml(params: {
 				Hey ${safeUsername},
 			</p>
 			<p style="color: #D1D5DB; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
-				${safeCreature} noticed a few habits waiting for a comeback today:
+				${safeCreature} noticed a few habits waiting for a comeback:
 			</p>
 			${itemsHtml}
 			<div style="text-align: center; margin: 28px 0 16px 0;">
@@ -128,7 +128,7 @@ export function buildHabitNudgeSentEvent(params: {
 	nudgeCount: number;
 	source: 'ai' | 'fallback';
 	emailSent: boolean;
-	inAppEnabled: boolean;
+	inAppDelivered: boolean;
 	maxMissedOccurrences: number;
 	habitIds: string[];
 }): { event: 'habit_nudge_sent'; properties: Record<string, unknown> } {
@@ -138,7 +138,7 @@ export function buildHabitNudgeSentEvent(params: {
 			nudge_count: params.nudgeCount,
 			source: params.source,
 			email_sent: params.emailSent,
-			in_app_enabled: params.inAppEnabled,
+			in_app_delivered: params.inAppDelivered,
 			max_missed_occurrences: params.maxMissedOccurrences,
 			habit_ids: params.habitIds
 		}
@@ -163,33 +163,67 @@ export function buildHabitNudgeOpenedEvent(params: {
 	};
 }
 
-async function hasBeenNudgedToday(
+function makeInAppDedupeKey(userId: string, today: string, habitId: string): string {
+	return `habit_nudge:${userId}:${today}:${habitId}`;
+}
+
+function makeEmailDedupeKey(userId: string, today: string): string {
+	return `habit_nudge_email:${userId}:${today}`;
+}
+
+async function getTodayDeliveryState(
 	userId: string,
 	today: string,
 	timeZone: string
-): Promise<boolean> {
+): Promise<{ inAppDelivered: boolean; emailDelivered: boolean }> {
 	const recent = await db
-		.select({ createdAt: notification.createdAt })
+		.select({
+			type: notification.type,
+			dedupeKey: notification.dedupeKey,
+			createdAt: notification.createdAt
+		})
 		.from(notification)
-		.where(and(eq(notification.userId, userId), eq(notification.type, 'habit_nudge')))
+		.where(
+			and(
+				eq(notification.userId, userId),
+				inArray(notification.type, ['habit_nudge', 'habit_nudge_email'])
+			)
+		)
 		.orderBy(desc(notification.createdAt))
-		.limit(10);
+		.limit(15);
+
+	const emailKey = makeEmailDedupeKey(userId, today);
+	const inAppPrefix = `habit_nudge:${userId}:${today}:`;
+
+	let inAppDelivered = false;
+	let emailDelivered = false;
 
 	for (const row of recent) {
+		if (row.type === 'habit_nudge_email') {
+			if (row.dedupeKey === emailKey) {
+				emailDelivered = true;
+			}
+			continue;
+		}
+		if (row.dedupeKey?.startsWith(inAppPrefix)) {
+			inAppDelivered = true;
+			continue;
+		}
 		const created = parseSqliteUtcTimestamp(row.createdAt);
 		if (created && getDateOnlyInTimeZone(created, timeZone) === today) {
-			return true;
+			inAppDelivered = true;
 		}
 	}
 
-	return false;
+	return { inAppDelivered, emailDelivered };
 }
 
 /**
  * Hourly scheduler job: find verified users in their local nudge hour who have
  * stale habits and reminders enabled, generate warm creature-voiced nudges
- * (AI with templated fallback), persist in-app notifications, and send one
- * optional Resend email digest when email notifications are opted in.
+ * (AI with templated fallback), persist in-app notifications via DB unique
+ * dedupe keys, and send one optional Resend digest with atomic claim/rollback
+ * so failed digests stay retryable without duplicating inbox rows.
  */
 export async function runHabitNudgesTask(
 	options: HabitNudgesRunOptions = {}
@@ -236,7 +270,7 @@ export async function runHabitNudgesTask(
 			continue;
 		}
 
-		// Respect user preferences: reminders and in-app default on when no row exists;
+		// Reminders and in-app default on when no preferences row exists;
 		// email digests are opt-in (require explicit emailNotifications === 1).
 		const remindersEnabled =
 			candidate.reminderNotifications === null || candidate.reminderNotifications === undefined
@@ -246,7 +280,7 @@ export async function runHabitNudgesTask(
 			candidate.inAppNotifications === null || candidate.inAppNotifications === undefined
 				? true
 				: candidate.inAppNotifications === 1;
-		const emailEnabled = candidate.emailNotifications === 1;
+		const emailEnabled = candidate.emailNotifications === 1 && Boolean(candidate.email);
 
 		if (!remindersEnabled || (!inAppEnabled && !emailEnabled)) {
 			continue;
@@ -254,7 +288,11 @@ export async function runHabitNudgesTask(
 
 		try {
 			const today = getDateOnlyInTimeZone(now, timeZone);
-			if (await hasBeenNudgedToday(candidate.userId, today, timeZone)) {
+			const deliveryState = await getTodayDeliveryState(candidate.userId, today, timeZone);
+			const needsInApp = inAppEnabled && !deliveryState.inAppDelivered;
+			const needsEmail = emailEnabled && !deliveryState.emailDelivered;
+
+			if (!needsInApp && !needsEmail) {
 				continue;
 			}
 
@@ -348,71 +386,140 @@ export async function runHabitNudgesTask(
 				summary.fallbackCount++;
 			}
 
-			const createdTimestamp = formatSqliteTimestamp(now);
-			// If a user disabled in-app notifications but opted into email digests, record
-			// the rows already marked read so DB-backed daily deduplication still works
-			// across restarts without showing an unread bell badge.
-			const initialReadAt = inAppEnabled ? null : now.toISOString();
-
-			await db.insert(notification).values(
-				nudges.map((item) => ({
-					userId: candidate.userId,
-					type: 'habit_nudge' as const,
-					habitId: item.habitId,
-					title: item.title,
-					body: item.body,
-					readAt: initialReadAt,
-					createdAt: createdTimestamp
-				}))
-			);
-			summary.notificationsCreated += nudges.length;
-
-			let emailSent = false;
-			if (emailEnabled && candidate.email) {
-				const subject = sanitizeEmailSubject(
-					nudges.length === 1
-						? `${creatureContext.name}: ${nudges[0].title}`
-						: `${creatureContext.name} checked in on ${nudges.length} habits`
-				);
-				const html = createHabitNudgeDigestHtml({
-					username: candidate.username,
-					creatureName: creatureContext.name,
-					nudges
+			// Recheck stale eligibility after async AI generation so habits completed
+			// (or paused/archived) while the model was generating are never nudged.
+			if (source === 'ai') {
+				const refreshedStale = await getStaleHabitsForUser(candidate.userId, {
+					timeZone,
+					now: options.now ?? new Date(),
+					limit: MAX_STALE_HABITS_PER_USER
 				});
-
-				const emailResult = await emailProvider.sendEmail({
-					from: `${APP_NAME} <${senderEmail}>`,
-					to: candidate.email,
-					subject,
-					html
-				});
-
-				if (emailResult.success) {
-					emailSent = true;
-					summary.emailsSent++;
-				} else {
-					logger.warn('Habit nudge digest email failed', {
-						userId: candidate.userId,
-						error: emailResult.error
-					});
+				const stillEligibleIds = new Set(refreshedStale.map((item) => item.habitId));
+				nudges = nudges.filter((item) => stillEligibleIds.has(item.habitId));
+				if (nudges.length === 0) {
+					continue;
 				}
 			}
 
-			summary.usersNudged++;
+			const createdTimestamp = formatSqliteTimestamp(now);
+			let inAppCreatedCount = 0;
 
-			const maxMissed = staleHabits.reduce(
-				(max, item) => Math.max(max, item.missedOccurrences),
-				0
-			);
-			const sentEvent = buildHabitNudgeSentEvent({
-				nudgeCount: nudges.length,
-				source,
-				emailSent,
-				inAppEnabled,
-				maxMissedOccurrences: maxMissed,
-				habitIds: nudges.map((item) => item.habitId)
-			});
-			captureServerEvent(sentEvent.event, sentEvent.properties, candidate.userId);
+			// 1. In-app delivery (atomic per user/day/habit via unique dedupe_key).
+			if (needsInApp) {
+				const inserted = await db
+					.insert(notification)
+					.values(
+						nudges.map((item) => ({
+							userId: candidate.userId,
+							type: 'habit_nudge' as const,
+							habitId: item.habitId,
+							dedupeKey: makeInAppDedupeKey(candidate.userId, today, item.habitId),
+							title: item.title,
+							body: item.body,
+							readAt: null,
+							createdAt: createdTimestamp
+						}))
+					)
+					.onConflictDoNothing()
+					.returning({ id: notification.id });
+
+				inAppCreatedCount = inserted.length;
+				summary.notificationsCreated += inAppCreatedCount;
+			}
+
+			// 2. Email digest delivery (atomic DB claim in 'pending' state before sending;
+			// promote to 'sent' with habitIds only after sendEmail succeeds, or delete claim
+			// on failure so failed digests stay retryable and never misattribute completions).
+			let emailSent = false;
+			if (needsEmail && candidate.email) {
+				const emailDedupeKey = makeEmailDedupeKey(candidate.userId, today);
+				const [claimed] = await db
+					.insert(notification)
+					.values({
+						userId: candidate.userId,
+						type: 'habit_nudge_email',
+						habitId: null,
+						dedupeKey: emailDedupeKey,
+						title: 'Habit nudge email digest',
+						body: JSON.stringify({ status: 'pending', habitIds: [] }),
+						readAt: now.toISOString(),
+						createdAt: createdTimestamp
+					})
+					.onConflictDoNothing()
+					.returning({ id: notification.id });
+
+				if (claimed) {
+					const subject = sanitizeEmailSubject(
+						nudges.length === 1
+							? `${creatureContext.name}: ${nudges[0].title}`
+							: `${creatureContext.name} checked in on ${nudges.length} habits`
+					);
+					const html = createHabitNudgeDigestHtml({
+						username: candidate.username,
+						creatureName: creatureContext.name,
+						nudges
+					});
+
+					let sendSucceeded = false;
+					try {
+						const emailResult = await emailProvider.sendEmail({
+							from: `${APP_NAME} <${senderEmail}>`,
+							to: candidate.email,
+							subject,
+							html
+						});
+
+						if (emailResult.success) {
+							sendSucceeded = true;
+							emailSent = true;
+							summary.emailsSent++;
+							await db
+								.update(notification)
+								.set({
+									body: JSON.stringify({
+										status: 'sent',
+										habitIds: nudges.map((item) => item.habitId)
+									})
+								})
+								.where(eq(notification.id, claimed.id));
+						} else {
+							logger.warn('Habit nudge digest email failed; releasing daily email claim for retry', {
+								userId: candidate.userId,
+								error: emailResult.error
+							});
+						}
+					} catch (sendError) {
+						logger.warn('Habit nudge digest email threw; releasing daily email claim for retry', {
+							userId: candidate.userId,
+							error: sendError instanceof Error ? sendError.message : String(sendError)
+						});
+					}
+
+					if (!sendSucceeded) {
+						await db.delete(notification).where(eq(notification.id, claimed.id));
+					}
+				}
+			}
+
+			// Only count the user as nudged and emit habit_nudge_sent when at least one
+			// delivery channel actually succeeded.
+			if (inAppCreatedCount > 0 || emailSent) {
+				summary.usersNudged++;
+
+				const maxMissed = staleHabits.reduce(
+					(max, item) => Math.max(max, item.missedOccurrences),
+					0
+				);
+				const sentEvent = buildHabitNudgeSentEvent({
+					nudgeCount: nudges.length,
+					source,
+					emailSent,
+					inAppDelivered: inAppCreatedCount > 0,
+					maxMissedOccurrences: maxMissed,
+					habitIds: nudges.map((item) => item.habitId)
+				});
+				captureServerEvent(sentEvent.event, sentEvent.properties, candidate.userId);
+			}
 		} catch (error) {
 			logger.error('Failed to process habit nudges for user', {
 				userId: candidate.userId,

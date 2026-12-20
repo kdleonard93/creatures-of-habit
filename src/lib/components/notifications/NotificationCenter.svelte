@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { fly, scale } from 'svelte/transition';
 	import { Bell, Check, Sparkles } from '@lucide/svelte';
+	import { toast } from 'svelte-sonner';
 	import { notifications } from '$lib/notifications/NotificationStore';
 	import HabitNotification from '$lib/components/habits/HabitNotification.svelte';
 	import { Button } from '$lib/components/ui/button';
@@ -24,8 +25,17 @@
 	let unreadCount = $state(0);
 	let inAppEnabled = $state(true);
 	let loadingInbox = $state(false);
+	let inboxError = $state('');
+	let pendingMutations = $state(0);
+	let isBulkMutating = $state(false);
 	let wrapperEl: HTMLDivElement | undefined = $state();
 	let triggerWrapEl: HTMLSpanElement | undefined = $state();
+
+	// Monotonic GET sequence & mutation epoch so superseded GET snapshots and
+	// out-of-order PATCH responses never overwrite newer state.
+	let fetchSeq = 0;
+	let mutationEpoch = 0;
+	const pendingItemIds = new Set<string>();
 
 	const totalBadgeCount = $derived(unreadCount + localNotifications.length);
 
@@ -38,6 +48,8 @@
 
 	async function fetchInbox() {
 		if (typeof window === 'undefined') return;
+		const mySeq = ++fetchSeq;
+		const fetchEpoch = mutationEpoch;
 		try {
 			loadingInbox = true;
 			const response = await fetch('/api/notifications/inbox');
@@ -47,13 +59,22 @@
 				unreadCount?: number;
 				inAppEnabled?: boolean;
 			};
+
+			// Discard superseded GETs or snapshots overtaken by a newer read mutation.
+			if (mySeq !== fetchSeq || fetchEpoch !== mutationEpoch || pendingMutations > 0) {
+				return;
+			}
+
 			inboxNotifications = Array.isArray(data.notifications) ? data.notifications : [];
 			unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0;
 			inAppEnabled = data.inAppEnabled !== false;
+			inboxError = '';
 		} catch {
 			// Best-effort inbox fetch; keep previous state on transient network failure.
 		} finally {
-			loadingInbox = false;
+			if (mySeq === fetchSeq) {
+				loadingInbox = false;
+			}
 		}
 	}
 
@@ -70,6 +91,7 @@
 	function togglePanel() {
 		showPanel = !showPanel;
 		if (showPanel) {
+			inboxError = '';
 			void fetchInbox();
 		}
 	}
@@ -92,51 +114,121 @@
 	}
 
 	async function markInboxRead(id: string) {
+		if (isBulkMutating) return;
 		const target = inboxNotifications.find((item) => item.id === id);
-		if (!target || target.readAt) return;
+		if (!target || target.readAt || pendingItemIds.has(id)) return;
 
 		const nowIso = new Date().toISOString();
+		mutationEpoch++;
+		const myEpoch = mutationEpoch;
+		pendingMutations++;
+		pendingItemIds.add(id);
+		inboxError = '';
+
 		inboxNotifications = inboxNotifications.map((item) =>
 			item.id === id ? { ...item, readAt: nowIso } : item
 		);
 		unreadCount = Math.max(0, unreadCount - 1);
 
+		let succeeded = false;
+		let serverUnreadCount: number | undefined;
 		try {
 			const response = await fetch('/api/notifications/inbox', {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ id })
 			});
-			if (response.ok) {
-				const data = (await response.json()) as { unreadCount?: number };
-				if (typeof data.unreadCount === 'number') {
-					unreadCount = data.unreadCount;
-				}
+			if (!response.ok) {
+				throw new Error('Failed to mark notification as read');
 			}
+			const data = (await response.json()) as { unreadCount?: number };
+			if (typeof data.unreadCount === 'number') {
+				serverUnreadCount = data.unreadCount;
+			}
+			succeeded = true;
 		} catch {
-			// Ignore transient error; next open resyncs state from server.
+			// Restore unread state for this item so the user can retry directly.
+			inboxNotifications = inboxNotifications.map((item) =>
+				item.id === id ? { ...item, readAt: null } : item
+			);
+			unreadCount += 1;
+			inboxError = 'Could not update notification. Please try again.';
+			toast.error(inboxError);
+		} finally {
+			pendingItemIds.delete(id);
+			pendingMutations = Math.max(0, pendingMutations - 1);
+		}
+
+		// Only apply server unreadCount if no newer mutation ran and nothing is in flight.
+		if (
+			succeeded &&
+			typeof serverUnreadCount === 'number' &&
+			myEpoch === mutationEpoch &&
+			pendingMutations === 0
+		) {
+			unreadCount = serverUnreadCount;
 		}
 	}
 
 	async function clearAllNotifications() {
 		notificationManager.dismissAllNotifications();
 
-		if (unreadCount === 0) return;
+		// Serialize bulk mutations against pending item mutations so rollback counts cannot drift.
+		if (pendingMutations > 0 || isBulkMutating || unreadCount === 0) return;
 
+		const affectedIds = new Set(
+			inboxNotifications.filter((item) => !item.readAt).map((item) => item.id)
+		);
+		const previousUnreadCount = unreadCount;
 		const nowIso = new Date().toISOString();
+
+		mutationEpoch++;
+		const myEpoch = mutationEpoch;
+		pendingMutations++;
+		isBulkMutating = true;
+		inboxError = '';
+
 		inboxNotifications = inboxNotifications.map((item) =>
 			item.readAt ? item : { ...item, readAt: nowIso }
 		);
 		unreadCount = 0;
 
+		let succeeded = false;
+		let serverUnreadCount: number | undefined;
 		try {
-			await fetch('/api/notifications/inbox', {
+			const response = await fetch('/api/notifications/inbox', {
 				method: 'PATCH',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ markAllRead: true })
 			});
+			if (!response.ok) {
+				throw new Error('Failed to mark notifications as read');
+			}
+			const data = (await response.json()) as { unreadCount?: number };
+			if (typeof data.unreadCount === 'number') {
+				serverUnreadCount = data.unreadCount;
+			}
+			succeeded = true;
 		} catch {
-			// Ignore transient error; next open resyncs state from server.
+			// Restore optimistic read items and badge count so Mark all read stays actionable.
+			inboxNotifications = inboxNotifications.map((item) =>
+				affectedIds.has(item.id) ? { ...item, readAt: null } : item
+			);
+			unreadCount = previousUnreadCount;
+			inboxError = 'Could not mark notifications as read. Please try again.';
+			toast.error(inboxError);
+		} finally {
+			isBulkMutating = false;
+			pendingMutations = Math.max(0, pendingMutations - 1);
+		}
+
+		if (
+			succeeded &&
+			typeof serverUnreadCount === 'number' &&
+			myEpoch === mutationEpoch &&
+			pendingMutations === 0
+		) {
+			unreadCount = serverUnreadCount;
 		}
 	}
 
@@ -192,11 +284,25 @@
 			<div class="flex items-center justify-between border-b border-border/80 px-2.5 py-2">
 				<h3 class="text-sm font-semibold">Notifications</h3>
 				{#if unreadCount > 0 || localNotifications.length > 0}
-					<Button variant="ghost" size="sm" on:click={clearAllNotifications}>
+					<Button
+						variant="ghost"
+						size="sm"
+						disabled={pendingMutations > 0}
+						on:click={clearAllNotifications}
+					>
 						Mark all read
 					</Button>
 				{/if}
 			</div>
+
+			{#if inboxError}
+				<div
+					role="alert"
+					class="mx-1.5 mt-2 rounded-lg border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs font-medium text-destructive"
+				>
+					{inboxError}
+				</div>
+			{/if}
 
 			<div class="max-h-96 space-y-2 overflow-y-auto p-1.5">
 				{#if !inAppEnabled}
@@ -236,9 +342,10 @@
 								{#if isUnread}
 									<button
 										type="button"
+										disabled={isBulkMutating}
 										onclick={() => markInboxRead(item.id)}
 										aria-label={`Mark "${item.title}" as read`}
-										class="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+										class="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 									>
 										<Check class="h-3 w-3" />
 										Read

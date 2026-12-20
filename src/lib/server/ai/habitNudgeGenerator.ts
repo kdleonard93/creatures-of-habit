@@ -137,12 +137,18 @@ export function buildHabitNudgeMessages(input: HabitNudgeInput): AiMessage[] {
 		'Guidelines:',
 		'- Write one distinct nudge for each habitIndex in <stale_habits>.',
 		'- Never guilt-trip or scold; emphasize a fresh start, small momentum, and adventuring together.',
+		'- Only invite a check-in today when the habit says due today; if it is not scheduled today, encourage planning for its next scheduled date instead.',
 		'- Keep title concise (under 70 characters) and body to 1 to 2 crisp sentences (under 220 characters).'
 	].join('\n');
 
 	const habitLines = input.staleHabits.map((h, index) => {
 		const missedLabel = h.missedOccurrences === 1 ? '1 missed session' : `${h.missedOccurrences} missed sessions`;
-		return `Index ${index}: "${sanitizeHabitTitle(h.title)}" (frequency: ${h.frequency}, difficulty: ${h.difficulty}, ${missedLabel})`;
+		const timingLabel = h.isScheduledToday
+			? 'due today'
+			: h.nextScheduledDate
+				? `not scheduled today, next scheduled on ${h.nextScheduledDate}`
+				: 'not scheduled today';
+		return `Index ${index}: "${sanitizeHabitTitle(h.title)}" (frequency: ${h.frequency}, difficulty: ${h.difficulty}, ${missedLabel}, ${timingLabel})`;
 	});
 
 	const userPrompt = [
@@ -176,12 +182,18 @@ export function buildFallbackHabitNudges(input: HabitNudgeInput): GeneratedHabit
 				? '1 scheduled check-in'
 				: `${h.missedOccurrences} scheduled check-ins`;
 
+		const invitation = h.isScheduledToday
+			? 'Jump back in today for a fresh streak and bonus XP.'
+			: h.nextScheduledDate
+				? `Plan ahead for your next scheduled session on ${h.nextScheduledDate} to start a fresh streak.`
+				: 'Jump back in on your next scheduled day to start a fresh streak.';
+
 		return {
 			habitId: h.habitId,
 			habitTitle: h.title,
 			missedOccurrences: h.missedOccurrences,
 			title: `${creatureName} checks in on ${safeTitle}`,
-			body: `It has been ${missedText} since your last check-in for "${safeTitle}". Jump back in today for a fresh streak and bonus XP.`
+			body: `It has been ${missedText} since your last check-in for "${safeTitle}". ${invitation}`
 		};
 	});
 }

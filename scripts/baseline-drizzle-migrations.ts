@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Client } from '@libsql/client';
 import { createScriptClient } from './lib/dbTarget';
 
 /**
@@ -10,17 +11,18 @@ import { createScriptClient } from './lib/dbTarget';
  * provisioned with `drizzle-kit push` or additive scripts so subsequent
  * `pnpm db:migrate[:remote]` runs only execute newer migrations.
  *
- * Uses the exact table schema, SHA-256 hash, and `created_at` (`when`) values
- * expected by `drizzle-orm` / `drizzle-kit migrate`.
+ * Requires an explicit `--through <tag>` cutoff AND validates the target
+ * database against the corresponding Drizzle snapshot (`migrations/meta/<idx>_snapshot.json`),
+ * checking every required table, column, nullable-column contract, and index
+ * before recording any migration.
  *
  * Targets the local database by default; pass --remote for Turso.
  * Dry-run is the default; pass --apply to execute.
- * Pass --through <tag> to stop at a specific migration tag.
  *
- *   pnpm db:baseline                                  # dry run (local)
- *   pnpm db:baseline -- --apply                       # execute (local)
- *   pnpm db:baseline -- --remote                      # dry run (Turso)
- *   pnpm db:baseline -- --remote --apply              # execute (Turso)
+ *   pnpm db:baseline -- --through 0001_overjoyed_scrambler                  # dry run (local)
+ *   pnpm db:baseline -- --through 0001_overjoyed_scrambler --apply          # execute (local)
+ *   pnpm db:baseline -- --remote --through 0001_overjoyed_scrambler         # dry run (Turso)
+ *   pnpm db:baseline -- --remote --through 0001_overjoyed_scrambler --apply # execute (Turso)
  */
 
 interface JournalEntry {
@@ -35,15 +37,143 @@ interface Journal {
 	entries: JournalEntry[];
 }
 
-function getArgValue(flag: string): string | null {
-	const index = process.argv.indexOf(flag);
-	if (index === -1 || index + 1 >= process.argv.length) return null;
-	return process.argv[index + 1];
+interface SnapshotColumn {
+	name: string;
+	type: string;
+	primaryKey: boolean;
+	notNull: boolean;
+}
+
+interface SnapshotIndex {
+	name: string;
+	columns: string[];
+	isUnique: boolean;
+}
+
+interface SnapshotTable {
+	name: string;
+	columns: Record<string, SnapshotColumn>;
+	indexes: Record<string, SnapshotIndex>;
+}
+
+interface DrizzleSnapshot {
+	tables: Record<string, SnapshotTable>;
+}
+
+interface LiveIndex {
+	name: string;
+	isUnique: boolean;
+	columns: string[];
+}
+
+function parseRequiredThroughTag(argv: string[]): string {
+	const index = argv.indexOf('--through');
+	if (index === -1) {
+		throw new Error(
+			'Missing required --through <migration_tag> cutoff. Example: pnpm db:baseline -- --through 0001_overjoyed_scrambler'
+		);
+	}
+	const value = argv[index + 1];
+	if (!value || value.startsWith('-')) {
+		throw new Error(
+			'Flag --through requires a migration tag value (for example: --through 0001_overjoyed_scrambler).'
+		);
+	}
+	return value;
+}
+
+async function getLiveTableIndexes(client: Client, tableName: string): Promise<LiveIndex[]> {
+	const list = await client.execute(`PRAGMA index_list("${tableName}")`);
+	const result: LiveIndex[] = [];
+
+	for (const row of list.rows) {
+		const idxName = String(row.name);
+		const isUnique = Number(row.unique) === 1;
+		const info = await client.execute(`PRAGMA index_info("${idxName}")`);
+		const columns = info.rows
+			.sort((a, b) => Number(a.seqno) - Number(b.seqno))
+			.map((col) => String(col.name));
+		result.push({ name: idxName, isUnique, columns });
+	}
+
+	return result;
+}
+
+function hasMatchingIndex(liveIndexes: LiveIndex[], expected: SnapshotIndex): boolean {
+	return liveIndexes.some((live) => {
+		if (expected.isUnique && !live.isUnique) {
+			return false;
+		}
+		if (live.name === expected.name) {
+			return true;
+		}
+		// Allow equivalent SQLite autoindexes or differently named indexes on the exact same columns
+		// so valid databases provisioned via `db:push` or inline UNIQUE constraints stay eligible.
+		if (live.columns.length !== expected.columns.length) {
+			return false;
+		}
+		return live.columns.every((col, idx) => col === expected.columns[idx]);
+	});
+}
+
+async function verifySnapshotApplied(
+	client: Client,
+	migrationsDir: string,
+	entry: JournalEntry
+): Promise<string[]> {
+	const snapshotName = `${String(entry.idx).padStart(4, '0')}_snapshot.json`;
+	const snapshotPath = join(migrationsDir, 'meta', snapshotName);
+	const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8')) as DrizzleSnapshot;
+
+	const problems: string[] = [];
+
+	for (const table of Object.values(snapshot.tables)) {
+		const info = await client.execute(`PRAGMA table_info("${table.name}")`);
+		if (info.rows.length === 0) {
+			problems.push(`missing table "${table.name}"`);
+			continue;
+		}
+
+		const liveColumns = new Map<string, { notNull: boolean }>();
+		for (const row of info.rows) {
+			liveColumns.set(String(row.name), { notNull: Number(row.notnull) === 1 });
+		}
+
+		for (const col of Object.values(table.columns)) {
+			const live = liveColumns.get(col.name);
+			if (!live) {
+				problems.push(`missing column "${table.name}.${col.name}"`);
+				continue;
+			}
+			// Enforce nullable-column contract (for example quest_date and quest outcome columns
+			// must be nullable so rollback / static fallback writes remain valid).
+			if (!col.notNull && live.notNull) {
+				problems.push(
+					`column "${table.name}.${col.name}" is NOT NULL but snapshot requires nullable`
+				);
+			}
+		}
+
+		const expectedIndexes = Object.values(table.indexes ?? {});
+		if (expectedIndexes.length > 0) {
+			const liveIndexes = await getLiveTableIndexes(client, table.name);
+			for (const idx of expectedIndexes) {
+				if (!hasMatchingIndex(liveIndexes, idx)) {
+					const kind = idx.isUnique ? 'unique index' : 'index';
+					problems.push(
+						`missing ${kind} "${idx.name}" on "${table.name}(${idx.columns.join(', ')})"`
+					);
+				}
+			}
+		}
+	}
+
+	return problems;
 }
 
 async function main() {
 	const apply = process.argv.includes('--apply');
-	const throughTag = getArgValue('--through');
+	const throughTag = parseRequiredThroughTag(process.argv);
 	const migrationsDir = join(process.cwd(), 'migrations');
 
 	const journal = JSON.parse(
@@ -53,13 +183,17 @@ async function main() {
 	const selectedEntries: JournalEntry[] = [];
 	for (const entry of journal.entries) {
 		selectedEntries.push(entry);
-		if (throughTag && entry.tag === throughTag) {
+		if (entry.tag === throughTag) {
 			break;
 		}
 	}
 
-	if (throughTag && !selectedEntries.some((entry) => entry.tag === throughTag)) {
-		throw new Error(`Migration tag "${throughTag}" not found in migrations/meta/_journal.json`);
+	const cutoffEntry = selectedEntries.find((entry) => entry.tag === throughTag);
+	if (!cutoffEntry) {
+		const available = journal.entries.map((e) => e.tag).join(', ');
+		throw new Error(
+			`Migration tag "${throughTag}" not found in migrations/meta/_journal.json. Available: ${available}`
+		);
 	}
 
 	const planned = selectedEntries.map((entry) => {
@@ -73,6 +207,15 @@ async function main() {
 	});
 
 	const { client } = createScriptClient();
+
+	// Verify the target DB satisfies the full cumulative Drizzle snapshot at the chosen cutoff.
+	const problems = await verifySnapshotApplied(client, migrationsDir, cutoffEntry);
+	if (problems.length > 0) {
+		client.close();
+		throw new Error(
+			`Refusing to baseline through "${cutoffEntry.tag}"; target database does not match snapshot:\n  - ${problems.join('\n  - ')}\nPass an earlier --through tag or run pnpm db:migrate instead.`
+		);
+	}
 
 	const tableCheck = await client.execute(
 		"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'"
@@ -101,10 +244,14 @@ async function main() {
 
 	console.log(`${apply ? 'Applying' : 'Dry run (pass --apply to execute)'}:`);
 	if (!tableExists) {
-		console.log('  CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)');
+		console.log(
+			'  CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)'
+		);
 	}
 	for (const item of toInsert) {
-		console.log(`  record ${item.tag} (created_at=${item.createdAt}, hash=${item.hash.slice(0, 12)}...)`);
+		console.log(
+			`  record ${item.tag} (created_at=${item.createdAt}, hash=${item.hash.slice(0, 12)}...)`
+		);
 	}
 
 	if (apply) {
@@ -125,6 +272,6 @@ async function main() {
 }
 
 main().catch((error) => {
-	console.error(error);
+	console.error(error instanceof Error ? error.message : error);
 	process.exit(1);
 });

@@ -4,7 +4,9 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import {
 	addDays,
 	getDateOnlyInTimeZone,
+	getNextScheduledDate,
 	getPreviousScheduledDate,
+	isScheduledOn,
 	type HabitFrequencyName,
 	type HabitSchedule
 } from '$lib/shared/streaks/schedule';
@@ -24,6 +26,8 @@ export interface StaleHabit {
 	missedOccurrences: number;
 	lastCompletedAt: string | null;
 	previousScheduledDate: string;
+	isScheduledToday: boolean;
+	nextScheduledDate: string | null;
 }
 
 const DEFAULT_MAX_LOOKBACK_DAYS = 60;
@@ -213,6 +217,13 @@ export async function getStaleHabitsForUser(
 		});
 
 		if (evaluation.isStale && evaluation.previousScheduledDate) {
+			const scheduledToday = isScheduledOn(today, schedule);
+			const nextScheduledDate = scheduledToday ? today : getNextScheduledDate(today, schedule);
+			const boundedNextScheduled =
+				nextScheduledDate && h.endDate && nextScheduledDate > h.endDate.slice(0, 10)
+					? null
+					: nextScheduledDate;
+
 			staleHabits.push({
 				habitId: h.id,
 				title: h.title,
@@ -220,7 +231,9 @@ export async function getStaleHabitsForUser(
 				frequency,
 				missedOccurrences: evaluation.missedOccurrences,
 				lastCompletedAt,
-				previousScheduledDate: evaluation.previousScheduledDate
+				previousScheduledDate: evaluation.previousScheduledDate,
+				isScheduledToday: scheduledToday,
+				nextScheduledDate: boundedNextScheduled
 			});
 		}
 	}

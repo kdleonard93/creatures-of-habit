@@ -18,12 +18,13 @@ const EXPECTED: Record<string, string[]> = {
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
 	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
-	notification: ['user_id', 'type', 'habit_id', 'title', 'body', 'read_at']
+	notification: ['user_id', 'type', 'habit_id', 'dedupe_key', 'title', 'body', 'read_at']
 };
 
 const REQUIRED_INDEXES = [
 	'unique_habit_completion_day',
 	'unique_user_quest_date',
+	'notification_dedupe_key_unique',
 	'idx_notification_user_read'
 ];
 

@@ -214,4 +214,37 @@ describe('settings/+page.server.ts', () => {
 		expect(rows[0].inAppNotifications).toBe(1);
 		expect(rows[0].reminderNotifications).toBe(1);
 	});
+
+	it('updateNotifications preserves an existing inAppNotifications opt-out when the field is omitted', async () => {
+		const user = await seedUser(testDb.db);
+		await testDb.db.insert(userPreferences).values({
+			userId: user.id,
+			emailNotifications: 0,
+			pushNotifications: 0,
+			inAppNotifications: 0,
+			reminderNotifications: 1
+		});
+
+		// Simulates a pre-deploy client tab submitting without the inAppNotifications field.
+		const res = await actions.updateNotifications(
+			createFormRequestEvent({
+				method: 'POST',
+				url: '/settings',
+				user,
+				fields: {
+					emailNotifications: 'true',
+					pushNotifications: 'false',
+					reminderNotifications: 'true'
+				}
+			}) as never
+		);
+		expect(res).toMatchObject({ success: true });
+
+		const [updated] = await testDb.db
+			.select()
+			.from(userPreferences)
+			.where(eq(userPreferences.userId, user.id));
+		expect(updated.emailNotifications).toBe(1);
+		expect(updated.inAppNotifications).toBe(0);
+	});
 });

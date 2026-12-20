@@ -29,7 +29,7 @@ pnpm db:migrate
 
 5. Run the test suite. Tests replay the real migration chain into throwaway databases via `src/tests/db/test-db.ts`, so a broken migration fails there.
 
-Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), and `migrations/0002_loving_brother_voodoo.sql` (`notification` inbox table and indexes). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
+Current migrations: `migrations/0000_boring_toxin.sql` (baseline), `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns), and `migrations/0002_sleepy_blazing_skull.sql` (`notification` inbox table with `dedupe_key` and indexes). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
 
 ## Preview / production workflow
 

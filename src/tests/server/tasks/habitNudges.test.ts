@@ -8,7 +8,7 @@ import {
 	runHabitNudgesTask
 } from '$lib/server/tasks/habitNudges';
 import { TaskScheduler } from '$lib/server/tasks/scheduler';
-import { notification, userPreferences } from '$lib/server/db/schema';
+import { habitCompletion, notification, userPreferences } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import type { EmailOptions, EmailProvider } from '$lib/types';
 
@@ -139,13 +139,18 @@ describe('habitNudges scheduler task (real DB)', () => {
 		expect(sent[0].to).toBe('chicago@example.com');
 		expect(sent[0].html).toContain('Time for a quick comeback');
 
-		// Verify DB rows
+		// Verify DB rows (1 unread in-app nudge + 1 email delivery marker)
 		const chicagoRows = await testDb.db
 			.select()
 			.from(notification)
 			.where(eq(notification.userId, chicagoEmailUser.id));
-		expect(chicagoRows).toHaveLength(1);
-		expect(chicagoRows[0].readAt).toBeNull();
+		const chicagoInApp = chicagoRows.filter((row) => row.type === 'habit_nudge');
+		const chicagoEmail = chicagoRows.filter((row) => row.type === 'habit_nudge_email');
+		expect(chicagoInApp).toHaveLength(1);
+		expect(chicagoInApp[0].readAt).toBeNull();
+		expect(chicagoEmail).toHaveLength(1);
+		expect(chicagoEmail[0].readAt).not.toBeNull();
+		expect(JSON.parse(chicagoEmail[0].body)).toMatchObject({ status: 'sent' });
 
 		const mutedRows = await testDb.db
 			.select()
@@ -203,11 +208,188 @@ describe('habitNudges scheduler task (real DB)', () => {
 			.select()
 			.from(notification)
 			.where(eq(notification.userId, emailOnlyUser.id));
+		expect(row.type).toBe('habit_nudge_email');
 		expect(row.readAt).not.toBeNull();
 
 		const second = await runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: provider });
 		expect(second.usersNudged).toBe(0);
 		expect(sent).toHaveLength(1);
+	});
+
+	it('releases the daily email claim when sendEmail fails so retries succeed without duplicating inbox rows', async () => {
+		const now = new Date('2026-06-15T18:00:00Z');
+
+		const emailOnlyUser = await seedUser(testDb.db, {
+			email: 'retry-email@example.com',
+			username: 'retryemail',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		await seedHabit(testDb.db, emailOnlyUser.id, { title: 'Evening Walk', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: emailOnlyUser.id,
+			emailNotifications: 1,
+			inAppNotifications: 0,
+			reminderNotifications: 1
+		});
+
+		const dualChannelUser = await seedUser(testDb.db, {
+			email: 'retry-dual@example.com',
+			username: 'retrydual',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		await seedHabit(testDb.db, dualChannelUser.id, { title: 'Read 10 Pages', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: dualChannelUser.id,
+			emailNotifications: 1,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+
+		let shouldFail = true;
+		const sent: EmailOptions[] = [];
+		const flakyProvider: EmailProvider = {
+			sendEmail: vi.fn(async (options: EmailOptions) => {
+				if (shouldFail) {
+					return { success: false, error: 'Resend 503' };
+				}
+				sent.push(options);
+				return { success: true };
+			})
+		};
+
+		// First run: email fails. Email-only user is NOT marked nudged; dual user gets in-app only.
+		const run1 = await runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: flakyProvider });
+		expect(run1.emailsSent).toBe(0);
+		expect(run1.usersNudged).toBe(1); // Only dualChannelUser (via in-app)
+		expect(run1.notificationsCreated).toBe(1);
+
+		const emailOnlyRowsAfterFail = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.userId, emailOnlyUser.id));
+		expect(emailOnlyRowsAfterFail).toHaveLength(0);
+
+		// Second run: email recovers. Both users receive their email, and dual user gets NO duplicate in-app row.
+		shouldFail = false;
+		const run2 = await runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: flakyProvider });
+		expect(run2.emailsSent).toBe(2);
+		expect(run2.notificationsCreated).toBe(0);
+		expect(sent.map((s) => s.to).sort()).toEqual([
+			'retry-dual@example.com',
+			'retry-email@example.com'
+		]);
+
+		const dualInAppRows = (
+			await testDb.db.select().from(notification).where(eq(notification.userId, dualChannelUser.id))
+		).filter((r) => r.type === 'habit_nudge');
+		expect(dualInAppRows).toHaveLength(1);
+	});
+
+	it('prevents duplicate notifications and emails when two scheduler processes run concurrently', async () => {
+		const now = new Date('2026-06-15T18:00:00Z');
+		const owner = await seedUser(testDb.db, {
+			email: 'race@example.com',
+			username: 'raceuser',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		await seedHabit(testDb.db, owner.id, { title: 'Race Habit', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: owner.id,
+			emailNotifications: 1,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+
+		const { provider, sent } = createMockEmailProvider();
+
+		await Promise.all([
+			runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: provider }),
+			runHabitNudgesTask({ now, nudgeHour: 18, emailProvider: provider })
+		]);
+
+		const inAppRows = (
+			await testDb.db.select().from(notification).where(eq(notification.userId, owner.id))
+		).filter((r) => r.type === 'habit_nudge');
+		expect(inAppRows).toHaveLength(1);
+		expect(sent).toHaveLength(1);
+	});
+
+	it('skips nudging a habit completed while AI generation was in flight', async () => {
+		const now = new Date('2026-06-15T18:00:00Z');
+		const owner = await seedUser(testDb.db, {
+			email: 'completed-midflight@example.com',
+			username: 'midflightuser',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		const staleHabit = await seedHabit(testDb.db, owner.id, {
+			title: 'Evening Walk',
+			startDate: '2026-06-01'
+		});
+		await testDb.db.insert(userPreferences).values({
+			userId: owner.id,
+			emailNotifications: 1,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+
+		const { provider, sent } = createMockEmailProvider();
+
+		const fetchCompletingHabit = vi.fn().mockImplementation(async () => {
+			// User completes the habit while the AI call is still running
+			await testDb.db.insert(habitCompletion).values({
+				habitId: staleHabit.id,
+				userId: owner.id,
+				completedAt: '2026-06-15',
+				experienceEarned: 10
+			});
+			return new Response(
+				JSON.stringify({
+					model: 'deepseek/deepseek-v4.1-flash-1214',
+					provider: 'Morph',
+					choices: [
+						{
+							message: {
+								content: JSON.stringify({
+									nudges: [
+										{
+											habitIndex: 0,
+											title: 'Go for a walk',
+											body: 'You missed a few days, come take a short walk today.'
+										}
+									]
+								})
+							}
+						}
+					],
+					usage: { prompt_tokens: 180, completion_tokens: 60, total_tokens: 240, cost: 0.00007 }
+				}),
+				{ status: 200 }
+			);
+		});
+
+		const summary = await runHabitNudgesTask({
+			now,
+			nudgeHour: 18,
+			emailProvider: provider,
+			aiOptions: {
+				config: { apiKey: 'sk-or-test' },
+				fetchImpl: fetchCompletingHabit as unknown as typeof fetch
+			}
+		});
+
+		expect(summary.usersNudged).toBe(0);
+		expect(summary.notificationsCreated).toBe(0);
+		expect(summary.emailsSent).toBe(0);
+		expect(sent).toHaveLength(0);
+		const rows = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.userId, owner.id));
+		expect(rows).toHaveLength(0);
 	});
 
 	it('escapes HTML in digest emails and builds PII-free PostHog nudge funnel events', () => {
@@ -233,7 +415,7 @@ describe('habitNudges scheduler task (real DB)', () => {
 			nudgeCount: 2,
 			source: 'ai',
 			emailSent: true,
-			inAppEnabled: true,
+			inAppDelivered: true,
 			maxMissedOccurrences: 4,
 			habitIds: ['h-1', 'h-2']
 		});

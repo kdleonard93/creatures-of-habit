@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { z } from 'zod';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { notification, userPreferences } from '$lib/server/db/schema';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
@@ -25,7 +25,13 @@ async function getUnreadCount(userId: string): Promise<number> {
 	const [row] = await db
 		.select({ count: sql<number>`count(*)` })
 		.from(notification)
-		.where(and(eq(notification.userId, userId), isNull(notification.readAt)));
+		.where(
+			and(
+				eq(notification.userId, userId),
+				ne(notification.type, 'habit_nudge_email'),
+				isNull(notification.readAt)
+			)
+		);
 	return Number(row?.count ?? 0);
 }
 
@@ -60,7 +66,12 @@ export const GET: RequestHandler = async (event) => {
 				createdAt: notification.createdAt
 			})
 			.from(notification)
-			.where(eq(notification.userId, session.user.id))
+			.where(
+				and(
+					eq(notification.userId, session.user.id),
+					ne(notification.type, 'habit_nudge_email')
+				)
+			)
 			.orderBy(
 				sql`CASE WHEN ${notification.readAt} IS NULL THEN 0 ELSE 1 END`,
 				desc(notification.createdAt)
@@ -114,7 +125,13 @@ export const PATCH: RequestHandler = async (event) => {
 			const updatedRows = await db
 				.update(notification)
 				.set({ readAt: nowIso })
-				.where(and(eq(notification.userId, session.user.id), isNull(notification.readAt)))
+				.where(
+					and(
+						eq(notification.userId, session.user.id),
+						ne(notification.type, 'habit_nudge_email'),
+						isNull(notification.readAt)
+					)
+				)
 				.returning({
 					id: notification.id,
 					type: notification.type,
@@ -147,7 +164,13 @@ export const PATCH: RequestHandler = async (event) => {
 				readAt: notification.readAt
 			})
 			.from(notification)
-			.where(and(eq(notification.id, targetId), eq(notification.userId, session.user.id)))
+			.where(
+				and(
+					eq(notification.id, targetId),
+					eq(notification.userId, session.user.id),
+					ne(notification.type, 'habit_nudge_email')
+				)
+			)
 			.limit(1);
 
 		if (!existing) {

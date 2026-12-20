@@ -349,10 +349,11 @@ export const notification = sqliteTable('notification', {
         .notNull()
         .references(() => user.id, { onDelete: 'cascade' }),
     type: text('type', {
-        enum: ['habit_nudge', 'reminder', 'achievement', 'system']
+        enum: ['habit_nudge', 'habit_nudge_email', 'reminder', 'achievement', 'system']
     }).notNull(),
     habitId: text('habit_id')
         .references(() => habit.id, { onDelete: 'set null' }),
+    dedupeKey: text('dedupe_key').unique(),
     title: text('title').notNull(),
     body: text('body').notNull(),
     readAt: text('read_at'),

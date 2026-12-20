@@ -10,7 +10,7 @@ import {
     dailyHabitTracker,
     notification
 } from '$lib/server/db/schema';
-import { eq, and, desc } from 'drizzle-orm';
+import { eq, and, desc, inArray } from 'drizzle-orm';
 import { calculateHabitXp, getLevelFromXp } from '$lib/server/xp';
 import {
 	isScheduledOn,
@@ -212,35 +212,62 @@ export const POST: RequestHandler = async (event) => {
             return { completion, experienceEarned, newLevel, previousLevel };
         });
 
-        // Funnel tracking: tag completion with whether the user received a habit nudge
-        // for this habit within the last 24 hours. Best-effort so analytics never block completion.
+        // Funnel tracking: tag completion with whether the user had a delivered habit
+        // nudge (in-app row or succeeded email digest) for this habit within 24 hours.
+        // Best-effort so analytics never block completion.
         try {
-            const [recentNudge] = await db
-                .select({ id: notification.id, createdAt: notification.createdAt })
+            const recentNudges = await db
+                .select({
+                    id: notification.id,
+                    type: notification.type,
+                    habitId: notification.habitId,
+                    body: notification.body,
+                    createdAt: notification.createdAt
+                })
                 .from(notification)
                 .where(
                     and(
                         eq(notification.userId, userId),
-                        eq(notification.habitId, habitData.id),
-                        eq(notification.type, 'habit_nudge')
+                        inArray(notification.type, ['habit_nudge', 'habit_nudge_email'])
                     )
                 )
                 .orderBy(desc(notification.createdAt))
-                .limit(1);
+                .limit(15);
 
-            let nudgedWithin24h = false;
+            let matchedNudgeId: string | undefined;
             let hoursSinceNudge: number | undefined;
-            if (recentNudge) {
-                const nudgeTime = parseSqliteUtcTimestamp(recentNudge.createdAt);
-                if (nudgeTime) {
-                    const diffHours = (Date.now() - nudgeTime.getTime()) / (1000 * 60 * 60);
-                    if (diffHours >= 0 && diffHours <= 24) {
-                        nudgedWithin24h = true;
-                        hoursSinceNudge = Number(diffHours.toFixed(1));
+            for (const row of recentNudges) {
+                const nudgeTime = parseSqliteUtcTimestamp(row.createdAt);
+                if (!nudgeTime) continue;
+                const diffHours = (Date.now() - nudgeTime.getTime()) / (1000 * 60 * 60);
+                if (diffHours < 0 || diffHours > 24) continue;
+
+                let matchesHabit = false;
+                if (row.type === 'habit_nudge' && row.habitId === habitData.id) {
+                    matchesHabit = true;
+                } else if (row.type === 'habit_nudge_email') {
+                    try {
+                        const meta = JSON.parse(row.body) as { status?: unknown; habitIds?: unknown };
+                        if (
+                            meta.status === 'sent' &&
+                            Array.isArray(meta.habitIds) &&
+                            meta.habitIds.includes(habitData.id)
+                        ) {
+                            matchesHabit = true;
+                        }
+                    } catch {
+                        // Ignore non-JSON marker body.
                     }
+                }
+
+                if (matchesHabit) {
+                    matchedNudgeId = row.id;
+                    hoursSinceNudge = Number(diffHours.toFixed(1));
+                    break;
                 }
             }
 
+            const nudgedWithin24h = Boolean(matchedNudgeId);
             captureServerEvent(
                 'habit_completed',
                 {
@@ -250,8 +277,8 @@ export const POST: RequestHandler = async (event) => {
                     new_level: result.newLevel,
                     leveled_up: result.newLevel > result.previousLevel,
                     nudged_within_24h: nudgedWithin24h,
-                    ...(nudgedWithin24h && recentNudge
-                        ? { nudge_id: recentNudge.id, hours_since_nudge: hoursSinceNudge }
+                    ...(nudgedWithin24h && matchedNudgeId
+                        ? { nudge_id: matchedNudgeId, hours_since_nudge: hoursSinceNudge }
                         : {})
                 },
                 userId

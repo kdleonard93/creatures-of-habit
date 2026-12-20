@@ -67,6 +67,16 @@ describe('/api/notifications/inbox (real handlers)', () => {
 				createdAt: '2026-06-15 09:00:00'
 			},
 			{
+				userId: owner.id,
+				type: 'habit_nudge_email',
+				habitId: null,
+				dedupeKey: `habit_nudge_email:${owner.id}:2026-06-15`,
+				title: 'Internal email marker',
+				body: JSON.stringify({ habitIds: [habitRow.id] }),
+				readAt: '2026-06-15T18:00:00.000Z',
+				createdAt: '2026-06-15 18:00:00'
+			},
+			{
 				userId: other.id,
 				type: 'habit_nudge',
 				habitId: null,

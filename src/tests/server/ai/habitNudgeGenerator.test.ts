@@ -24,16 +24,20 @@ function sampleInput(): HabitNudgeInput {
 				frequency: 'daily',
 				missedOccurrences: 3,
 				lastCompletedAt: '2026-06-10',
-				previousScheduledDate: '2026-06-13'
+				previousScheduledDate: '2026-06-13',
+				isScheduledToday: true,
+				nextScheduledDate: '2026-06-14'
 			},
 			{
 				habitId: 'h-2',
 				title: 'Read 20 Pages',
 				difficulty: 'easy',
-				frequency: 'daily',
+				frequency: 'weekly',
 				missedOccurrences: 2,
-				lastCompletedAt: '2026-06-11',
-				previousScheduledDate: '2026-06-13'
+				lastCompletedAt: '2026-06-01',
+				previousScheduledDate: '2026-06-08',
+				isScheduledToday: false,
+				nextScheduledDate: '2026-06-15'
 			}
 		]
 	};
@@ -149,6 +153,11 @@ describe('habitNudgeGenerator', () => {
 		expect(fallback[0].habitId).toBe('h-1');
 		expect(fallback[0].title).toContain('Alden');
 		expect(fallback[0].body).toContain('3 scheduled check-ins');
+		expect(fallback[0].body).toContain('today');
+		// Weekly habit not scheduled today must not invite a check-in "today"
+		expect(fallback[1].habitId).toBe('h-2');
+		expect(fallback[1].body).not.toMatch(/\btoday\b/i);
+		expect(fallback[1].body).toContain('2026-06-15');
 
 		const event = buildHabitNudgeAiAnalyticsEvent({
 			traceId: 'nudge-trace-1',
