@@ -13,7 +13,7 @@ import {
 	questInstances
 } from '$lib/server/db/schema';
 import { eq, and, inArray, sql, gte, lte } from 'drizzle-orm';
-import { ensureDailyTrackerEntries, getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
+import { getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
 import { getHabitStatus } from '$lib/utils/habitStatus';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -196,9 +196,7 @@ export const load: PageServerLoad = async ({ locals }) => {
             };
         });
 
-        await ensureDailyTrackerEntries(session.user.id, timeZone);
-        
-        // Get daily progress stats from the tracker
+        // Get daily progress stats from the tracker (syncs today's due-habit entries internally)
         const progressStats = await getDailyProgressStats(session.user.id, timeZone);
 
         const bestActiveStreak = habitsWithCompletions.reduce(
