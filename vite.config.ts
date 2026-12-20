@@ -34,7 +34,11 @@ export default defineConfig({
 			TURSO_AUTH_TOKEN: '',
 			DATABASE_URL: '',
 			LOCAL_DATABASE_URL: 'file:./local-test.db',
-			TRUST_PROXY: 'false'
+			TRUST_PROXY: 'false',
+			OPENROUTER_API_KEY: '',
+			AI_MODEL: '',
+			AI_BASE_URL: '',
+			AI_REASONING_EFFORT: ''
 		},
 		server: {
 			deps: {

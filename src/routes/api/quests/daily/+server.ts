@@ -12,7 +12,9 @@ export const GET: RequestHandler = async (event) => {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const quest = await getDailyQuest(session.user.id);
+        const quest = await getDailyQuest(session.user.id, {
+            timeZone: session.user.timezone
+        });
         
         return json(quest);
     } catch (error) {

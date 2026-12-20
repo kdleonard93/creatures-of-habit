@@ -94,16 +94,22 @@ export function captureServerEvent(
 	const ph = getPostHogServer();
 	if (!ph) return;
 
+	const payload = {
+		distinctId: distinctId ?? `server_${crypto.randomUUID()}`,
+		event: eventName,
+		properties: {
+			...baseProperties(),
+			...properties,
+			...(distinctId ? {} : { $process_person_profile: false })
+		}
+	};
+
 	try {
-		ph.capture({
-			distinctId: distinctId ?? `server_${crypto.randomUUID()}`,
-			event: eventName,
-			properties: {
-				...baseProperties(),
-				...properties,
-				...(distinctId ? {} : { $process_person_profile: false })
-			}
-		});
+		if (eventName.startsWith('$ai_') && typeof ph.captureAi === 'function') {
+			ph.captureAi(payload);
+		} else {
+			ph.capture(payload);
+		}
 	} catch (captureError) {
 		console.error('PostHog capture failed:', captureError);
 	}

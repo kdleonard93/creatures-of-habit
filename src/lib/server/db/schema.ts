@@ -161,6 +161,7 @@ export const questInstances = sqliteTable('quest_instances', {
         .references(() => user.id, { onDelete: 'cascade' }),
     templateId: text('template_id')
         .references(() => questTemplates.id, { onDelete: 'cascade' }),
+    questDate: text('quest_date'),
     title: text('title').notNull(),
     description: text('description').notNull(),
     narrative: text('narrative').notNull(), // Generated story text
@@ -180,6 +181,7 @@ export const questInstances = sqliteTable('quest_instances', {
     return {
         userStatusIdx: index('idx_quest_instances_user_status').on(table.userId, table.status),
         userCreatedIdx: index('idx_quest_instances_user_created').on(table.userId, table.createdAt),
+        uniqueUserQuestDate: unique('unique_user_quest_date').on(table.userId, table.questDate),
     };
 });
 
@@ -192,6 +194,8 @@ export const questQuestions = sqliteTable('quest_questions', {
     questionText: text('question_text').notNull(),
     choiceA: text('choice_a').notNull(),
     choiceB: text('choice_b').notNull(),
+    choiceAOutcome: text('choice_a_outcome'),
+    choiceBOutcome: text('choice_b_outcome'),
     correctChoice: text('correct_choice', { 
         enum: ['A', 'B'] 
     }).notNull(),

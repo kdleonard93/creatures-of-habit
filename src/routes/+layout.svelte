@@ -8,6 +8,7 @@
 	import { browser } from '$app/environment';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
+	import { syncBrowserTimeZone } from '$lib/client/timezone';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
@@ -26,26 +27,16 @@
 	});
 
 	$effect(() => {
-		// Sync the browser's IANA time zone to the server once so scheduling and
-		// the daily tracker use the user's local day. Fire and forget: an ignored
-		// failure is retried on the next full load. See C-3.
+		// Sync the browser's IANA time zone to the server once so scheduling,
+		// daily quests, and the daily tracker use the user's local day.
+		// Pages like /quests await the same shared promise before loading. See C-3.
 		if (!browser || timezoneSyncAttempted) return;
 
 		const user = data.user;
 		if (!user) return;
 
 		timezoneSyncAttempted = true;
-
-		const browserTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		if (!browserTimeZone || browserTimeZone === user.timezone) return;
-
-		void fetch('/api/user/timezone', {
-			method: 'POST',
-			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ timezone: browserTimeZone })
-		}).catch(() => {
-			// Best effort only; the next load retries the sync.
-		});
+		void syncBrowserTimeZone(user.timezone);
 	});
 </script>
 

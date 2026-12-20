@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
 import { questInstances, questQuestions } from '$lib/server/db/schema';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { captureServerException } from '$lib/server/observability';
 
 export const GET: RequestHandler = async (event) => {
@@ -36,11 +36,12 @@ export const GET: RequestHandler = async (event) => {
             return json({ error: 'Quest not found' }, { status: 404 });
         }
 
-        // Get all questions for this quest
+        // Get all questions for this quest in question order
         const questions = await db
             .select()
             .from(questQuestions)
-            .where(eq(questQuestions.questInstanceId, questId));
+            .where(eq(questQuestions.questInstanceId, questId))
+            .orderBy(asc(questQuestions.questionNumber));
 
         const safeQuestions = questions.map(question => ({
             id: question.id,

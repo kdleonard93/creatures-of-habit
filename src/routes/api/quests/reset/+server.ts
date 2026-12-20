@@ -16,7 +16,9 @@ export const POST: RequestHandler = async ({ locals }) => {
             return json({ error: 'Unauthorized' }, { status: 401 });
         }
 
-        const result = await resetDailyQuest(session.user.id);
+        const result = await resetDailyQuest(session.user.id, {
+            timeZone: session.user.timezone
+        });
         
         if (!result.success) {
             return json({ error: result.message }, { status: 404 });

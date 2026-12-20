@@ -11,6 +11,7 @@ import {
 	creatureStats
 } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 
 /**
  * Deterministic tests for the probability-based quest stat check (C-2).
@@ -71,6 +72,7 @@ describe('questService answerQuestion stat checks (deterministic)', () => {
 			.values({
 				userId: owner.id,
 				templateId: template.id,
+				questDate: getDateOnlyInTimeZone(new Date(), 'UTC'),
 				title: 'Seeded Quest',
 				description: 'A seeded quest',
 				narrative: 'Once upon a test',

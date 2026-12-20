@@ -29,7 +29,7 @@ pnpm db:migrate
 
 5. Run the test suite. Tests replay the real migration chain into throwaway databases via `src/tests/db/test-db.ts`, so a broken migration fails there.
 
-Current baseline: one migration, `migrations/0000_boring_toxin.sql`, with matching snapshot and journal. `pnpm db:check` reports no drift.
+Current migrations: `migrations/0000_boring_toxin.sql` (baseline) and `migrations/0001_overjoyed_scrambler.sql` (nullable `quest_instances.quest_date`, `unique_user_quest_date`, and nullable quest choice outcome columns). `pnpm db:check` validates migration-folder consistency (journal and snapshots); use `pnpm db:check-drift` to compare expected columns and indexes against a live database.
 
 ## Preview / production workflow
 
@@ -45,12 +45,14 @@ pnpm db:backup --remote
 pnpm db:check-drift --remote
 ```
 
-3. If applying the audit additive changes to an existing database (columns and one unique index, no drops), preview first and then apply:
+3. **Only if repairing a legacy pre-`0000` database** missing the baseline audit columns (`user.is_admin`, `user.timezone`, `creature_stats.level_stat_points_spent`, moderation columns, `unique_habit_completion_day`), preview and apply the baseline repair:
 
 ```bash
 pnpm db:apply-additive --remote          # dry run
 pnpm db:apply-additive --remote --apply  # execute
 ```
+
+`db:apply-additive` only covers baseline `0000` audit columns and never creates columns owned by queued Drizzle migrations (`0001`+).
 
 4. Apply queued Drizzle migrations to Turso:
 
@@ -58,7 +60,14 @@ pnpm db:apply-additive --remote --apply  # execute
 pnpm db:migrate:remote
 ```
 
-5. Browse production only if needed:
+5. Backfill `quest_instances.quest_date` using each user's stored IANA timezone (dry run first, then apply):
+
+```bash
+pnpm db:backfill:quest-dates -- --remote         # dry run
+pnpm db:backfill:quest-dates -- --remote --apply # execute
+```
+
+6. Browse production only if needed:
 
 ```bash
 pnpm db:studio:remote
@@ -66,7 +75,7 @@ pnpm db:studio:remote
 
 ## Rollback
 
-- Prefer additive, backward-compatible changes so rolling application code back is enough.
+- Prefer additive, backward-compatible changes so rolling application code back is enough. For example, `quest_instances.quest_date` is nullable so legacy code that omits `quest_date` inserts `NULL` without violating `unique_user_quest_date`.
 - Otherwise write and rehearse a manual reverse SQL migration on a copy before applying.
 - Worst case restore the logical dump into a fresh database and repoint `TURSO_DATABASE_URL`. Record the snapshot time because data written after it is lost.
 

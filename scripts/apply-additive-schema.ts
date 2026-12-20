@@ -3,16 +3,20 @@ import type { Client } from '@libsql/client';
 import { createScriptClient } from './lib/dbTarget';
 
 /**
- * Apply the additive schema changes introduced by the audit to the configured
- * database. Additive only: it adds columns and one unique index. It never drops
- * or rewrites a table, so existing data is preserved.
+ * Apply the baseline 0000 audit additive schema repairs to an older database
+ * that predates `migrations/0000_boring_toxin.sql`.
+ *
+ * Queued Drizzle migrations (`0001` and later, including `quest_date` and quest
+ * outcome columns) are intentionally NOT applied here so this repair script
+ * never collides with `pnpm db:migrate[:remote]`.
  *
  * Targets the local database by default; pass --remote for Turso. Snapshot the
  * target first (for example `pnpm db:backup --remote` or `turso db dump`).
  * Dry-run is the default; pass --apply to execute.
  *
- *   pnpm exec tsx scripts/apply-additive-schema.ts            # dry run
- *   pnpm exec tsx scripts/apply-additive-schema.ts --apply    # execute
+ *   pnpm db:apply-additive              # dry run (local)
+ *   pnpm db:apply-additive --apply      # execute (local)
+ *   pnpm db:apply-additive --remote     # dry run (Turso)
  */
 
 interface ColumnPlan {
@@ -79,12 +83,11 @@ async function main() {
 	}
 
 	if (statements.length === 0) {
-		console.log('No changes needed; the database already matches.');
+		console.log('No baseline audit repairs needed; the database already matches.');
 		client.close();
 		return;
 	}
 
-	console.log(`Target: ${url}`);
 	console.log(`${apply ? 'Applying' : 'Dry run (pass --apply to execute)'}:\n`);
 	for (const statement of statements) console.log(`  ${statement}`);
 

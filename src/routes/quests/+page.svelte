@@ -9,23 +9,28 @@
 	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import QuestTimer from '$lib/components/quests/QuestTimer.svelte';
-	import { CheckCircle2, XCircle } from '@lucide/svelte';
+	import { CheckCircle2, Sparkles, XCircle } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
+	import { syncBrowserTimeZone, waitForPendingTimeZoneSync } from '$lib/client/timezone';
 
-	let dailyQuest: any = null;
-	let currentQuestion: any = null;
-	let userStats: any = null;
-	let questProgress: any = null;
-	let loading = true;
-	let error = '';
-	let isAnswering = false;
+	const { data = {} } = $props<{ data?: { userTimezone?: string | null } }>();
 
-	let showQuestion = false;
-	let showStatBoost = false;
-	let lastAnswerFeedback: {
+	let dailyQuest: any = $state(null);
+	let currentQuestion: any = $state(null);
+	let userStats: any = $state(null);
+	let questProgress: any = $state(null);
+	let loading = $state(true);
+	let error = $state('');
+	let isAnswering = $state(false);
+
+	let showQuestion = $state(false);
+	let showStatBoost = $state(false);
+	let lastAnswerFeedback = $state<{
 		questionNumber: number;
 		correct: boolean;
-	} | null = null;
+		passedStatCheck?: boolean;
+		outcome?: string | null;
+	} | null>(null);
 
 	const strengthIcon = getSvg('muscle-up');
 	const dexterityIcon = getSvg('bullseye');
@@ -34,24 +39,49 @@
 	const wisdomIcon = getSvg('brain');
 	const charismaIcon = getSvg('three-friends');
 
+	async function extractResponseError(response: Response, fallback: string): Promise<string> {
+		try {
+			const data = (await response.json()) as { error?: unknown; message?: unknown };
+			if (typeof data?.error === 'string' && data.error.trim()) {
+				return data.error;
+			}
+			if (typeof data?.message === 'string' && data.message.trim()) {
+				return data.message;
+			}
+		} catch {
+			// Fall back to default message if response body is not JSON.
+		}
+		return fallback;
+	}
+
 	onMount(async () => {
 		await loadQuestData();
 	});
 
-	async function loadQuestData() {
+	async function loadQuestData(options: { silent?: boolean } = {}) {
 		try {
-			loading = true;
+			if (!options.silent) {
+				loading = true;
+			}
 			error = '';
+
+			// Ensure timezone sync finishes before selecting today's quest so a stale
+			// server timezone cannot create a UTC quest and then switch days on refresh.
+			if (data?.userTimezone !== undefined) {
+				await syncBrowserTimeZone(data.userTimezone);
+			} else {
+				await waitForPendingTimeZoneSync();
+			}
 
 			const questResponse = await fetch('/api/quests/daily');
 			if (!questResponse.ok) {
-				throw new Error('Failed to load daily quest');
+				throw new Error(await extractResponseError(questResponse, 'Failed to load daily quest'));
 			}
 			dailyQuest = await questResponse.json();
 
 			const statsResponse = await fetch('/api/character/stat-boost-points');
 			if (!statsResponse.ok) {
-				throw new Error('Failed to load user stats');
+				throw new Error(await extractResponseError(statsResponse, 'Failed to load user stats'));
 			}
 			userStats = await statsResponse.json();
 
@@ -71,7 +101,9 @@
 		try {
 			const progressResponse = await fetch(`/api/quests/${dailyQuest.id}/progress`);
 			if (!progressResponse.ok) {
-				throw new Error('Failed to load quest progress');
+				throw new Error(
+					await extractResponseError(progressResponse, 'Failed to load quest progress')
+				);
 			}
 			questProgress = await progressResponse.json();
 
@@ -92,18 +124,21 @@
 			});
 
 			if (!response.ok) {
-				throw new Error('Failed to activate quest');
+				throw new Error(await extractResponseError(response, 'Failed to activate quest'));
 			}
 
-			await loadQuestData();
+			await loadQuestData({ silent: true });
 		} catch (err) {
 			error = err instanceof Error ? err.message : 'Failed to activate quest';
+			toast.error(error);
 		}
 	}
 
 	async function answerQuestion(choice: 'A' | 'B') {
 		if (!currentQuestion || isAnswering) return;
 		const answeredNumber = (dailyQuest?.currentQuestion ?? 0) + 1;
+		let responseStatus: number | null = null;
+		let decodedResult = false;
 
 		try {
 			isAnswering = true;
@@ -118,13 +153,24 @@
 				})
 			});
 
+			responseStatus = response.status;
 			if (!response.ok) {
-				throw new Error('Failed to submit answer');
+				throw new Error(await extractResponseError(response, 'Failed to submit answer'));
 			}
 
 			const result = await response.json();
+			decodedResult = true;
 			const passed = Boolean(result.correct);
-			lastAnswerFeedback = { questionNumber: answeredNumber, correct: passed };
+			const outcome = typeof result.outcome === 'string' && result.outcome.trim()
+				? result.outcome.trim()
+				: null;
+			lastAnswerFeedback = {
+				questionNumber: answeredNumber,
+				correct: passed,
+				passedStatCheck:
+					typeof result.passedStatCheck === 'boolean' ? result.passedStatCheck : undefined,
+				outcome
+			};
 
 			if (result.questComplete || result.questCompleted) {
 				const rewards = result.rewards;
@@ -145,15 +191,28 @@
 				toast.info(`Question ${answeredNumber}: Tough break. Keep going!`);
 			}
 
-			await loadQuestData();
+			await loadQuestData({ silent: true });
 
 			if (result.questComplete || result.questCompleted) {
 				showQuestion = false;
 				showStatBoost = true;
 			}
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to submit answer';
-			toast.error(error);
+			const message = err instanceof Error ? err.message : 'Failed to submit answer';
+			toast.error(message);
+
+			// Resync progress after a lost response, 2xx body-decode failure, 409 state
+			// mismatch, or 5xx error so the player is not stuck resubmitting an already-
+			// recorded question. Skip resyncing on 429 to avoid extra rate-limited calls.
+			const shouldResync =
+				responseStatus !== 429 &&
+				(responseStatus === null ||
+					responseStatus === 409 ||
+					responseStatus >= 500 ||
+					(responseStatus >= 200 && responseStatus < 300 && !decodedResult));
+			if (shouldResync) {
+				await loadQuestData({ silent: true });
+			}
 		} finally {
 			isAnswering = false;
 		}
@@ -199,20 +258,33 @@
 	</div>
 
 	{#if loading}
-		<div class="flex items-center justify-center py-16">
-			<div class="text-center">
+		<Card class="border-border/80">
+			<CardContent class="flex flex-col items-center justify-center gap-4 py-16 text-center">
 				<div
-					class="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent"
-				></div>
-				<p class="text-sm text-muted-foreground">Loading today's quest...</p>
-			</div>
-		</div>
+					class="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary"
+				>
+					<Sparkles class="h-5 w-5 animate-pulse" />
+					<span
+						aria-hidden="true"
+						class="absolute -inset-1 animate-spin rounded-2xl border-2 border-primary/30 border-t-primary"
+					></span>
+				</div>
+				<div class="space-y-1">
+					<p class="font-display text-lg font-semibold text-foreground">
+						Your quest is being written...
+					</p>
+					<p class="text-sm text-muted-foreground">
+						Crafting today's adventure for your creature. This only takes a moment.
+					</p>
+				</div>
+			</CardContent>
+		</Card>
 	{:else if error}
 		<Card class="border-destructive/40">
 			<CardContent class="pt-6 text-center">
 				<p class="font-semibold text-destructive">Error loading quest</p>
 				<p class="mt-1 text-sm text-muted-foreground">{error}</p>
-				<Button onclick={loadQuestData} class="mt-4">Try Again</Button>
+				<Button onclick={() => loadQuestData()} class="mt-4">Try Again</Button>
 			</CardContent>
 		</Card>
 	{:else}
@@ -222,22 +294,37 @@
 				{#if lastAnswerFeedback}
 					<div
 						role="status"
-						class="flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium {lastAnswerFeedback.correct
+						class="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-sm {lastAnswerFeedback.correct
 							? 'border-success/35 bg-success/10 text-success'
 							: 'border-medium/35 bg-medium/10 text-medium'}"
 					>
 						{#if lastAnswerFeedback.correct}
-							<CheckCircle2 class="h-4 w-4 shrink-0" />
-							<span>
-								Question {lastAnswerFeedback.questionNumber} passed! Your choice paid off.
-							</span>
+							<CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" />
 						{:else}
-							<XCircle class="h-4 w-4 shrink-0" />
-							<span>
-								Question {lastAnswerFeedback.questionNumber} missed.
-								{showQuestion ? 'On to the next encounter!' : 'Check your final quest rewards below.'}
-							</span>
+							<XCircle class="mt-0.5 h-4 w-4 shrink-0" />
 						{/if}
+						<div class="space-y-1">
+							<p class="font-semibold">
+								{#if lastAnswerFeedback.correct}
+									Question {lastAnswerFeedback.questionNumber} passed!
+								{:else}
+									Question {lastAnswerFeedback.questionNumber} missed.
+								{/if}
+							</p>
+							{#if lastAnswerFeedback.outcome}
+								<p class="text-sm leading-relaxed text-foreground/90">
+									{lastAnswerFeedback.outcome}
+								</p>
+							{:else if lastAnswerFeedback.correct}
+								<p class="text-sm leading-relaxed text-foreground/90">Your choice paid off.</p>
+							{:else}
+								<p class="text-sm leading-relaxed text-foreground/90">
+									{showQuestion
+										? 'On to the next encounter!'
+										: 'Check your final quest rewards below.'}
+								</p>
+							{/if}
+						</div>
 					</div>
 				{/if}
 
@@ -260,7 +347,11 @@
 				{#if dev}
 					<QuestReset
 						onReset={async () => {
+							dailyQuest = null;
+							currentQuestion = null;
 							lastAnswerFeedback = null;
+							showQuestion = false;
+							showStatBoost = false;
 							await loadQuestData();
 						}}
 					/>
