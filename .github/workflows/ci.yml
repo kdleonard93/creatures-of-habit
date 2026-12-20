@@ -1,9 +1,9 @@
 name: Continuous Integration
 
-# All PRs, plus pushes to master.
+# All PRs, plus pushes to master and staging.
 on:
   push:
-    branches: [ master ]
+    branches: [ master, staging ]
   pull_request:
   workflow_dispatch:  # Allows manual triggering
 
@@ -15,6 +15,31 @@ permissions:
   contents: read
 
 jobs:
+  check-and-lint:
+    name: Check & Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Create check environment
+        run: |
+          echo "PUBLIC_POSTHOG_KEY=phc_mock_posthog_key_for_testing" >> .env
+      - name: Check TypeScript and Svelte types
+        run: pnpm run check
+      - name: Check code lint with Biome
+        run: pnpm run lint
+      - name: Check formatting and rules with Biome
+        run: pnpm run format:check
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -35,17 +60,12 @@ jobs:
           echo "TURSO_DATABASE_URL=libsql://mock-db.turso.io" >> .env
           echo "TURSO_AUTH_TOKEN=mock-token" >> .env
           echo "PUBLIC_POSTHOG_KEY=phc_mock_posthog_key_for_testing" >> .env
-      - name: Check TypeScript types
-        run: pnpm run check
-      - name: Check code style with Biome
-        run: pnpm run format:check
       - name: Run tests
         run: pnpm run test
 
   build:
     name: Build
     runs-on: ubuntu-latest
-    needs: test
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
