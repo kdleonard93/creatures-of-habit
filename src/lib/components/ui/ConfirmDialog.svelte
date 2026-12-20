@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { Button } from '$lib/components/ui/button';
 	import { AlertTriangle } from '@lucide/svelte';
@@ -27,9 +28,68 @@
 		onCancel
 	}: Props = $props();
 
+	let dialogEl: HTMLDivElement | undefined = $state();
+	let previouslyFocused: HTMLElement | null = null;
+	let wasOpen = false;
+
+	const FOCUSABLE_SELECTOR =
+		'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+	function getFocusableElements(): HTMLElement[] {
+		if (!dialogEl) return [];
+		return Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+	}
+
+	$effect(() => {
+		if (open && !wasOpen) {
+			wasOpen = true;
+			previouslyFocused =
+				typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+					? document.activeElement
+					: null;
+			void tick().then(() => {
+				const focusables = getFocusableElements();
+				(focusables[0] ?? dialogEl)?.focus();
+			});
+		} else if (!open && wasOpen) {
+			wasOpen = false;
+			const target = previouslyFocused;
+			previouslyFocused = null;
+			void tick().then(() => {
+				target?.focus();
+			});
+		}
+	});
+
 	function handleKeydown(event: KeyboardEvent) {
-		if (open && event.key === 'Escape' && !loading) {
+		if (!open) return;
+
+		if (event.key === 'Escape' && !loading) {
+			event.preventDefault();
 			onCancel();
+			return;
+		}
+
+		if (event.key === 'Tab') {
+			const focusables = getFocusableElements();
+			if (focusables.length === 0) {
+				event.preventDefault();
+				dialogEl?.focus();
+				return;
+			}
+			const first = focusables[0];
+			const last = focusables[focusables.length - 1];
+			const active = document.activeElement;
+
+			if (event.shiftKey) {
+				if (active === first || !dialogEl?.contains(active)) {
+					event.preventDefault();
+					last.focus();
+				}
+			} else if (active === last || !dialogEl?.contains(active)) {
+				event.preventDefault();
+				first.focus();
+			}
 		}
 	}
 
@@ -56,12 +116,13 @@
 		></button>
 
 		<div
+			bind:this={dialogEl}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="confirm-dialog-title"
 			aria-describedby="confirm-dialog-desc"
 			tabindex="-1"
-			class="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-card"
+			class="relative z-10 w-full max-w-md rounded-2xl border border-border bg-card p-6 text-card-foreground shadow-card focus:outline-none"
 			transition:scale={{ start: 0.96, duration: 150 }}
 		>
 			<div class="flex items-start gap-3.5">

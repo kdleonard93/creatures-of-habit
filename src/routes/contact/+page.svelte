@@ -74,7 +74,7 @@
                         name="message" 
                         bind:value={formData.message}
                         required
-                        class="min-h-[150px] w-full rounded-lg border border-input bg-surface/60 px-3 py-2 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        class="min-h-[150px] w-full rounded-lg border border-input bg-surface/60 px-3 py-2 text-sm text-foreground ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                     ></textarea>
                 </div>
 

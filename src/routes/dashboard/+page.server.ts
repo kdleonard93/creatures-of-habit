@@ -16,7 +16,11 @@ import { eq, and, inArray, sql, gte, lte } from 'drizzle-orm';
 import { getDailyProgressStats, DailyTrackerError } from '$lib/utils/dailyHabitTracker';
 import { logger } from '$lib/utils/logger';
 import { getHabitStatus } from '$lib/utils/habitStatus';
-import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import {
+	getDateOnlyInTimeZone,
+	getEffectiveCurrentStreak,
+	type HabitFrequencyName
+} from '$lib/shared/streaks/schedule';
 import { formatDateOnly } from '$lib/utils/date';
 import { getAvailableLevelPoints } from '$lib/shared/stats';
 import type { HabitFrequency } from '$lib/types';
@@ -135,7 +139,8 @@ export const load: PageServerLoad = async ({ locals }) => {
                 .select({
                     habitId: habitStreak.habitId,
                     currentStreak: habitStreak.currentStreak,
-                    longestStreak: habitStreak.longestStreak
+                    longestStreak: habitStreak.longestStreak,
+                    lastCompletedAt: habitStreak.lastCompletedAt
                 })
                 .from(habitStreak)
                 .where(and(
@@ -144,11 +149,15 @@ export const load: PageServerLoad = async ({ locals }) => {
                 ))
             : [];
 
-        const streakMap = new Map<string, { currentStreak: number; longestStreak: number }>();
+        const streakMap = new Map<
+            string,
+            { currentStreak: number; longestStreak: number; lastCompletedAt: string | null }
+        >();
         for (const row of streaks) {
             streakMap.set(row.habitId, {
                 currentStreak: row.currentStreak,
-                longestStreak: row.longestStreak
+                longestStreak: row.longestStreak,
+                lastCompletedAt: row.lastCompletedAt
             });
         }
 
@@ -166,6 +175,16 @@ export const load: PageServerLoad = async ({ locals }) => {
             const completedToday = completions.some((c) => c.habitId === h.id);
             const lastCompletion = lastCompletionMap.get(h.id);
             const streakInfo = streakMap.get(h.id);
+            const effectiveStreak = getEffectiveCurrentStreak(
+                streakInfo?.currentStreak ?? 0,
+                streakInfo?.lastCompletedAt ?? lastCompletion ?? null,
+                {
+                    frequency: frequency as HabitFrequencyName,
+                    days: customFrequency?.days ?? null,
+                    startDate: (h.startDate ?? h.createdAt ?? '1970-01-01').slice(0, 10)
+                },
+                today
+            );
 
             const status = getHabitStatus(
                 {
@@ -191,7 +210,7 @@ export const load: PageServerLoad = async ({ locals }) => {
                 nextActiveDate: status.nextActiveDate,
                 daysUntilActive: status.daysUntilActive,
                 availabilityMessage: status.availabilityMessage,
-                currentStreak: streakInfo?.currentStreak ?? 0,
+                currentStreak: effectiveStreak,
                 longestStreak: streakInfo?.longestStreak ?? 0
             };
         });

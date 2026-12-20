@@ -346,7 +346,7 @@
 								{@const locked = creature.level < ability.levelRequired}
 								<li
 									class="rounded-xl border p-3 text-sm {locked
-										? 'border-border/50 bg-muted/40 opacity-70'
+										? 'border-border/60 bg-muted/40'
 										: 'border-border/70 bg-surface/60'}"
 								>
 									<div class="flex items-center justify-between gap-2">

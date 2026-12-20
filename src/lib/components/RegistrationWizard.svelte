@@ -645,7 +645,7 @@
                         id="customBackground"
                         bind:value={formData.creature.customBackground}
                         placeholder="Tell us about your creature's origins..."
-                        class="min-h-[120px] w-full resize-y rounded-lg border border-input bg-surface/60 p-3 text-sm text-foreground placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        class="min-h-[120px] w-full resize-y rounded-lg border border-input bg-surface/60 p-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         maxlength="1000"
                     ></textarea>
                     <p class="font-mono text-xs text-muted-foreground tabular-nums">

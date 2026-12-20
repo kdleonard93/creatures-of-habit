@@ -128,16 +128,16 @@
 
 			if (result.questComplete || result.questCompleted) {
 				const rewards = result.rewards;
-				const totalExp =
-					typeof rewards?.totalExp === 'number'
-						? rewards.totalExp
-						: (rewards?.baseExp ?? 0) + (rewards?.bonusExp ?? 0);
+				const totalExp = typeof rewards?.exp === 'number' ? rewards.exp : 0;
 				const boostPts = rewards?.statBoostPoints ?? 0;
+				const finalNote = passed
+					? `Question ${answeredNumber} passed!`
+					: `Question ${answeredNumber} missed.`;
 
 				const rewardSummary =
 					boostPts > 0
-						? `Quest complete! Earned ${totalExp} XP and +${boostPts} Stat Boost ${boostPts === 1 ? 'Point' : 'Points'}.`
-						: `Quest complete! Earned ${totalExp} XP.`;
+						? `${finalNote} Quest complete: earned ${totalExp} XP and +${boostPts} Stat Boost ${boostPts === 1 ? 'Point' : 'Points'}.`
+						: `${finalNote} Quest complete: earned ${totalExp} XP.`;
 				toast.success(rewardSummary, { duration: 5000 });
 			} else if (passed) {
 				toast.success(`Question ${answeredNumber}: Smart choice!`);
@@ -219,7 +219,7 @@
 		<div class="grid gap-6 lg:grid-cols-12">
 			<!-- Main Quest Area -->
 			<div class="space-y-4 lg:col-span-7">
-				{#if lastAnswerFeedback && showQuestion}
+				{#if lastAnswerFeedback}
 					<div
 						role="status"
 						class="flex items-center gap-2.5 rounded-xl border px-4 py-3 text-sm font-medium {lastAnswerFeedback.correct
@@ -234,7 +234,8 @@
 						{:else}
 							<XCircle class="h-4 w-4 shrink-0" />
 							<span>
-								Question {lastAnswerFeedback.questionNumber} missed. On to the next encounter!
+								Question {lastAnswerFeedback.questionNumber} missed.
+								{showQuestion ? 'On to the next encounter!' : 'Check your final quest rewards below.'}
 							</span>
 						{/if}
 					</div>
