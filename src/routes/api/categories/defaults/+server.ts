@@ -52,9 +52,9 @@ export const POST: RequestHandler = async (event) => {
           isDefault: true
         }))
       )
-      .onConflictDoNothing({
-        target: [schema.habitCategory.userId, schema.habitCategory.name]
-      });
+      // Untargeted ON CONFLICT DO NOTHING works both before and after migration 0004
+      // (SQLite rejects a targeted ON CONFLICT clause when the unique index does not exist yet).
+      .onConflictDoNothing();
   }
 
   const categories = await db

@@ -107,6 +107,7 @@ async function main() {
 
 		for (const check of DUPLICATE_CHECKS) {
 			const dupes = await client.execute(check.sql);
+			if (dupes.rows.length > 0) drift = true;
 			console.log(`${check.label}: ${dupes.rows.length}`);
 		}
 
@@ -149,6 +150,7 @@ async function main() {
 			console.log(`quest_instances rows awaiting quest_date backfill: ${unbackfilled}`);
 		}
 		console.log(`duplicate (user_id, local_quest_date) groups: ${questDupes.length}`);
+		if (questDupes.length > 0) drift = true;
 		for (const [key, count] of questDupes.slice(0, 20)) {
 			const [userId, day] = key.split('::');
 			console.log(`  duplicate quest day: user_id=${userId} day=${day} count=${count}`);
