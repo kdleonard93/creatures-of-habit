@@ -3,20 +3,8 @@ import type { Client } from '@libsql/client';
 import { createScriptClient } from './lib/dbTarget';
 
 /**
- * Apply the baseline 0000 audit additive schema repairs to an older database
- * that predates `migrations/0000_boring_toxin.sql`.
- *
- * Queued Drizzle migrations (`0001` and later, including `quest_date` and quest
- * outcome columns) are intentionally NOT applied here so this repair script
- * never collides with `pnpm db:migrate[:remote]`.
- *
- * Targets the local database by default; pass --remote for Turso. Snapshot the
- * target first (for example `pnpm db:backup --remote` or `turso db dump`).
- * Dry-run is the default; pass --apply to execute.
- *
- *   pnpm db:apply-additive              # dry run (local)
- *   pnpm db:apply-additive --apply      # execute (local)
- *   pnpm db:apply-additive --remote     # dry run (Turso)
+ * Apply baseline `0000` additive repairs to legacy pre-migration databases (never runs `0001`+).
+ * Usage: `pnpm db:apply-additive [--remote] [--apply]` (dry run, local by default). See `MIGRATION_GUIDE.md`.
  */
 
 interface ColumnPlan {

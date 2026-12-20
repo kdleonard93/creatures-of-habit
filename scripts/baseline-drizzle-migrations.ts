@@ -6,23 +6,8 @@ import type { Client } from '@libsql/client';
 import { createScriptClient } from './lib/dbTarget';
 
 /**
- * Record already-applied Drizzle migrations in `__drizzle_migrations` without
- * executing their SQL statements. Useful once on databases that were originally
- * provisioned with `drizzle-kit push` or additive scripts so subsequent
- * `pnpm db:migrate[:remote]` runs only execute newer migrations.
- *
- * Requires an explicit `--through <tag>` cutoff AND validates the target
- * database against the corresponding Drizzle snapshot (`migrations/meta/<idx>_snapshot.json`),
- * checking every required table, column, nullable-column contract, and index
- * before recording any migration.
- *
- * Targets the local database by default; pass --remote for Turso.
- * Dry-run is the default; pass --apply to execute.
- *
- *   pnpm db:baseline -- --through 0001_overjoyed_scrambler                  # dry run (local)
- *   pnpm db:baseline -- --through 0001_overjoyed_scrambler --apply          # execute (local)
- *   pnpm db:baseline -- --remote --through 0001_overjoyed_scrambler         # dry run (Turso)
- *   pnpm db:baseline -- --remote --through 0001_overjoyed_scrambler --apply # execute (Turso)
+ * Record already-applied Drizzle migrations through `--through <tag>` after verifying the snapshot schema.
+ * Usage: `pnpm db:baseline -- --through <tag> [--remote] [--apply]` (dry run, local by default). See `MIGRATION_GUIDE.md`.
  */
 
 interface JournalEntry {

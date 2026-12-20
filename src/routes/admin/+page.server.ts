@@ -2,6 +2,7 @@ import { error, fail } from '@sveltejs/kit';
 import { desc, eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { contacts, userWaitlist } from '$lib/server/db/schema';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -51,12 +52,16 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions = {
-	update: async ({ request, locals }) => {
-		// Re-check admin on every action for defence in depth.
+	update: async (event) => {
+		const { request, locals } = event;
+		// Re-check admin on every action for defence in depth before rate limiting
+		// so non-admins always receive a 404 rather than a 429 revealing the route.
 		const auth = await locals.auth();
 		if (!auth?.user?.isAdmin) {
 			throw error(404, 'Not found');
 		}
+
+		await rateLimit(event, RateLimitPresets.API, perUserKey('admin'));
 
 		const data = await request.formData();
 		const type = String(data.get('type') ?? '');

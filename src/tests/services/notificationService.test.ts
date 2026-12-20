@@ -1,182 +1,143 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { sendNotification, NotificationService } from '../../lib/server/services/notificationService';
-import { db } from '../../lib/server/db';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { EmailOptions } from '$lib/types';
+import { userPreferences } from '$lib/server/db/schema';
+import { createTestDb, type TestDb } from '../db/test-db';
+import { seedUser } from '../db/fixtures';
 
-// Mock the database
-vi.mock('../../lib/server/db', () => ({
-    db: {
-        query: {
-            user: {
-                findFirst: vi.fn()
-            },
-            userPreferences: {
-                findFirst: vi.fn()
-            }
-        }
-    }
+// Stub only the Resend network boundary; database queries run against the real migrated test DB.
+const { mockSend } = vi.hoisted(() => ({
+	mockSend: vi.fn().mockResolvedValue({ data: { id: 'test-email-id' }, error: null })
 }));
 
-// Mock Resend
 vi.mock('resend', () => ({
-    Resend: vi.fn().mockImplementation(() => ({
-        emails: {
-            send: vi.fn().mockResolvedValue({ id: 'test-email-id' })
-        }
-    }))
+	Resend: vi.fn().mockImplementation(() => ({
+		emails: {
+			send: mockSend
+		}
+	}))
 }));
 
-describe('Notification Service', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+import { sendNotification, NotificationService } from '../../lib/server/services/notificationService';
 
-    describe('sendNotification', () => {
-        it('should return false when user not found', async () => {
-            // Mock: User doesn't exist
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(undefined);
+describe('Notification Service (real DB)', () => {
+	let testDb: TestDb;
 
-            const result = await sendNotification('non-existent-user', 'email', 'Test', 'Test');
+	beforeEach(async () => {
+		testDb = await createTestDb();
+		await testDb.reset();
+		mockSend.mockReset();
+		mockSend.mockResolvedValue({ data: { id: 'test-email-id' }, error: null });
+	});
 
-            expect(result.sent).toBe(false);
-            expect(result.reason).toBe('User not found');
-        });
+	afterEach(() => {
+		testDb.close();
+	});
 
-        const mockUser = () => ({
-            id: 'user-1',
-            email: 'test@example.com',
-            username: 'testuser',
-            passwordHash: 'hash',
-            age: null,
-            createdAt: new Date().toISOString(),
-            emailVerified: true,
-            emailVerifiedAt: null,
-            isAdmin: false,
-            timezone: null
-        });
+	describe('sendNotification', () => {
+		it('returns false when user is not found', async () => {
+			const result = await sendNotification('non-existent-user', 'email', 'Test', 'Test');
 
-        it('should not send email when user has disabled email notifications', async () => {
-            // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
+			expect(result.sent).toBe(false);
+			expect(result.reason).toBe('User not found');
+			expect(mockSend).not.toHaveBeenCalled();
+		});
 
-            // Mock: Email notifications disabled
-            vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
-                id: 'pref-1',
-                userId: 'user-1',
-                emailNotifications: 0,
-                pushNotifications: 0,
-                inAppNotifications: 1,
-                reminderNotifications: 1,
-                profileVisibility: 0,
-                activitySharing: 0,
-                statsSharing: 0,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
-            });
+		it('does not send email when user has disabled email notifications', async () => {
+			const user = await seedUser(testDb.db);
+			await testDb.db.insert(userPreferences).values({
+				userId: user.id,
+				emailNotifications: 0,
+				pushNotifications: 0,
+				inAppNotifications: 1,
+				reminderNotifications: 1
+			});
 
-            const result = await sendNotification('user-1', 'email', 'Test', 'Test');
+			const result = await sendNotification(user.id, 'email', 'Test', 'Test');
 
-            expect(result.sent).toBe(false);
-            expect(result.reason).toBe('Notification disabled by user preferences');
-        });
+			expect(result.sent).toBe(false);
+			expect(result.reason).toBe('Notification disabled by user preferences');
+			expect(mockSend).not.toHaveBeenCalled();
+		});
 
-        it('should send email when user has enabled email notifications', async () => {
-            // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
+		it('sends email when user has enabled email notifications', async () => {
+			const user = await seedUser(testDb.db, { email: 'enabled@example.com' });
+			await testDb.db.insert(userPreferences).values({
+				userId: user.id,
+				emailNotifications: 1,
+				pushNotifications: 0,
+				inAppNotifications: 1,
+				reminderNotifications: 1
+			});
 
-            // Mock: Email notifications enabled
-            vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
-                id: 'pref-1',
-                userId: 'user-1',
-                emailNotifications: 1, 
-                pushNotifications: 0,
-                inAppNotifications: 1,
-                reminderNotifications: 1,
-                profileVisibility: 0,
-                activitySharing: 0,
-                statsSharing: 0,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
-            });
+			const result = await sendNotification(user.id, 'email', 'Test Subject', 'Test Message');
 
-            const result = await sendNotification('user-1', 'email', 'Test Subject', '<p>Test Message</p>');
+			expect(result.sent).toBe(true);
+			expect(result.reason).toBeUndefined();
+			expect(mockSend).toHaveBeenCalledOnce();
+			expect(mockSend.mock.calls[0][0]).toMatchObject({
+				to: 'enabled@example.com',
+				subject: 'Test Subject'
+			});
+		});
 
-            expect(result.sent).toBe(true);
-            expect(result.reason).toBeUndefined();
-        });
+		it('uses permissive default preferences when no user_preferences row exists', async () => {
+			const user = await seedUser(testDb.db, { email: 'defaults@example.com' });
 
-        it('should use default preferences when no preferences exist', async () => {
-            // Mock: User exists
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
+			const reminderResult = await sendNotification(user.id, 'email', 'Test', 'Test', 'reminder');
+			expect(reminderResult.sent).toBe(true);
 
-            // Mock: No preferences exist
-            vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue(undefined);
+			const emailResult = await sendNotification(user.id, 'email', 'Test', 'Test');
+			expect(emailResult.sent).toBe(true);
 
-            // All channels should be allowed by default (permissive fallback)
-            const reminderResult = await sendNotification('user-1', 'email', 'Test', 'Test', 'reminder');
-            expect(reminderResult.sent).toBe(true);
+			const inAppResult = await sendNotification(user.id, 'in-app', 'Test', 'Test');
+			expect(inAppResult.sent).toBe(true);
+		});
 
-            const emailResult = await sendNotification('user-1', 'email', 'Test', 'Test');
-            expect(emailResult.sent).toBe(true);
+		it('returns not implemented for push notifications even when enabled', async () => {
+			const user = await seedUser(testDb.db);
+			await testDb.db.insert(userPreferences).values({
+				userId: user.id,
+				emailNotifications: 0,
+				pushNotifications: 1,
+				inAppNotifications: 1,
+				reminderNotifications: 1
+			});
 
-            const inAppResult = await sendNotification('user-1', 'in-app', 'Test', 'Test');
-            expect(inAppResult.sent).toBe(true);
-        });
+			const result = await sendNotification(user.id, 'push', 'Test', 'Test');
 
-        it('should return not implemented for push notifications', async () => {
-            // Mock: User exists with push enabled
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
+			expect(result.sent).toBe(false);
+			expect(result.reason).toBe('Push notifications not yet implemented');
+		});
 
-            vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue({
-                id: 'pref-1',
-                userId: 'user-1',
-                emailNotifications: 0,
-                pushNotifications: 1,
-                inAppNotifications: 1,
-                reminderNotifications: 1,
-                profileVisibility: 0,
-                activitySharing: 0,
-                statsSharing: 0,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
-            });
+		it('escapes HTML in the message and sanitizes the subject', async () => {
+			const user = await seedUser(testDb.db, { email: 'escape@example.com' });
 
-            const result = await sendNotification('user-1', 'push', 'Test', 'Test');
+			const received: Array<EmailOptions> = [];
+			const provider = {
+				sendEmail: vi.fn(async (options: EmailOptions) => {
+					received.push(options);
+					return { success: true };
+				})
+			};
 
-            expect(result.sent).toBe(false);
-            expect(result.reason).toBe('Push notifications not yet implemented');
-        });
+			const service = new NotificationService(provider);
+			const result = await service.sendNotification(
+				user.id,
+				'email',
+				'Reminder\r\nBcc: attacker@example.com',
+				'<img src=x onerror=alert(1)>'
+			);
 
-        it('escapes HTML in the message and sanitizes the subject', async () => {
-            vi.mocked(db.query.user.findFirst).mockResolvedValue(mockUser());
-            vi.mocked(db.query.userPreferences.findFirst).mockResolvedValue(undefined);
+			expect(result.sent).toBe(true);
+			expect(received).toHaveLength(1);
 
-            const received: Array<EmailOptions> = [];
-            const provider = {
-                sendEmail: vi.fn(async (options: EmailOptions) => {
-                    received.push(options);
-                    return { success: true };
-                })
-            };
+			// The body is escaped, so markup cannot be injected into the email.
+			expect(received[0].html).not.toContain('<img');
+			expect(received[0].html).toContain('&lt;img');
 
-            const service = new NotificationService(provider);
-            const result = await service.sendNotification(
-                'user-1',
-                'email',
-                'Reminder\r\nBcc: attacker@example.com',
-                '<img src=x onerror=alert(1)>'
-            );
-
-            expect(result.sent).toBe(true);
-            expect(received).toHaveLength(1);
-
-            // The body is escaped, so markup cannot be injected into the email.
-            expect(received[0].html).not.toContain('<img');
-            expect(received[0].html).toContain('&lt;img');
-
-            // Control characters cannot smuggle extra headers into the subject.
-            expect(received[0].subject).not.toContain('\r');
-            expect(received[0].subject).not.toContain('\n');
-        });
-    });
+			// Control characters cannot smuggle extra headers into the subject.
+			expect(received[0].subject).not.toContain('\r');
+			expect(received[0].subject).not.toContain('\n');
+		});
+	});
 });

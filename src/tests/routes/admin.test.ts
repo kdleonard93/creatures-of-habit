@@ -5,6 +5,7 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { createFormRequestEvent } from '../helpers/formRequest';
+import { clearRateLimitStore } from '$lib/server/rateLimit';
 import { contacts, userWaitlist } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 
@@ -20,6 +21,7 @@ describe('admin/+page.server.ts', () => {
 	beforeEach(async () => {
 		testDb = await createTestDb();
 		await testDb.reset();
+		clearRateLimitStore();
 	});
 
 	afterEach(() => {

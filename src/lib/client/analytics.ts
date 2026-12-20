@@ -3,7 +3,8 @@ import posthog from 'posthog-js';
 import { getPostHogKey, posthogConfig } from '$lib/plugins/PostHog';
 
 const release = (import.meta.env.VITE_APP_RELEASE as string | undefined) || undefined;
-const environment = import.meta.env.MODE;
+const environment =
+	(import.meta.env.VITE_APP_ENV as string | undefined) || import.meta.env.MODE;
 
 let ready = false;
 

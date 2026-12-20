@@ -2,16 +2,7 @@ import type { CreatureStats, CreatureRaceType, CreatureClassType } from '$lib/ty
 import { raceDefinitions } from '$lib/data/races';
 import { classDefinitions } from '$lib/data/classes';
 
-/**
- * Single source of truth for the stats system, shared by the server and the
- * client so character creation and the running app cannot diverge. See
- * `docs/stats-design.md` and `docs/reports/05-correctness.md` C-4.
- *
- * Allocation is unchanged: every stat has a floor of 8 and a cap of 15, and
- * character creation grants 27 points to spend above the floor, one point per
- * stat. Quest boost points and level-up points are separate currencies that
- * may only raise a base stat up to the cap of 15.
- */
+/** Shared stats rules for server and client. See Developer Runbook, "Stats and point pools". */
 
 /** Lowest value a base stat can be allocated to. */
 export const STAT_MIN = 8;

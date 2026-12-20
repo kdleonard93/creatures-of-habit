@@ -1,4 +1,5 @@
 import { runDailyTrackerCleanup } from './cleanup';
+import { runAuthCleanup } from './authCleanup';
 import { runHabitNudgesTask } from './habitNudges';
 import { logger } from '$lib/utils/logger';
 import { captureServerException } from '$lib/server/observability';
@@ -130,6 +131,15 @@ taskScheduler.registerTask(
 	24 * 60 * 60 * 1000
 );
 
+// Daily auth cleanup (expired sessions, password reset tokens, verification tokens)
+taskScheduler.registerTask(
+	'auth-cleanup',
+	async () => {
+		await runAuthCleanup();
+	},
+	24 * 60 * 60 * 1000
+);
+
 // Hourly AI habit nudges for users whose local hour matches HABIT_NUDGE_HOUR
 taskScheduler.registerTask(
 	'habit-nudges',
@@ -148,6 +158,11 @@ taskScheduler.registerTask(
 export function initializeScheduler(): void {
 	// Never start background intervals during builds or unit tests.
 	if (process.env.VITEST) {
+		return;
+	}
+	// Explicit opt-out (for example staging builds running under NODE_ENV=production).
+	if (process.env.ENABLE_SCHEDULER === 'false') {
+		logger.info('Task scheduler disabled (ENABLE_SCHEDULER=false)');
 		return;
 	}
 	// Only start the scheduler in production or when explicitly enabled

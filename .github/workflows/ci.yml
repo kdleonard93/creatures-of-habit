@@ -62,6 +62,18 @@ jobs:
           echo "PUBLIC_POSTHOG_KEY=phc_mock_posthog_key_for_testing" >> .env
       - name: Run tests
         run: pnpm run test
+      - name: Run timezone-sensitive tests under America/Chicago
+        env:
+          TZ: America/Chicago
+        run: >
+          pnpm exec vitest run
+          src/tests/server/streaks/schedule.test.ts
+          src/tests/habitStatus.test.ts
+          src/tests/utils/dailyHabitTracker.test.ts
+          src/tests/api/habits-complete-timezone.handler.test.ts
+          src/tests/services/staleHabitService.test.ts
+          src/tests/services/questService.test.ts
+          src/tests/server/tasks/habitNudges.test.ts
 
   build:
     name: Build

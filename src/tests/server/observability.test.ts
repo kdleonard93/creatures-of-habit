@@ -92,6 +92,18 @@ describe('server observability', () => {
 		expect(message.properties).not.toHaveProperty('$process_person_profile');
 	});
 
+	it('prefers APP_ENV over NODE_ENV for staging environment tagging', async () => {
+		vi.stubEnv('NODE_ENV', 'production');
+		vi.stubEnv('APP_ENV', 'staging');
+		const { captureServerEvent, environmentTag } = await loadModule();
+
+		expect(environmentTag).toBe('staging');
+		captureServerEvent('habit_completed', { difficulty: 'easy' }, 'user-123');
+
+		const [message] = capture.mock.calls[0];
+		expect(message.properties).toMatchObject({ environment: 'staging' });
+	});
+
 	it('is a no-op under the test runner guard', async () => {
 		vi.stubEnv('VITEST', 'true');
 		const { captureServerException, getPostHogServer } = await loadModule();

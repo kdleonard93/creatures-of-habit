@@ -4,21 +4,8 @@ import { getDateOnlyInTimeZone } from '../src/lib/shared/streaks/schedule';
 import { parseSqliteUtcTimestamp } from '../src/lib/utils/date';
 
 /**
- * Timezone-aware backfill for `quest_instances.quest_date`.
- *
- * Computes each unbackfilled row's `quest_date` using the owning user's stored
- * IANA timezone (falling back to UTC), matching the runtime rule in
- * `questService.getDailyQuest`. Colliding rows for the same `(user_id, quest_date)`
- * are skipped cleanly (leaving `quest_date` NULL so `unique_user_quest_date` is
- * never violated) and reported so you can inspect them.
- *
- * Targets the local database by default; pass --remote for Turso.
- * Dry-run is the default; pass --apply to execute.
- *
- *   pnpm db:backfill:quest-dates                     # dry run (local)
- *   pnpm db:backfill:quest-dates -- --apply          # execute (local)
- *   pnpm db:backfill:quest-dates -- --remote         # dry run (Turso)
- *   pnpm db:backfill:quest-dates -- --remote --apply # execute (Turso)
+ * Backfill `quest_instances.quest_date` in each user's timezone, skipping collisions cleanly.
+ * Usage: `pnpm db:backfill:quest-dates [-- --remote] [--apply]` (dry run, local by default). See `MIGRATION_GUIDE.md`.
  */
 
 interface QuestRow {

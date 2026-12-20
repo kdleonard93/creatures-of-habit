@@ -1,12 +1,4 @@
-/**
- * Habit status utilities for determining if a habit is active on a given day.
- *
- * Now backed by the shared schedule engine so the UI matches the completion
- * endpoint: daily habits are due every day, weekly habits are due on the
- * weekday they started, and custom habits are due on their assigned weekdays.
- * A missed scheduled day does not make a habit "active" later; the streak
- * reset is handled on completion. See docs/audit-backlog.md C-8.
- */
+/** Habit active-status helpers backed by `$lib/shared/streaks/schedule`. See Developer Runbook, "Habits, schedules, and streaks". */
 
 import type { HabitFrequency } from '$lib/types';
 import {

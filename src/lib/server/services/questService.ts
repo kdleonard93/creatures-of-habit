@@ -32,14 +32,7 @@ import {
 	getAvailableLevelPoints
 } from '$lib/shared/stats';
 
-/**
- * A typed domain error for the quest and stat-boost flows.
- *
- * Handlers map this to its `statusCode` and a safe `message`; anything that is
- * not a `QuestError` is treated as an unexpected fault and answered with a
- * generic 500. This replaces the previous behavior of turning every thrown
- * `Error` into a 400 with the raw `message`. See docs/reports/01-server-api.md S-2.
- */
+/** Typed domain error mapped to `statusCode` by quest handlers; non-`QuestError` throws become generic 500s. See Developer Runbook, "Typed domain errors (QuestError)". */
 export class QuestError extends Error {
 	constructor(
 		message: string,

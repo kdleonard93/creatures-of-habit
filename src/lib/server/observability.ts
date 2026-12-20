@@ -8,7 +8,8 @@ import { getPostHogKey, POSTHOG_INGEST_HOST } from '$lib/plugins/PostHog';
 export const releaseTag: string | undefined =
 	process.env.APP_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || undefined;
 
-export const environmentTag: string = process.env.NODE_ENV ?? 'development';
+export const environmentTag: string =
+	process.env.APP_ENV || process.env.NODE_ENV || 'development';
 
 let client: PostHog | null | undefined;
 

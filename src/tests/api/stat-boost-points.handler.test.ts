@@ -52,14 +52,14 @@ describe('GET /api/character/stat-boost-points (real handler)', () => {
 			levelStatPointsSpent: 1
 		});
 
-		const response = await GET(
-			createRequestEvent({
-				method: 'GET',
-				url: '/api/character/stat-boost-points',
-				cookies
-			})
-		);
+		const event = createRequestEvent({
+			method: 'GET',
+			url: '/api/character/stat-boost-points',
+			cookies
+		});
+		const response = await GET(event);
 		expect(response.status).toBe(200);
+		expect(event.capturedHeaders.get('X-RateLimit-Limit')).toBe('100');
 
 		const body = await response.json();
 		expect(body).toMatchObject({

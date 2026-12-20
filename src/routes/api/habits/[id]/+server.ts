@@ -30,12 +30,15 @@ function isArchiveOnlyBody(body: unknown): boolean {
 }
 
 // GET - Fetch a single habit
-export const GET = (async ({ locals, params }) => {
+export const GET = (async (event) => {
+   const { locals, params } = event;
    const session = await locals.auth();
    
    if (!session?.user) {
        return json({ error: 'Unauthorized' }, { status: 401 });
    }
+
+   await rateLimit(event, RateLimitPresets.API, perUserKey('habits'));
 
    try {
        const [foundHabit] = await db

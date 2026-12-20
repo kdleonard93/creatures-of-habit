@@ -76,14 +76,8 @@ export async function invalidateSession(sessionId: string, dbInstance = db): Pro
 }
 
 /**
- * Invalidate every session for a user except the current one, then re-issue the
- * current session cookie. Used after a password change so other devices are
- * signed out while the caller stays logged in. Pass `null`/`undefined` for
- * `currentSession` to invalidate every session.
- *
- * Note: the current session is preserved rather than rotated to a new token.
- * Revoking the other sessions is the security-critical part; rotating to a fresh
- * token is a possible later hardening step. See docs/audit-backlog.md A-1.
+ * Revoke all other sessions for a user (or all if `currentSession` is omitted) and reissue the current cookie.
+ * See Developer Runbook, "Password-change session revocation".
  */
 export async function invalidateOtherSessionsAndReissueCookie(
 	event: RequestEvent,
@@ -257,14 +251,26 @@ export async function invalidatePasswordResetToken(tokenId: string, dbInstance =
 	await dbInstance.delete(table.passwordResetToken).where(eq(table.passwordResetToken.id, tokenId));
 }
 
-export async function cleanupExpiredTokens(dbInstance = db) {
+export async function cleanupExpiredSessions(dbInstance = db): Promise<number> {
 	const now = new Date();
-	await dbInstance.delete(table.passwordResetToken)
-		.where(lt(table.passwordResetToken.expiresAt, now));
+	const result = await dbInstance
+		.delete(table.session)
+		.where(lt(table.session.expiresAt, now));
+	return result.rowsAffected || 0;
 }
 
-export async function cleanupExpiredVerificationTokens(dbInstance = db) {
+export async function cleanupExpiredTokens(dbInstance = db): Promise<number> {
 	const now = new Date();
-	await dbInstance.delete(table.emailVerificationToken)
+	const result = await dbInstance
+		.delete(table.passwordResetToken)
+		.where(lt(table.passwordResetToken.expiresAt, now));
+	return result.rowsAffected || 0;
+}
+
+export async function cleanupExpiredVerificationTokens(dbInstance = db): Promise<number> {
+	const now = new Date();
+	const result = await dbInstance
+		.delete(table.emailVerificationToken)
 		.where(lt(table.emailVerificationToken.expiresAt, now));
+	return result.rowsAffected || 0;
 }
