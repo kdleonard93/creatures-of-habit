@@ -8,6 +8,8 @@
 	let { nextActiveDate, isActive, onExpire }: Props = $props();
 
 	let countdown = $state('');
+	// Track which target timestamp already fired onExpire so effect re-runs never loop.
+	let expiredTargetTime: number | null = null;
 
 	function parseNextLocalMidnight(value: string | Date | null): Date | null {
 		if (!value) return null;
@@ -47,13 +49,13 @@
 			return;
 		}
 
-		let expired = false;
+		const targetTime = target.getTime();
 		const tick = () => {
-			const diff = target.getTime() - Date.now();
+			const diff = targetTime - Date.now();
 			if (diff <= 0) {
 				countdown = '';
-				if (!expired) {
-					expired = true;
+				if (expiredTargetTime !== targetTime) {
+					expiredTargetTime = targetTime;
 					onExpire?.();
 				}
 				return false;
