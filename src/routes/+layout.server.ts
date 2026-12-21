@@ -31,7 +31,6 @@ export const load = async ({ locals }: { locals: Locals }) => {
 	if (!auth?.user) {
 		return {
 			user: null,
-			session: null,
 			reminderPreferences: DEFAULT_REMINDER_PREFERENCES,
 			activeHabitIds: [] as string[],
 			archivedHabitIds: [] as string[]
@@ -77,7 +76,6 @@ export const load = async ({ locals }: { locals: Locals }) => {
 
 	return {
 		user: auth.user,
-		session: auth.session,
 		reminderPreferences,
 		activeHabitIds,
 		archivedHabitIds
