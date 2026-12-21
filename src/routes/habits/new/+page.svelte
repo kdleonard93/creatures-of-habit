@@ -1,30 +1,29 @@
 <script lang="ts">
-    import HabitForm from '$lib/components/habits/HabitForm.svelte';
-    import type { HabitData } from '$lib/types';
-    import { goto } from '$app/navigation';
-    import type { PageData } from './$types';
+	import HabitForm from '$lib/components/habits/HabitForm.svelte';
+	import type { HabitData } from '$lib/types';
+	import { goto } from '$app/navigation';
+	import { extractApiError } from '$lib/client/habitActions';
+	import type { PageData } from './$types';
 
-    export let data: PageData;
+	const { data } = $props<{ data: PageData }>();
 
-    async function handleSubmit(data: HabitData) {
-        const response = await fetch('/api/habits', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
-            body: JSON.stringify(data)
-        });
+	async function handleSubmit(formData: HabitData) {
+		const response = await fetch('/api/habits', {
+			method: 'POST',
+			headers: {
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(formData)
+		});
 
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.error);
-        }
+		if (!response.ok) {
+			throw new Error(await extractApiError(response, 'Failed to create habit'));
+		}
 
-        // Redirect to habits list
-        await goto('/habits');
-    }
+		await goto('/habits');
+	}
 </script>
 
 <div class="py-2">
-    <HabitForm onSubmit={handleSubmit} categories={data.categories}/>
+	<HabitForm onSubmit={handleSubmit} categories={data.categories} />
 </div>

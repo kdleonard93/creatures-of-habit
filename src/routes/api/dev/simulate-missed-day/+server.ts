@@ -3,18 +3,13 @@ import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import {
-	dailyHabitTracker,
-	habit,
-	habitCompletion,
-	habitFrequency,
-	habitStreak
-} from '$lib/server/db/schema';
+import { habit, habitCompletion, habitFrequency, habitStreak } from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
 import {
 	addDays,
 	getDateOnlyInTimeZone,
 	getPreviousScheduledDate,
+	parseCustomDays,
 	type HabitFrequencyName,
 	type HabitSchedule
 } from '$lib/shared/streaks/schedule';
@@ -24,16 +19,6 @@ const simulateMissedDaySchema = z.object({
 	days: z.number().int().min(1).max(14).default(2),
 	habitId: z.string().min(1).optional()
 });
-
-function parseCustomDays(raw: string | null): number[] | null {
-	if (!raw) return null;
-	try {
-		const parsed = JSON.parse(raw);
-		return Array.isArray(parsed) ? parsed.filter((d): d is number => typeof d === 'number') : null;
-	} catch {
-		return null;
-	}
-}
 
 /**
  * Shift a YYYY-MM-DD date backwards by `occurrences` scheduled slots so daily,
@@ -105,19 +90,19 @@ export const POST: RequestHandler = async (event) => {
 				.where(and(...conditions));
 
 			if (targetHabits.length === 0) {
-				return { habitsUpdated: 0, completionsShifted: 0, trackersShifted: 0 };
+				return { habitsUpdated: 0, completionsShifted: 0 };
 			}
 
 			let habitsUpdated = 0;
 			let completionsShifted = 0;
-			let trackersShifted = 0;
 
 			for (const row of targetHabits) {
 				const frequency = (row.frequencyName as HabitFrequencyName | null) ?? 'daily';
+				const currentStart = row.startDate.slice(0, 10);
 				const schedule: HabitSchedule = {
 					frequency,
 					days: frequency === 'custom' ? parseCustomDays(row.frequencyDays) : null,
-					startDate: row.startDate.slice(0, 10)
+					startDate: currentStart
 				};
 
 				const minStartTarget = shiftDateByScheduledOccurrences(today, schedule, days);
@@ -127,19 +112,19 @@ export const POST: RequestHandler = async (event) => {
 				}
 				habitsUpdated++;
 
-				// 1. Shift startDate back when needed while preserving weekly assigned weekday.
-				const currentStart = row.startDate.slice(0, 10);
-				if (currentStart > minStartTarget) {
-					const nextStart =
-						frequency === 'weekly'
-							? shiftDateByScheduledOccurrences(currentStart, schedule, days)
+				// 1. Shift startDate back along the schedule so completions never predate startDate.
+				const shiftedStart = shiftDateByScheduledOccurrences(currentStart, schedule, days);
+				const nextStart =
+					shiftedStart && frequency === 'weekly'
+						? shiftedStart
+						: shiftedStart && shiftedStart < minStartTarget
+							? shiftedStart
 							: minStartTarget;
-					if (nextStart) {
-						await tx
-							.update(habit)
-							.set({ startDate: nextStart })
-							.where(and(eq(habit.id, row.id), eq(habit.userId, guard.user.id)));
-					}
+				if (nextStart && nextStart < currentStart) {
+					await tx
+						.update(habit)
+						.set({ startDate: nextStart })
+						.where(and(eq(habit.id, row.id), eq(habit.userId, guard.user.id)));
 				}
 
 				// 2. Shift habit_completion rows back in ascending date order along the habit's schedule.
@@ -166,7 +151,6 @@ export const POST: RequestHandler = async (event) => {
 					);
 					if (!shiftedDate) continue;
 					if (usedCompletionDates.has(shiftedDate)) {
-						// Avoid unique collision if legacy unscheduled completion collapses onto an earlier slot.
 						await tx.delete(habitCompletion).where(eq(habitCompletion.id, item.id));
 						continue;
 					}
@@ -200,57 +184,11 @@ export const POST: RequestHandler = async (event) => {
 						.set({ lastCompletedAt: shiftedDate })
 						.where(eq(habitStreak.id, item.id));
 				}
-
-				// 4. Shift daily_habit_tracker rows back in ascending date order along the habit's schedule.
-				const trackers = await tx
-					.select({
-						id: dailyHabitTracker.id,
-						date: dailyHabitTracker.date,
-						completed: dailyHabitTracker.completed
-					})
-					.from(dailyHabitTracker)
-					.where(
-						and(
-							eq(dailyHabitTracker.userId, guard.user.id),
-							eq(dailyHabitTracker.habitId, row.id)
-						)
-					)
-					.orderBy(asc(dailyHabitTracker.date));
-
-				const usedTrackerByDate = new Map<string, { id: string; completed: boolean }>();
-				for (const item of trackers) {
-					const shiftedDate = shiftDateByScheduledOccurrences(
-						item.date.slice(0, 10),
-						schedule,
-						days
-					);
-					if (!shiftedDate) continue;
-					const existing = usedTrackerByDate.get(shiftedDate);
-					if (existing) {
-						// Merge colliding tracker states with logical OR so a completed row is never lost.
-						if (item.completed && !existing.completed) {
-							await tx
-								.update(dailyHabitTracker)
-								.set({ completed: true })
-								.where(eq(dailyHabitTracker.id, existing.id));
-							existing.completed = true;
-						}
-						await tx.delete(dailyHabitTracker).where(eq(dailyHabitTracker.id, item.id));
-						continue;
-					}
-					usedTrackerByDate.set(shiftedDate, { id: item.id, completed: item.completed });
-					await tx
-						.update(dailyHabitTracker)
-						.set({ date: shiftedDate })
-						.where(eq(dailyHabitTracker.id, item.id));
-					trackersShifted++;
-				}
 			}
 
 			return {
 				habitsUpdated,
-				completionsShifted,
-				trackersShifted
+				completionsShifted
 			};
 		});
 
@@ -270,12 +208,12 @@ export const POST: RequestHandler = async (event) => {
 			ok: true,
 			days,
 			...result,
-			message: `${actionLabel} across ${result.habitsUpdated} habit(s)`
+			message: `${actionLabel} for ${result.habitsUpdated} habit(s)`
 		});
 	} catch (error) {
 		logger.error('Dev simulate-missed-day failed', {
 			error: error instanceof Error ? error.message : String(error)
 		});
-		return json({ error: 'Failed to shift habit history' }, { status: 500 });
+		return json({ error: 'Failed to simulate missed day' }, { status: 500 });
 	}
 };

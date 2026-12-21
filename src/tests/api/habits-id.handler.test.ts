@@ -270,6 +270,46 @@ describe('/api/habits/[id] handlers (real)', () => {
 			expect(rows).toHaveLength(1);
 			expect(rows[0].name).toBe('custom');
 		});
+
+		it('clears endDate when sent as null or empty string and preserves frequencyId when unchanged', async () => {
+			const setEnd = await PUT(
+				event({
+					method: 'PUT',
+					user: owner,
+					body: {
+						title: 'Timed weekly',
+						difficulty: 'medium',
+						frequency: 'weekly',
+						startDate: '2026-02-01',
+						endDate: '2026-06-01'
+					}
+				})
+			);
+			expect(setEnd.status).toBe(200);
+			const { habit: afterSet } = await setEnd.json();
+			expect(afterSet.endDate).toBe('2026-06-01');
+			const originalFrequencyId = afterSet.frequencyId;
+			expect(originalFrequencyId).toBeTruthy();
+
+			const clearEnd = await PUT(
+				event({
+					method: 'PUT',
+					user: owner,
+					body: {
+						title: 'Renamed weekly',
+						difficulty: 'medium',
+						frequency: 'weekly',
+						startDate: '2026-02-01',
+						endDate: ''
+					}
+				})
+			);
+			expect(clearEnd.status).toBe(200);
+			const { habit: afterClear } = await clearEnd.json();
+			expect(afterClear.endDate).toBeNull();
+			// Unchanged weekly frequency preserves the existing habit_frequency row (no churn).
+			expect(afterClear.frequencyId).toBe(originalFrequencyId);
+		});
 	});
 
 	describe('DELETE', () => {

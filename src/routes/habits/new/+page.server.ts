@@ -3,52 +3,41 @@ import { redirect } from '@sveltejs/kit';
 import { db } from '$lib/server/db';
 import { habitCategory } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
+import { ensureDefaultCategories } from '$lib/server/services/habitService';
+import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
-export const load: PageServerLoad = async ({ locals, fetch }) => {
-    const session = await locals.auth();
-    
-    if (!session?.user) {
-        throw redirect(302, '/login');
-    }
+export const load: PageServerLoad = async ({ locals }) => {
+	const session = await locals.auth();
 
-    const user = session.user;
+	if (!session?.user) {
+		throw redirect(302, '/login');
+	}
 
-    const categories = await db
-        .select({
-            id: habitCategory.id,
-            name: habitCategory.name,
-            description: habitCategory.description
-        })
-        .from(habitCategory)
-        .where(eq(habitCategory.userId, user.id));
+	const userId = session.user.id;
 
-    // If no categories exist, create default ones
-    if (categories.length === 0) {
-        try {
-            // Use the full URL for server-side fetch
-            const response = await fetch('/api/categories/defaults', {
-                method: 'POST'
-            });
+	const categories = await db
+		.select({
+			id: habitCategory.id,
+			name: habitCategory.name,
+			description: habitCategory.description
+		})
+		.from(habitCategory)
+		.where(eq(habitCategory.userId, userId));
 
-            if (!response.ok) {
-                console.error('Failed to create categories:', await response.text());
-                throw new Error('Failed to create default categories');
-            }
+	if (categories.length === 0) {
+		try {
+			const defaults = await ensureDefaultCategories(userId);
+			return { categories: defaults };
+		} catch (error) {
+			logger.error('Error creating default categories', {
+				userId,
+				error: error instanceof Error ? error.message : String(error)
+			});
+			captureServerException(error, { operation: 'habits.new.default_categories' });
+			return { categories: [] };
+		}
+	}
 
-            const data = await response.json();
-            return {
-                categories: data.categories
-            };
-        } catch (error) {
-            console.error('Error creating default categories:', error);
-            // Return empty categories array if creation fails
-            return {
-                categories: []
-            };
-        }
-    }
-
-    return {
-        categories
-    };
+	return { categories };
 };

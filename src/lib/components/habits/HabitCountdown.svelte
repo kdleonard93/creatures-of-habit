@@ -1,73 +1,78 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-
 	interface Props {
 		nextActiveDate: string | Date | null;
 		isActive: boolean;
+		onExpire?: () => void;
 	}
 
-	let { nextActiveDate, isActive }: Props = $props();
+	let { nextActiveDate, isActive, onExpire }: Props = $props();
 
 	let countdown = $state('');
-	let mounted = $state(false);
 
-	function calculateCountdown() {
-		if (!nextActiveDate || isActive) {
-			countdown = '';
-			return;
-		}
-
-		// Accept both a YYYY-MM-DD string and a Date (defensive against producer
-		// drift) and parse to midnight in the user's local timezone.
+	function parseNextLocalMidnight(value: string | Date | null): Date | null {
+		if (!value) return null;
 		let nextDate: Date;
-		if (typeof nextActiveDate === 'string') {
-			const [year, month, day] = nextActiveDate.split('-').map(Number);
+		if (typeof value === 'string') {
+			const [year, month, day] = value.slice(0, 10).split('-').map(Number);
 			nextDate = new Date(year, month - 1, day, 0, 0, 0, 0);
 		} else {
-			nextDate = new Date(nextActiveDate);
+			nextDate = new Date(value);
 			nextDate.setHours(0, 0, 0, 0);
 		}
+		return Number.isNaN(nextDate.getTime()) ? null : nextDate;
+	}
 
-		if (Number.isNaN(nextDate.getTime())) {
-			countdown = '';
-			return;
-		}
-		
-		const now = new Date();
-		const diff = nextDate.getTime() - now.getTime();
-
-		if (diff <= 0) {
-			countdown = '';
-			return;
-		}
-
+	function formatDiff(diff: number): string {
 		const days = Math.floor(diff / (1000 * 60 * 60 * 24));
 		const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
 		const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
 		const seconds = Math.floor((diff % (1000 * 60)) / 1000);
 
 		if (days > 0) {
-			countdown = `${days}d ${hours}h ${minutes}m`;
-		} else if (hours > 0) {
-			countdown = `${hours}h ${minutes}m ${seconds}s`;
-		} else if (minutes > 0) {
-			countdown = `${minutes}m ${seconds}s`;
-		} else {
-			countdown = `${seconds}s`;
+			return `${days}d ${hours}h ${minutes}m`;
 		}
+		if (hours > 0) {
+			return `${hours}h ${minutes}m ${seconds}s`;
+		}
+		if (minutes > 0) {
+			return `${minutes}m ${seconds}s`;
+		}
+		return `${seconds}s`;
 	}
 
-	onMount(() => {
-		mounted = true;
-		calculateCountdown();
-		const interval = setInterval(calculateCountdown, 1000);
-		return () => clearInterval(interval);
-	});
-
 	$effect(() => {
-		if (mounted) {
-			calculateCountdown();
+		const target = !isActive ? parseNextLocalMidnight(nextActiveDate) : null;
+		if (!target) {
+			countdown = '';
+			return;
 		}
+
+		let expired = false;
+		const tick = () => {
+			const diff = target.getTime() - Date.now();
+			if (diff <= 0) {
+				countdown = '';
+				if (!expired) {
+					expired = true;
+					onExpire?.();
+				}
+				return false;
+			}
+			countdown = formatDiff(diff);
+			return true;
+		};
+
+		if (!tick()) {
+			return;
+		}
+
+		const interval = setInterval(() => {
+			if (!tick()) {
+				clearInterval(interval);
+			}
+		}, 1000);
+
+		return () => clearInterval(interval);
 	});
 </script>
 

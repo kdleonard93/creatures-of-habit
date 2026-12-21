@@ -4,13 +4,13 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
-import { dailyHabitTracker, habitCompletion } from '$lib/server/db/schema';
+import { habitCompletion, habitStreak } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 
 /**
- * The completion endpoint keys the completion, streak, and daily tracker on the
- * user's local day. The clock is pinned to a UTC instant that is the next day in
- * America/Chicago, so the local and UTC days disagree. See C-3.
+ * The completion endpoint keys the completion and streak on the user's local day.
+ * The clock is pinned to a UTC instant that is the next day in America/Chicago,
+ * so the local and UTC days disagree.
  */
 describe('habit completion uses the user time zone', () => {
 	let testDb: TestDb;
@@ -42,24 +42,23 @@ describe('habit completion uses the user time zone', () => {
 			.select()
 			.from(habitCompletion)
 			.where(eq(habitCompletion.habitId, habitId));
-		const [tracker] = await testDb.db
+		const [streak] = await testDb.db
 			.select()
-			.from(dailyHabitTracker)
-			.where(eq(dailyHabitTracker.habitId, habitId));
-		return { response, completion, tracker };
+			.from(habitStreak)
+			.where(eq(habitStreak.habitId, habitId));
+		return { response, completion, streak };
 	}
 
-	it('stores the completion and tracker entry on the local day', async () => {
+	it('stores the completion and streak on the local day', async () => {
 		const user = await seedUser(testDb.db, { timezone: 'America/Chicago' });
 		await seedCreature(testDb.db, user.id);
 		const habit = await seedHabit(testDb.db, user.id, { startDate: '2026-01-01' });
 
-		const { response, completion, tracker } = await completeAndRead(habit.id, user);
+		const { response, completion, streak } = await completeAndRead(habit.id, user);
 
 		expect(response.status).toBe(200);
 		expect(completion.completedAt).toBe('2026-01-05');
-		expect(tracker.date).toBe('2026-01-05');
-		expect(tracker.completed).toBe(true);
+		expect(streak.lastCompletedAt).toBe('2026-01-05');
 	});
 
 	it('falls back to the UTC day for a user without a time zone', async () => {
@@ -67,10 +66,10 @@ describe('habit completion uses the user time zone', () => {
 		await seedCreature(testDb.db, user.id);
 		const habit = await seedHabit(testDb.db, user.id, { startDate: '2026-01-01' });
 
-		const { response, completion, tracker } = await completeAndRead(habit.id, user);
+		const { response, completion, streak } = await completeAndRead(habit.id, user);
 
 		expect(response.status).toBe(200);
 		expect(completion.completedAt).toBe('2026-01-06');
-		expect(tracker.date).toBe('2026-01-06');
+		expect(streak.lastCompletedAt).toBe('2026-01-06');
 	});
 });

@@ -6,14 +6,14 @@
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 	import { browser, dev } from '$app/environment';
+	import { invalidateAll } from '$app/navigation';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
-	import { syncBrowserTimeZone } from '$lib/client/timezone';
+	import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 	import { notificationManager } from '$lib/notifications/NotificationManager';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
-	let timezoneSyncAttempted = false;
 	let themeInitialized = false;
 	let restoredForUserId: string | null = null;
 	let restoredHabitStateKey: string | null = null;
@@ -30,16 +30,21 @@
 	});
 
 	$effect(() => {
-		// Sync the browser's IANA time zone to the server once so scheduling,
-		// daily quests, and the daily tracker use the user's local day.
-		// Pages like /quests await the same shared promise before loading. See C-3.
-		if (!browser || timezoneSyncAttempted) return;
+		// Sync the browser's IANA time zone to the server whenever the signed-in user's
+		// stored zone differs (and reset state on sign-out so a different account syncs cleanly).
+		if (!browser) return;
 
 		const user = data.user;
-		if (!user) return;
+		if (!user) {
+			resetTimeZoneSyncState();
+			return;
+		}
 
-		timezoneSyncAttempted = true;
-		void syncBrowserTimeZone(user.timezone);
+		void syncBrowserTimeZone(user.timezone, fetch, user.id).then((updated) => {
+			if (updated) {
+				void invalidateAll();
+			}
+		});
 	});
 
 	$effect(() => {

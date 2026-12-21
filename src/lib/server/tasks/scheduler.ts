@@ -1,4 +1,3 @@
-import { runDailyTrackerCleanup } from './cleanup';
 import { runAuthCleanup } from './authCleanup';
 import { runHabitNudgesTask } from './habitNudges';
 import { logger } from '$lib/utils/logger';
@@ -124,13 +123,6 @@ export class TaskScheduler {
 export const taskScheduler = new TaskScheduler();
 
 // Register default tasks
-// Daily cleanup (every 24 hours)
-taskScheduler.registerTask(
-	'daily-tracker-cleanup',
-	() => runDailyTrackerCleanup(30),
-	24 * 60 * 60 * 1000
-);
-
 // Daily auth cleanup (expired sessions, password reset tokens, verification tokens)
 taskScheduler.registerTask(
 	'auth-cleanup',

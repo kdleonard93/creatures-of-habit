@@ -25,6 +25,7 @@
 		frequency: 'daily',
 		difficulty: 'medium' as const,
 		startDate: '',
+		endDate: '',
 		categoryId: undefined,
 		customFrequency: {
 			days: []
@@ -35,9 +36,11 @@
 		title: '',
 		frequency: '',
 		category: '',
+		dates: '',
 		general: ''
 	});
 
+	let isSubmitting = $state(false);
 	let selected = $state<Selected<string> | undefined>(undefined);
 
 	// Set the default start date on the client so SSR (UTC on Railway) does not
@@ -53,7 +56,15 @@
 
 	$effect(() => {
 		if (initialData) {
-			formData = { ...initialData };
+			formData = {
+				...initialData,
+				description: initialData.description ?? '',
+				startDate: initialData.startDate ? initialData.startDate.slice(0, 10) : '',
+				endDate: initialData.endDate ? initialData.endDate.slice(0, 10) : '',
+				customFrequency: {
+					days: [...(initialData.customFrequency?.days ?? [])]
+				}
+			};
 		} else if (!formData.categoryId && categories?.[0]?.id) {
 			formData.categoryId = categories[0].id;
 		}
@@ -92,63 +103,83 @@
 		{ value: 6, label: 'Saturday' }
 	];
 
-    function handleDaySelect(day: number, checked: boolean) {
-    const days = formData.customFrequency?.days || [];
-    formData.customFrequency = {
-        ...formData.customFrequency,
-        days: checked 
-            ? [...days, day]
-            : days.filter(d => d !== day)
-    };
-}
+	function handleDaySelect(day: number, checked: boolean) {
+		const days = formData.customFrequency?.days ?? [];
+		const nextDays = checked
+			? Array.from(new Set([...days, day])).sort((a, b) => a - b)
+			: days.filter((d) => d !== day);
+		formData.customFrequency = {
+			...formData.customFrequency,
+			days: nextDays
+		};
+	}
 
 	function handleSubmit(event: Event) {
 		event.preventDefault();
-		submitForm();
+		void submitForm();
 	}
 
 	async function submitForm() {
-		// Reset errors
+		if (isSubmitting) return;
+
 		errors = {
 			title: '',
 			frequency: '',
 			category: '',
+			dates: '',
 			general: ''
 		};
 
-		// Validate
-		if (!formData.title) {
+		const trimmedTitle = formData.title.trim();
+		if (!trimmedTitle) {
 			errors.title = 'Title is required';
 			return;
 		}
 
-		if (!formData.categoryId) {
+		if (categories.length > 0 && !formData.categoryId && !initialData) {
 			errors.category = 'Please select a category';
 			return;
 		}
 
 		if (formData.frequency === 'custom' && !formData.customFrequency?.days?.length) {
-			errors.frequency = 'Please specify custom frequency settings';
+			errors.frequency = 'Please select at least one day';
 			return;
 		}
 
+		if (!formData.startDate) {
+			errors.dates = 'Start date is required';
+			return;
+		}
+
+		if (formData.endDate && formData.endDate < formData.startDate) {
+			errors.dates = 'End date cannot be before start date';
+			return;
+		}
+
+		const payload: HabitData = {
+			...formData,
+			title: trimmedTitle,
+			description: formData.description?.trim() ? formData.description.trim() : undefined,
+			categoryId: formData.categoryId || undefined,
+			endDate: formData.endDate || undefined
+		};
+
+		isSubmitting = true;
 		try {
-			await onSubmit(formData);
+			await onSubmit(payload);
 		} catch (error) {
 			console.error('Error submitting habit:', error);
 			const fallback = initialData
 				? 'Failed to update habit. Please try again.'
 				: 'Failed to create habit. Please try again.';
 			errors.general = error instanceof Error && error.message ? error.message : fallback;
+		} finally {
+			isSubmitting = false;
 		}
 	}
 
-	function handleSelectedChange(selected: Selected<string> | undefined) {
-		if (selected) {
-			formData.categoryId = selected.value;
-		} else {
-			formData.categoryId = undefined;
-		}
+	function handleSelectedChange(next: Selected<string> | undefined) {
+		formData.categoryId = next ? next.value : undefined;
 	}
 </script>
 
@@ -171,26 +202,26 @@
 			</div>
 
 			<!-- Category -->
-			<div class="space-y-1.5">
-				<Label for="category">Category</Label>
-				<Select.Root {selected} onSelectedChange={handleSelectedChange}>
-					<Select.Trigger>
-						<Select.Value>
-							{selected?.label ?? 'Select a category'}
-						</Select.Value>
-					</Select.Trigger>
-					<Select.Content>
-						{#each categories as category (category.id)}
-							<Select.Item value={category.id}>
-								{category.name}
-							</Select.Item>
-						{/each}
-					</Select.Content>
-				</Select.Root>
-				{#if errors.category}
-					<p class="text-xs font-medium text-destructive">{errors.category}</p>
-				{/if}
-			</div>
+			{#if categories.length > 0}
+				<div class="space-y-1.5">
+					<Label for="category">Category</Label>
+					<Select.Root {selected} onSelectedChange={handleSelectedChange}>
+						<Select.Trigger id="category">
+							<Select.Value placeholder="Select a category" />
+						</Select.Trigger>
+						<Select.Content>
+							{#each categories as category (category.id)}
+								<Select.Item value={category.id} label={category.name}>
+									{category.name}
+								</Select.Item>
+							{/each}
+						</Select.Content>
+					</Select.Root>
+					{#if errors.category}
+						<p class="text-xs font-medium text-destructive">{errors.category}</p>
+					{/if}
+				</div>
+			{/if}
 
 			<!-- Description -->
 			<div class="space-y-1.5">
@@ -219,6 +250,11 @@
 						</button>
 					{/each}
 				</div>
+				{#if formData.frequency === 'weekly'}
+					<p class="text-xs text-muted-foreground">
+						Weekly habits repeat on the weekday of your start date.
+					</p>
+				{/if}
 				{#if errors.frequency}
 					<p class="text-xs font-medium text-destructive">{errors.frequency}</p>
 				{/if}
@@ -240,7 +276,7 @@
 									type="checkbox"
 									class="accent-primary"
 									{checked}
-									onclick={(e) => handleDaySelect(day.value, e.currentTarget.checked)}
+									onchange={(e) => handleDaySelect(day.value, e.currentTarget.checked)}
 								/>
 								<span>{day.label}</span>
 							</label>
@@ -272,11 +308,36 @@
 				</div>
 			</div>
 
-			<!-- Start Date -->
-			<div class="space-y-1.5">
-				<Label for="startDate">Start Date</Label>
-				<Input id="startDate" type="date" bind:value={formData.startDate} />
+			<!-- Start & Optional End Date -->
+			<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+				<div class="space-y-1.5">
+					<Label for="startDate">Start Date</Label>
+					<Input id="startDate" type="date" bind:value={formData.startDate} />
+				</div>
+				<div class="space-y-1.5">
+					<div class="flex items-center justify-between">
+						<Label for="endDate">End Date (Optional)</Label>
+						{#if formData.endDate}
+							<button
+								type="button"
+								onclick={() => (formData.endDate = '')}
+								class="text-xs font-medium text-muted-foreground hover:text-foreground"
+							>
+								Clear
+							</button>
+						{/if}
+					</div>
+					<Input
+						id="endDate"
+						type="date"
+						min={formData.startDate || undefined}
+						bind:value={formData.endDate}
+					/>
+				</div>
 			</div>
+			{#if errors.dates}
+				<p class="text-xs font-medium text-destructive">{errors.dates}</p>
+			{/if}
 
 			{#if errors.general}
 				<div
@@ -286,8 +347,12 @@
 				</div>
 			{/if}
 
-			<Button type="submit" class="w-full" size="lg">
-				{initialData ? 'Update' : 'Create'} Habit
+			<Button type="submit" class="w-full" size="lg" disabled={isSubmitting}>
+				{#if isSubmitting}
+					{initialData ? 'Updating...' : 'Creating...'}
+				{:else}
+					{initialData ? 'Update' : 'Create'} Habit
+				{/if}
 			</Button>
 		</form>
 	</CardContent>

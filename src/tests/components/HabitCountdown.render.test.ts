@@ -59,4 +59,21 @@ describe('HabitCountdown (rendered)', () => {
 
 		expect(screen.queryByText('Available in:')).not.toBeInTheDocument();
 	});
+
+	it('invokes onExpire once when the countdown crosses local midnight', async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date(2026, 5, 17, 23, 59, 58)); // 2s before 2026-06-18
+		const onExpire = vi.fn();
+
+		render(HabitCountdown, {
+			props: { nextActiveDate: '2026-06-18', isActive: false, onExpire }
+		});
+
+		expect(screen.getByText('2s')).toBeInTheDocument();
+		expect(onExpire).not.toHaveBeenCalled();
+
+		await vi.advanceTimersByTimeAsync(3000);
+		expect(onExpire).toHaveBeenCalledTimes(1);
+		expect(screen.queryByText('Available in:')).not.toBeInTheDocument();
+	});
 });
