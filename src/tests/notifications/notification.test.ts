@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { toast } from 'svelte-sonner';
 import {
 	computeNextReminderDelayMs,
 	NotificationManager
@@ -9,14 +10,17 @@ import { notifications } from '../../lib/notifications/NotificationStore';
 import type { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
 
 // Mock the browser Notification API
+const createdBrowserNotifications: MockNotification[] = [];
 class MockNotification {
     static permission = 'granted';
     static requestPermission = vi.fn().mockResolvedValue('granted');
     
-    constructor(public title: string, public options?: string) {}
+    constructor(public title: string, public options?: string) {
+        createdBrowserNotifications.push(this);
+    }
     
     close = vi.fn();
-    onclick = null;
+    onclick: (() => void) | null = null;
 }
 
 global.Notification = MockNotification as never;
@@ -40,8 +44,9 @@ describe('NotificationManager', () => {
     ) => notificationManager.showNotification(id, message, channel, subject);
     
     beforeEach(() => {
-        // Reset notification store before each test
+        // Reset notification store and tracked mock instances before each test
         notifications.set([]);
+        createdBrowserNotifications.length = 0;
         
         notificationManager = new NotificationManager(new MockNotificationBackend());
     });
@@ -282,5 +287,115 @@ describe('NotificationManager', () => {
         await manager.showNotification('r-none', 'All off', 'email', 'Habit Reminder', 'reminder');
         expect(getStoreNotifications()).toHaveLength(1);
         expect(backend.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('tracks and closes browser notifications even when inAppNotifications is false', async () => {
+        const manager = new NotificationManager(new MockNotificationBackend());
+        manager.setPreferences({
+            reminderNotifications: true,
+            emailNotifications: false,
+            pushNotifications: true,
+            inAppNotifications: false
+        });
+
+        await manager.showNotification('push-only-1', 'First push', 'email', 'Habit Reminder', 'reminder');
+        expect(getStoreNotifications()).toHaveLength(0);
+        expect(createdBrowserNotifications).toHaveLength(1);
+        const firstPush = createdBrowserNotifications[0];
+
+        // Replacing same ID closes the first OS notification even with in-app disabled.
+        await manager.showNotification('push-only-1', 'Second push', 'email', 'Habit Reminder', 'reminder');
+        expect(firstPush.close).toHaveBeenCalledOnce();
+        expect(createdBrowserNotifications).toHaveLength(2);
+        const secondPush = createdBrowserNotifications[1];
+
+        // Dismissing by ID closes the replacement.
+        manager.dismissNotification('push-only-1');
+        expect(secondPush.close).toHaveBeenCalledOnce();
+
+        // clearAllNotifications (e.g. sign-out / account switch) closes remaining push-only handles.
+        await manager.showNotification('push-only-2', 'Third push', 'email', 'Habit Reminder', 'reminder');
+        const thirdPush = createdBrowserNotifications[2];
+        manager.clearAllNotifications();
+        expect(thirdPush.close).toHaveBeenCalledOnce();
+    });
+
+    it('tracks toast handles and dismisses them on replacement, dismiss, and clearAll', async () => {
+        let nextId = 100;
+        const infoSpy = vi.spyOn(toast, 'info').mockImplementation(() => ++nextId);
+        const dismissSpy = vi.spyOn(toast, 'dismiss').mockImplementation(() => {});
+
+        await showTestNotification('toast-id', 'First toast', 'in-app');
+        expect(infoSpy).toHaveBeenCalledTimes(1);
+        expect(dismissSpy).not.toHaveBeenCalled();
+
+        // Same-ID replacement dismisses the earlier toast before showing the new one.
+        await showTestNotification('toast-id', 'Updated toast', 'in-app');
+        expect(dismissSpy).toHaveBeenCalledWith(101);
+        expect(infoSpy).toHaveBeenCalledTimes(2);
+
+        // Dismissing the notification dismisses its active toast.
+        notificationManager.dismissNotification('toast-id');
+        expect(dismissSpy).toHaveBeenCalledWith(102);
+
+        // clearAllNotifications dismisses all tracked toasts.
+        await showTestNotification('toast-a', 'Toast A', 'in-app');
+        await showTestNotification('toast-b', 'Toast B', 'in-app');
+        notificationManager.clearAllNotifications();
+        expect(dismissSpy).toHaveBeenCalledWith(103);
+        expect(dismissSpy).toHaveBeenCalledWith(104);
+    });
+
+    it('preserves saved reminders for archived habits, cancels active timers when archived, and restores when unarchived', () => {
+        vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
+        localStorage.clear();
+        localStorage.setItem(
+            'reminder_h-archivable',
+            JSON.stringify({ time: '18:05', habitTitle: 'Journal', ownerId: 'user-a' })
+        );
+        localStorage.setItem(
+            'reminder_h-hard-deleted',
+            JSON.stringify({ time: '18:05', habitTitle: 'Gone Forever', ownerId: 'user-a' })
+        );
+
+        // 1. Active initially -> scheduled.
+        expect(
+            notificationManager.restoreSavedReminders(
+                'user-a',
+                new Set(['h-archivable']),
+                new Set(['h-archivable'])
+            )
+        ).toBe(1);
+        expect(localStorage.getItem('reminder_h-hard-deleted')).toBeNull();
+
+        // 2. Habit is archived -> timer cancelled, localStorage preserved, nothing fires.
+        expect(
+            notificationManager.restoreSavedReminders(
+                'user-a',
+                new Set([]),
+                new Set(['h-archivable'])
+            )
+        ).toBe(0);
+        expect(localStorage.getItem('reminder_h-archivable')).not.toBeNull();
+
+        vi.advanceTimersByTime(5 * 60 * 1000);
+        expect(getStoreNotifications()).toHaveLength(0);
+
+        // 3. Habit is restored from Deleted Habits -> reminder re-schedules and fires on next window.
+        vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
+        expect(
+            notificationManager.restoreSavedReminders(
+                'user-a',
+                new Set(['h-archivable']),
+                new Set(['h-archivable'])
+            )
+        ).toBe(1);
+
+        vi.advanceTimersByTime(5 * 60 * 1000);
+        const displayed = getStoreNotifications();
+        expect(displayed).toHaveLength(1);
+        expect(displayed[0].id).toBe('habit-reminder-h-archivable');
+        expect(displayed[0].message).toContain('Journal');
+        localStorage.clear();
     });
 });

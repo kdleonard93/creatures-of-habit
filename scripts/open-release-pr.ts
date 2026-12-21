@@ -60,6 +60,7 @@ export function buildReleasePrBody(params: {
 	const migrationChecklist =
 		migrationFiles.length > 0
 			? [
+					'- [ ] Pull the merged release locally (`git checkout master && git pull --ff-only origin master`) so `migrations/` has the release SQL',
 					'- [ ] Run `pnpm db:check-drift --remote` (preflight duplicate/schema check before writes)',
 					'- [ ] Run `pnpm db:backup --remote`',
 					'- [ ] Run `pnpm db:migrate:remote`',

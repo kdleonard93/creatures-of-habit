@@ -54,6 +54,8 @@ export function removeSavedReminder(habitId: string): void {
 
 export class NotificationManager {
     private timeouts: Map<string, ReturnType<typeof setTimeout>> = new Map();
+    private browserNotifications: Map<string, Notification> = new Map();
+    private toastIds: Map<string, string | number> = new Map();
     private plugins: NotificationPlugin[] = [];
     private permission: NotificationPermission = 'default';
     private backend: NotificationBackend;
@@ -63,6 +65,22 @@ export class NotificationManager {
         this.backend = backend;
         if (typeof window !== 'undefined' && 'Notification' in window) {
             this.permission = Notification.permission;
+        }
+    }
+
+    private closeBrowserNotification(id: string): void {
+        const existing = this.browserNotifications.get(id);
+        if (existing) {
+            this.browserNotifications.delete(id);
+            existing.close();
+        }
+    }
+
+    private dismissToast(id: string): void {
+        const existingToastId = this.toastIds.get(id);
+        if (existingToastId !== undefined) {
+            this.toastIds.delete(id);
+            toast.dismiss(existingToastId);
         }
     }
 
@@ -95,11 +113,37 @@ export class NotificationManager {
 
     /**
      * Restore only saved reminders explicitly owned by `userId` (ignoring legacy
-     * unowned entries and other accounts). When `activeHabitIds` is supplied, stale
-     * reminders for deleted/archived habits owned by this user are removed.
+     * unowned entries and other accounts).
+     * - When `activeHabitIds` is supplied, only active habits are scheduled, and
+     *   any pending timer for an inactive/archived habit is cancelled.
+     * - When `existingHabitIds` is supplied (active + archived), entries for
+     *   permanently deleted habits are pruned while archived habits retain their
+     *   saved reminder so restoring from Deleted Habits brings it back.
+     *   If `existingHabitIds` is omitted, `activeHabitIds` is used as the pruning set.
      */
-    public restoreSavedReminders(userId: string, activeHabitIds?: Set<string>): number {
+    public restoreSavedReminders(
+        userId: string,
+        activeHabitIds?: Set<string>,
+        existingHabitIds?: Set<string>
+    ): number {
         if (typeof localStorage === 'undefined' || !userId) return 0;
+
+        const validStorageIds = existingHabitIds ?? activeHabitIds;
+
+        // Cancel pending reminder timers for habits that are no longer active.
+        if (activeHabitIds) {
+            for (const id of Array.from(this.timeouts.keys())) {
+                if (!id.startsWith('habit-reminder-')) continue;
+                const habitId = id.slice('habit-reminder-'.length);
+                if (!activeHabitIds.has(habitId)) {
+                    const timeoutId = this.timeouts.get(id);
+                    if (timeoutId) {
+                        clearTimeout(timeoutId);
+                        this.timeouts.delete(id);
+                    }
+                }
+            }
+        }
 
         let scheduled = 0;
         const staleKeysToRemove: string[] = [];
@@ -119,8 +163,13 @@ export class NotificationManager {
                 // Never adopt unowned legacy entries or another account's reminders.
                 if (parsed?.ownerId !== userId) continue;
 
-                if (activeHabitIds && !activeHabitIds.has(habitId)) {
+                if (validStorageIds && !validStorageIds.has(habitId)) {
                     staleKeysToRemove.push(key);
+                    continue;
+                }
+
+                if (activeHabitIds && !activeHabitIds.has(habitId)) {
+                    // Archived habit: preserve saved reminder for later restoration, do not schedule.
                     continue;
                 }
 
@@ -204,22 +253,25 @@ export class NotificationManager {
             category
         };
 
-        // Close any previous OS notification with the same ID before replacing it.
+        // Clean up any previous OS notification or toast for this ID before replacing it,
+        // regardless of whether in-app or push delivery is currently enabled.
+        this.closeBrowserNotification(id);
+        this.dismissToast(id);
+
         if (allowInApp) {
-            notifications.update((list) => {
-                for (const existing of list) {
-                    if (existing.id === id && existing.browserNotification) {
-                        existing.browserNotification.close();
-                    }
-                }
-                return [...list.filter((existing) => existing.id !== id), notification];
-            });
+            notifications.update((list) => [
+                ...list.filter((existing) => existing.id !== id),
+                notification
+            ]);
 
             if (typeof window !== 'undefined') {
-                toast.info(subject, {
+                const toastId = toast.info(subject, {
                     description: message,
                     duration: 8000
                 });
+                if (toastId !== undefined) {
+                    this.toastIds.set(id, toastId);
+                }
             }
         }
 
@@ -235,8 +287,12 @@ export class NotificationManager {
                 body: message,
                 icon: '/logo.png'
             });
+            this.browserNotifications.set(id, browserNotification);
             browserNotification.onclick = () => {
                 window.focus();
+                if (this.browserNotifications.get(id) === browserNotification) {
+                    this.browserNotifications.delete(id);
+                }
                 browserNotification.close();
             };
             notification.browserNotification = browserNotification;
@@ -259,22 +315,23 @@ export class NotificationManager {
 
     /** Dismiss a displayed notification without cancelling pending scheduled reminders. */
     public dismissNotification(id: string): void {
-        notifications.update(n => n.filter(notification => {
-            if (notification.id === id && notification.browserNotification) {
-                notification.browserNotification.close();
-            }
-            return notification.id !== id;
-        }));
+        this.closeBrowserNotification(id);
+        this.dismissToast(id);
+        notifications.update((n) => n.filter((notification) => notification.id !== id));
     }
 
     /** Dismiss all displayed notifications while keeping pending scheduled reminders intact. */
     public dismissAllNotifications(): void {
-        const currentNotifications = get(notifications);
-        for (const notification of currentNotifications) {
-            if (notification.browserNotification) {
-                notification.browserNotification.close();
-            }
+        for (const browserNotification of this.browserNotifications.values()) {
+            browserNotification.close();
         }
+        this.browserNotifications.clear();
+
+        for (const toastId of this.toastIds.values()) {
+            toast.dismiss(toastId);
+        }
+        this.toastIds.clear();
+
         notifications.set([]);
     }
 

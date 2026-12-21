@@ -94,10 +94,12 @@
 				method="POST"
 				use:enhance={() => {
 					notificationLoading = true;
-					return async ({ result }) => {
+					return async ({ result, update }) => {
 						if (result.type === 'error') {
 							toastActionError(result, "Notifications didn't update.");
 						} else if (result.type === 'success') {
+							// Refresh layout and page data so NotificationManager picks up the new preferences immediately.
+							await update({ reset: false });
 							toast.success('Notifications Updated Successfully.');
 						} else if (result.type === 'failure' && result.data) {
 							const errorMessage = result.data.message as string;

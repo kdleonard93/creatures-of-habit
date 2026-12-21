@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { habit, userPreferences, type Session, type User } from '$lib/server/db/schema';
 
@@ -33,11 +33,12 @@ export const load = async ({ locals }: { locals: Locals }) => {
 			user: null,
 			session: null,
 			reminderPreferences: DEFAULT_REMINDER_PREFERENCES,
-			activeHabitIds: [] as string[]
+			activeHabitIds: [] as string[],
+			archivedHabitIds: [] as string[]
 		};
 	}
 
-	const [prefsRow, activeHabits] = await Promise.all([
+	const [prefsRow, userHabits] = await Promise.all([
 		db
 			.select({
 				reminderNotifications: userPreferences.reminderNotifications,
@@ -50,9 +51,9 @@ export const load = async ({ locals }: { locals: Locals }) => {
 			.limit(1)
 			.then((rows) => rows[0]),
 		db
-			.select({ id: habit.id })
+			.select({ id: habit.id, isArchived: habit.isArchived })
 			.from(habit)
-			.where(and(eq(habit.userId, auth.user.id), eq(habit.isArchived, false)))
+			.where(eq(habit.userId, auth.user.id))
 	]);
 
 	const reminderPreferences: ReminderPreferences = prefsRow
@@ -64,10 +65,21 @@ export const load = async ({ locals }: { locals: Locals }) => {
 			}
 		: DEFAULT_REMINDER_PREFERENCES;
 
+	const activeHabitIds: string[] = [];
+	const archivedHabitIds: string[] = [];
+	for (const row of userHabits) {
+		if (row.isArchived) {
+			archivedHabitIds.push(row.id);
+		} else {
+			activeHabitIds.push(row.id);
+		}
+	}
+
 	return {
 		user: auth.user,
 		session: auth.session,
 		reminderPreferences,
-		activeHabitIds: activeHabits.map((row) => row.id)
+		activeHabitIds,
+		archivedHabitIds
 	};
 };

@@ -16,6 +16,7 @@
 	let timezoneSyncAttempted = false;
 	let themeInitialized = false;
 	let restoredForUserId: string | null = null;
+	let restoredHabitStateKey: string | null = null;
 
 	$effect(() => {
 		if (!browser || themeInitialized) return;
@@ -52,18 +53,36 @@
 				notificationManager.clearAllNotifications();
 				notificationManager.setPreferences(null);
 				restoredForUserId = null;
+				restoredHabitStateKey = null;
 			}
 			return;
 		}
 
 		notificationManager.setPreferences(data.reminderPreferences ?? null);
 
+		const activeIds = data.activeHabitIds ?? [];
+		const archivedIds = data.archivedHabitIds ?? [];
+		const habitStateKey = `${[...activeIds].sort().join(',')}|${[...archivedIds].sort().join(',')}`;
+
 		if (restoredForUserId !== user.id) {
 			if (restoredForUserId !== null) {
 				notificationManager.clearAllNotifications();
 			}
 			restoredForUserId = user.id;
-			notificationManager.restoreSavedReminders(user.id, new Set(data.activeHabitIds ?? []));
+			restoredHabitStateKey = habitStateKey;
+			notificationManager.restoreSavedReminders(
+				user.id,
+				new Set(activeIds),
+				new Set([...activeIds, ...archivedIds])
+			);
+		} else if (restoredHabitStateKey !== habitStateKey) {
+			// Re-sync when habits are archived, restored, or permanently deleted in the same SPA session.
+			restoredHabitStateKey = habitStateKey;
+			notificationManager.restoreSavedReminders(
+				user.id,
+				new Set(activeIds),
+				new Set([...activeIds, ...archivedIds])
+			);
 		}
 	});
 </script>

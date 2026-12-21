@@ -36,11 +36,13 @@ describe('scripts/open-release-pr helpers', () => {
 		expect(body).toContain('- abc1234 Fix email layout');
 		expect(body).toContain('- def5678 Add staging db target');
 		expect(body).toContain('`migrations/0005_rest_mode.sql`');
+		const pullIdx = body.indexOf('git checkout master && git pull --ff-only origin master');
 		const preflightIdx = body.indexOf('pnpm db:check-drift --remote');
 		const backupIdx = body.indexOf('pnpm db:backup --remote');
 		const migrateIdx = body.indexOf('pnpm db:migrate:remote');
 		const postCheckIdx = body.lastIndexOf('pnpm db:check-drift --remote');
-		expect(preflightIdx).toBeGreaterThan(-1);
+		expect(pullIdx).toBeGreaterThan(-1);
+		expect(pullIdx).toBeLessThan(preflightIdx);
 		expect(preflightIdx).toBeLessThan(backupIdx);
 		expect(backupIdx).toBeLessThan(migrateIdx);
 		expect(migrateIdx).toBeLessThan(postCheckIdx);

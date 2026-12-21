@@ -52,11 +52,11 @@ declare module 'svelte-sonner' {
         | 'bottom-right';
 
     interface Toast {
-        success: (message: string, props?: ToastProps) => void;
-        error: (message: string, props?: ToastProps) => void;
-        info: (message: string, props?: ToastProps) => void;
-        warning: (message: string, props?: ToastProps) => void;
-        message: (message: string, props?: ToastProps) => void;
+        success: (message: string, props?: ToastProps) => string | number;
+        error: (message: string, props?: ToastProps) => string | number;
+        info: (message: string, props?: ToastProps) => string | number;
+        warning: (message: string, props?: ToastProps) => string | number;
+        message: (message: string, props?: ToastProps) => string | number;
         promise: <T>(
             promise: Promise<T>,
             messages: {
@@ -67,7 +67,7 @@ declare module 'svelte-sonner' {
             props?: ToastProps
         ) => Promise<T>;
         dismiss: (toastId?: string | number) => void;
-        custom: (message: string, props?: ToastProps) => void;
+        custom: (message: string, props?: ToastProps) => string | number;
     }
 
     type ToasterComponent = ComponentType<SvelteComponent<ToasterProps>>;
