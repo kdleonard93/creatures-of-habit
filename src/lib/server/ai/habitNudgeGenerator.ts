@@ -314,7 +314,10 @@ export function buildHabitNudgeAiAnalyticsEvent(params: HabitNudgeAiAnalyticsPar
 	properties: Record<string, unknown>;
 } {
 	const { telemetry, source, fallbackReason, staleHabitCount } = params;
-	const isError = source === 'fallback' && fallbackReason !== 'AI_NOT_CONFIGURED';
+	const isError =
+		source === 'fallback' &&
+		fallbackReason !== 'AI_NOT_CONFIGURED' &&
+		fallbackReason !== 'AI_DISABLED_IN_DEV';
 
 	return {
 		event: '$ai_generation',

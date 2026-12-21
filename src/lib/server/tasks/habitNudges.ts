@@ -1,3 +1,4 @@
+import { dev } from '$app/environment';
 import { db } from '$lib/server/db';
 import { creature, notification, user, userPreferences } from '$lib/server/db/schema';
 import { and, desc, eq, gte, inArray } from 'drizzle-orm';
@@ -394,8 +395,12 @@ export async function runHabitNudgesTask(
 
 			let nudges: GeneratedHabitNudge[];
 			let source: 'ai' | 'fallback' = 'fallback';
+			const aiDisabledInDev =
+				dev &&
+				process.env.ENABLE_AI_NUDGES_IN_DEV !== 'true' &&
+				!options.aiOptions?.config?.apiKey;
 
-			if (isAiConfigured(options.aiOptions?.config)) {
+			if (!aiDisabledInDev && isAiConfigured(options.aiOptions?.config)) {
 				try {
 					const generated = await generateHabitNudges(
 						{ creature: creatureContext, staleHabits },
@@ -448,7 +453,7 @@ export async function runHabitNudgesTask(
 				const aiConfig = getAiConfig(options.aiOptions?.config);
 				const aiEvent = buildHabitNudgeAiAnalyticsEvent({
 					source: 'fallback',
-					fallbackReason: 'AI_NOT_CONFIGURED',
+					fallbackReason: aiDisabledInDev ? 'AI_DISABLED_IN_DEV' : 'AI_NOT_CONFIGURED',
 					telemetry: {
 						model: aiConfig.model,
 						provider: 'none',

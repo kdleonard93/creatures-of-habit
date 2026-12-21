@@ -536,8 +536,9 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 	describe('POST /api/dev/trigger-nudges', () => {
 		it('runs nudges only for the signed-in user and supports force re-delivery', async () => {
 			envState.dev = true;
-			// Ensure fallback path (no live OpenRouter key needed in tests).
-			vi.stubEnv('OPENROUTER_API_KEY', '');
+			// Even when OPENROUTER_API_KEY is set in .env, dev mode uses premade fallback copy by default.
+			vi.stubEnv('OPENROUTER_API_KEY', 'sk-or-dev-should-not-be-called');
+			const fetchSpy = vi.spyOn(globalThis, 'fetch');
 
 			const userA = await seedUser(testDb.db, {
 				email: 'nudgea@example.com',
@@ -571,6 +572,9 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			const firstBody = await firstRes.json();
 			expect(firstBody.summary.usersEvaluated).toBe(1);
 			expect(firstBody.summary.notificationsCreated).toBe(1);
+			expect(firstBody.summary.aiSuccessCount).toBe(0);
+			expect(firstBody.summary.fallbackCount).toBe(1);
+			expect(fetchSpy).not.toHaveBeenCalled();
 
 			const allNotifs = await testDb.db.select().from(notification);
 			expect(allNotifs).toHaveLength(1);
