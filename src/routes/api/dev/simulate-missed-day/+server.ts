@@ -205,7 +205,8 @@ export const POST: RequestHandler = async (event) => {
 				const trackers = await tx
 					.select({
 						id: dailyHabitTracker.id,
-						date: dailyHabitTracker.date
+						date: dailyHabitTracker.date,
+						completed: dailyHabitTracker.completed
 					})
 					.from(dailyHabitTracker)
 					.where(
@@ -216,7 +217,7 @@ export const POST: RequestHandler = async (event) => {
 					)
 					.orderBy(asc(dailyHabitTracker.date));
 
-				const usedTrackerDates = new Set<string>();
+				const usedTrackerByDate = new Map<string, { id: string; completed: boolean }>();
 				for (const item of trackers) {
 					const shiftedDate = shiftDateByScheduledOccurrences(
 						item.date.slice(0, 10),
@@ -224,11 +225,20 @@ export const POST: RequestHandler = async (event) => {
 						days
 					);
 					if (!shiftedDate) continue;
-					if (usedTrackerDates.has(shiftedDate)) {
+					const existing = usedTrackerByDate.get(shiftedDate);
+					if (existing) {
+						// Merge colliding tracker states with logical OR so a completed row is never lost.
+						if (item.completed && !existing.completed) {
+							await tx
+								.update(dailyHabitTracker)
+								.set({ completed: true })
+								.where(eq(dailyHabitTracker.id, existing.id));
+							existing.completed = true;
+						}
 						await tx.delete(dailyHabitTracker).where(eq(dailyHabitTracker.id, item.id));
 						continue;
 					}
-					usedTrackerDates.add(shiftedDate);
+					usedTrackerByDate.set(shiftedDate, { id: item.id, completed: item.completed });
 					await tx
 						.update(dailyHabitTracker)
 						.set({ date: shiftedDate })

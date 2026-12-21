@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { invalidateAll } from '$app/navigation';
+	import { waitForPendingTimeZoneSync } from '$lib/client/timezone';
 	import { Button } from '$lib/components/ui/button';
 	import { toast } from 'svelte-sonner';
 	import { Bell, CalendarClock, RotateCcw, Sparkles, Wrench, X } from '@lucide/svelte';
@@ -16,6 +17,8 @@
 		if (busyAction !== null) return;
 		busyAction = actionKey;
 		try {
+			await waitForPendingTimeZoneSync();
+
 			const response = await fetch(endpoint, {
 				method: 'POST',
 				headers: payload ? { 'Content-Type': 'application/json' } : undefined,

@@ -79,7 +79,13 @@
 		};
 	});
 
+	let questLoadGeneration = 0;
+	let statsLoadGeneration = 0;
+
 	async function loadQuestData(options: { silent?: boolean } = {}) {
+		const myQuestGen = ++questLoadGeneration;
+		const myStatsGen = ++statsLoadGeneration;
+
 		try {
 			if (!options.silent) {
 				loading = true;
@@ -93,47 +99,65 @@
 			} else {
 				await waitForPendingTimeZoneSync();
 			}
+			if (myQuestGen !== questLoadGeneration) return;
 
 			const questResponse = await fetch('/api/quests/daily');
+			if (myQuestGen !== questLoadGeneration) return;
 			if (!questResponse.ok) {
 				throw new Error(await extractResponseError(questResponse, 'Failed to load daily quest'));
 			}
-			dailyQuest = await questResponse.json();
+			const loadedQuest = await questResponse.json();
+			if (myQuestGen !== questLoadGeneration) return;
+			dailyQuest = loadedQuest;
 
 			const statsResponse = await fetch('/api/character/stat-boost-points');
+			if (myQuestGen !== questLoadGeneration) return;
 			if (!statsResponse.ok) {
 				throw new Error(await extractResponseError(statsResponse, 'Failed to load user stats'));
 			}
-			userStats = await statsResponse.json();
+			const loadedStats = await statsResponse.json();
+			if (myStatsGen === statsLoadGeneration) {
+				userStats = loadedStats;
+			}
 
+			if (myQuestGen !== questLoadGeneration) return;
 			if (dailyQuest.status === 'active') {
-				await loadQuestProgress();
+				await loadQuestProgress(myQuestGen);
 			} else {
 				showQuestion = false;
 			}
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'An error occurred';
+			if (myQuestGen === questLoadGeneration) {
+				error = err instanceof Error ? err.message : 'An error occurred';
+			}
 		} finally {
-			loading = false;
+			if (myQuestGen === questLoadGeneration) {
+				loading = false;
+			}
 		}
 	}
 
-	async function loadQuestProgress() {
+	async function loadQuestProgress(expectedGen: number = questLoadGeneration) {
 		try {
 			const progressResponse = await fetch(`/api/quests/${dailyQuest.id}/progress`);
+			if (expectedGen !== questLoadGeneration) return;
 			if (!progressResponse.ok) {
 				throw new Error(
 					await extractResponseError(progressResponse, 'Failed to load quest progress')
 				);
 			}
-			questProgress = await progressResponse.json();
+			const loadedProgress = await progressResponse.json();
+			if (expectedGen !== questLoadGeneration) return;
+			questProgress = loadedProgress;
 
 			if (questProgress.questions && questProgress.questions.length > dailyQuest.currentQuestion) {
 				currentQuestion = questProgress.questions[dailyQuest.currentQuestion];
 				showQuestion = true;
 			}
 		} catch (err) {
-			error = err instanceof Error ? err.message : 'Failed to load quest progress';
+			if (expectedGen === questLoadGeneration) {
+				error = err instanceof Error ? err.message : 'Failed to load quest progress';
+			}
 		}
 	}
 
@@ -240,9 +264,13 @@
 	}
 
 	async function reloadUserStats() {
+		const myStatsGen = ++statsLoadGeneration;
 		const statsResponse = await fetch('/api/character/stat-boost-points');
 		if (statsResponse.ok) {
-			userStats = await statsResponse.json();
+			const loadedStats = await statsResponse.json();
+			if (myStatsGen === statsLoadGeneration) {
+				userStats = loadedStats;
+			}
 		}
 	}
 

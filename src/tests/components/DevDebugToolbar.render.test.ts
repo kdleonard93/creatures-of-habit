@@ -3,12 +3,17 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 
 const mocks = vi.hoisted(() => ({
 	invalidateAll: vi.fn().mockResolvedValue(undefined),
+	waitForPendingTimeZoneSync: vi.fn().mockResolvedValue(undefined),
 	toastSuccess: vi.fn(),
 	toastError: vi.fn()
 }));
 
 vi.mock('$app/navigation', () => ({
 	invalidateAll: mocks.invalidateAll
+}));
+
+vi.mock('$lib/client/timezone', () => ({
+	waitForPendingTimeZoneSync: mocks.waitForPendingTimeZoneSync
 }));
 
 vi.mock('svelte-sonner', () => ({
@@ -70,12 +75,16 @@ describe('DevDebugToolbar (rendered)', () => {
 			expect(mocks.toastSuccess).toHaveBeenCalledWith('+50 XP (Lvl 1 -> Lvl 2)');
 		});
 		window.removeEventListener('dev:toolbar-action', onToolbarAction);
+		expect(mocks.waitForPendingTimeZoneSync).toHaveBeenCalledOnce();
 		expect(fetchSpy).toHaveBeenCalledWith(
 			'/api/dev/add-xp',
 			expect.objectContaining({
 				method: 'POST',
 				body: JSON.stringify({ amount: 50 })
 			})
+		);
+		expect(mocks.waitForPendingTimeZoneSync.mock.invocationCallOrder[0]).toBeLessThan(
+			fetchSpy.mock.invocationCallOrder[0]
 		);
 		expect(mocks.invalidateAll).toHaveBeenCalledOnce();
 		expect(dispatched).toEqual([{ actionKey: 'xp-50', endpoint: '/api/dev/add-xp' }]);
