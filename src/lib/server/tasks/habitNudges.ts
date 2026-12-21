@@ -33,6 +33,7 @@ export interface HabitNudgesRunOptions {
 	now?: Date;
 	nudgeHour?: number;
 	ignoreLocalHour?: boolean;
+	userId?: string;
 	aiOptions?: HabitNudgeGenerationOptions;
 	emailProvider?: EmailProvider;
 }
@@ -267,6 +268,12 @@ export async function runHabitNudgesTask(
 		fallbackCount: 0
 	};
 
+	const targetUserId = options.userId !== undefined ? options.userId.trim() : undefined;
+	if (options.userId !== undefined && targetUserId === '') {
+		// Fail closed: an explicit empty userId must never widen into an unrestricted run.
+		return summary;
+	}
+
 	const candidates = await db
 		.select({
 			userId: user.id,
@@ -284,7 +291,11 @@ export async function runHabitNudgesTask(
 		.from(user)
 		.leftJoin(userPreferences, eq(userPreferences.userId, user.id))
 		.leftJoin(creature, eq(creature.userId, user.id))
-		.where(eq(user.emailVerified, true));
+		.where(
+			targetUserId !== undefined
+				? and(eq(user.emailVerified, true), eq(user.id, targetUserId))
+				: eq(user.emailVerified, true)
+		);
 
 	for (const candidate of candidates) {
 		summary.usersEvaluated++;

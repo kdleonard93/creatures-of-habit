@@ -5,7 +5,7 @@
 	import { Toaster } from 'svelte-sonner';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
-	import { browser } from '$app/environment';
+	import { browser, dev } from '$app/environment';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
 	import { syncBrowserTimeZone } from '$lib/client/timezone';
@@ -98,3 +98,9 @@
 </div>
 
 <Toaster richColors closeButton position="top-center" theme={$theme.mode} />
+
+{#if dev && data.user}
+	{#await import('$lib/components/dev/DevDebugToolbar.svelte') then { default: DevDebugToolbar }}
+		<DevDebugToolbar />
+	{/await}
+{/if}

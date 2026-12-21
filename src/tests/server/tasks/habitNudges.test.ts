@@ -499,6 +499,41 @@ describe('habitNudges scheduler task (real DB)', () => {
 		});
 	});
 
+	it('fails closed when a targeted run receives an empty or whitespace userId', async () => {
+		const now = new Date('2026-06-15T18:00:00Z');
+		const owner = await seedUser(testDb.db, {
+			email: 'targeted@example.com',
+			username: 'targeteduser',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		await seedHabit(testDb.db, owner.id, {
+			title: 'Daily Walk',
+			startDate: '2026-06-01'
+		});
+
+		const { provider, sent } = createMockEmailProvider();
+		const emptySummary = await runHabitNudgesTask({
+			now,
+			ignoreLocalHour: true,
+			userId: '',
+			emailProvider: provider
+		});
+		const whitespaceSummary = await runHabitNudgesTask({
+			now,
+			ignoreLocalHour: true,
+			userId: '   ',
+			emailProvider: provider
+		});
+
+		expect(emptySummary.usersEvaluated).toBe(0);
+		expect(emptySummary.notificationsCreated).toBe(0);
+		expect(whitespaceSummary.usersEvaluated).toBe(0);
+		expect(whitespaceSummary.notificationsCreated).toBe(0);
+		expect(sent).toHaveLength(0);
+		expect(await testDb.db.select().from(notification)).toHaveLength(0);
+	});
+
 	it('TaskScheduler supports runOnStart and runTaskNow', async () => {
 		const scheduler = new TaskScheduler();
 		const spy = vi.fn().mockResolvedValue(undefined);
