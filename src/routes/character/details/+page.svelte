@@ -36,7 +36,14 @@
 	const { data } = $props<{ data: PageData }>();
 
 	let creature = $derived(data.creature);
-	let baseStats = $derived(data.stats as CreatureStats);
+	let baseStats = $derived<CreatureStats>({
+		strength: data.stats.strength,
+		dexterity: data.stats.dexterity,
+		constitution: data.stats.constitution,
+		intelligence: data.stats.intelligence,
+		wisdom: data.stats.wisdom,
+		charisma: data.stats.charisma
+	});
 	let raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
 	let classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
 

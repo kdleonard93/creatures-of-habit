@@ -213,6 +213,40 @@ describe('modifiers, racial bonuses, and effective stats', () => {
 		]);
 		expect(withGear.strength).toBe(14);
 	});
+
+	it('strips non-stat DB row metadata fields from applyRacialBonuses and getEffectiveStats', () => {
+		const fullDbRow = {
+			...ALL_TEN,
+			id: 'row-1',
+			creatureId: 'creature-1',
+			statBoostPoints: 4,
+			levelStatPointsSpent: 1,
+			createdAt: '2026-01-01',
+			updatedAt: '2026-01-02'
+		} as unknown as CreatureStats;
+
+		const withRace = applyRacialBonuses(fullDbRow, 'human');
+		const effective = getEffectiveStats(fullDbRow, 'human', 'warrior');
+
+		expect(Object.keys(withRace).sort()).toEqual([
+			'charisma',
+			'constitution',
+			'dexterity',
+			'intelligence',
+			'strength',
+			'wisdom'
+		]);
+		expect(Object.keys(effective).sort()).toEqual([
+			'charisma',
+			'constitution',
+			'dexterity',
+			'intelligence',
+			'strength',
+			'wisdom'
+		]);
+		expect(effective).not.toHaveProperty('statBoostPoints');
+		expect(effective).not.toHaveProperty('id');
+	});
 });
 
 describe('calculateHealth', () => {

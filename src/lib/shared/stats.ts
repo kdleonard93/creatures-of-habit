@@ -61,10 +61,25 @@ export function createInitialStats(): CreatureStats {
 }
 
 /**
+ * Pick only the six core creature stats so DB rows carrying metadata fields
+ * (id, creatureId, statBoostPoints, timestamps) never leak into computed objects.
+ */
+function pickCoreStats(stats: CreatureStats): CreatureStats {
+	return {
+		strength: stats.strength,
+		dexterity: stats.dexterity,
+		constitution: stats.constitution,
+		intelligence: stats.intelligence,
+		wisdom: stats.wisdom,
+		charisma: stats.charisma
+	};
+}
+
+/**
  * Total points spent on allocated stats (each point above the floor counts).
  */
 export function getTotalStatPoints(stats: CreatureStats): number {
-	return Object.values(stats).reduce((total, value) => {
+	return Object.values(pickCoreStats(stats)).reduce((total, value) => {
 		return total + Math.max(0, value - STAT_MIN);
 	}, 0);
 }
@@ -119,7 +134,7 @@ export function calculateStatModifier(statValue: number): number {
  * Apply race bonuses at read time. Never persisted.
  */
 export function applyRacialBonuses(stats: CreatureStats, race: CreatureRaceType): CreatureStats {
-	const newStats = { ...stats };
+	const newStats = pickCoreStats(stats);
 	const raceBonuses = raceDefinitions[race]?.statBonuses || {};
 
 	for (const [stat, bonus] of Object.entries(raceBonuses)) {
@@ -157,7 +172,7 @@ export function getEffectiveStats(
 	classType: CreatureClassType,
 	equipment: Array<{ slot: string; bonuses?: Partial<CreatureStats> }> = []
 ): CreatureStats {
-	const withRace = applyRacialBonuses({ ...baseStats }, race);
+	const withRace = applyRacialBonuses(pickCoreStats(baseStats), race);
 
 	const classModifiers = getClassStatModifiers(classType);
 	for (const [stat, modifier] of Object.entries(classModifiers)) {
