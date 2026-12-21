@@ -64,7 +64,11 @@
 						habitTitle: props.habitTitle,
 						ownerId
 					};
-					localStorage.setItem(key, JSON.stringify(updated));
+					try {
+						localStorage.setItem(key, JSON.stringify(updated));
+					} catch {
+						// Best-effort title sync (e.g. QuotaExceededError); keep existing saved reminder.
+					}
 				}
 				reminderTime = reminderData.time;
 				reminderEnabled = true;

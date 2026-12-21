@@ -224,12 +224,20 @@
 		});
 	}
 
+	function sortInboxNotifications(items: InboxNotification[]): InboxNotification[] {
+		return [...items].sort((a, b) => {
+			const aUnread = a.readAt ? 1 : 0;
+			const bUnread = b.readAt ? 1 : 0;
+			if (aUnread !== bUnread) return aUnread - bUnread;
+			return b.createdAt.localeCompare(a.createdAt);
+		});
+	}
+
 	async function dismissInboxItem(id: string) {
 		if (isBulkMutating || pendingItemIds.has(id)) return;
-		const index = inboxNotifications.findIndex((item) => item.id === id);
-		if (index === -1) return;
+		const removed = inboxNotifications.find((item) => item.id === id);
+		if (!removed) return;
 
-		const removed = inboxNotifications[index];
 		const wasUnread = !removed.readAt;
 
 		await runInboxMutation({
@@ -245,9 +253,7 @@
 			},
 			rollback: () => {
 				if (!inboxNotifications.some((item) => item.id === removed.id)) {
-					const restored = [...inboxNotifications];
-					restored.splice(Math.min(index, restored.length), 0, removed);
-					inboxNotifications = restored;
+					inboxNotifications = sortInboxNotifications([...inboxNotifications, removed]);
 				}
 				if (wasUnread) {
 					unreadCount += 1;
