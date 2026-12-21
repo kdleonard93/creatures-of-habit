@@ -1,4 +1,4 @@
-// Scripts use the local database unless --staging or --remote is passed.
+// Scripts use the local database unless --staging/--remote or DB_TARGET is set.
 import 'dotenv/config';
 import { createClient, type Client } from '@libsql/client';
 
@@ -11,30 +11,56 @@ export interface DbTarget {
 	remote: boolean;
 }
 
-export function resolveDbTarget(argv: string[] = process.argv): DbTarget {
-	const remote = argv.includes('--remote');
-	const staging = argv.includes('--staging');
+function parseEnvTarget(): DbTargetName | null {
+	const raw = process.env.DB_TARGET?.trim();
+	if (!raw) return null;
+	if (raw === 'local' || raw === 'staging' || raw === 'remote') {
+		return raw;
+	}
+	console.error(`Invalid DB_TARGET "${raw}". Expected "local", "staging", or "remote".`);
+	process.exit(1);
+}
 
-	if (remote && staging) {
+export function resolveDbTarget(argv: string[] = process.argv): DbTarget {
+	const hasRemoteFlag = argv.includes('--remote');
+	const hasStagingFlag = argv.includes('--staging');
+
+	if (hasRemoteFlag && hasStagingFlag) {
 		console.error('Pass either --staging or --remote, not both.');
 		process.exit(1);
 	}
 
-	if (staging) {
+	const cliTarget: DbTargetName | null = hasStagingFlag
+		? 'staging'
+		: hasRemoteFlag
+			? 'remote'
+			: null;
+	const envTarget = parseEnvTarget();
+
+	if (cliTarget && envTarget && cliTarget !== envTarget) {
+		console.error(
+			`Conflicting database target: CLI flag "--${cliTarget}" disagrees with DB_TARGET="${envTarget}".`
+		);
+		process.exit(1);
+	}
+
+	const selected: DbTargetName = cliTarget ?? envTarget ?? 'local';
+
+	if (selected === 'staging') {
 		const url = process.env.TURSO_STAGING_URL;
 		const authToken = process.env.TURSO_STAGING_TOKEN;
 		if (!url || !authToken) {
-			console.error('--staging requires TURSO_STAGING_URL and TURSO_STAGING_TOKEN.');
+			console.error('--staging / DB_TARGET=staging requires TURSO_STAGING_URL and TURSO_STAGING_TOKEN.');
 			process.exit(1);
 		}
 		return { name: 'staging', url, authToken, remote: true };
 	}
 
-	if (remote) {
+	if (selected === 'remote') {
 		const url = process.env.TURSO_DATABASE_URL;
 		const authToken = process.env.TURSO_AUTH_TOKEN;
 		if (!url || !authToken) {
-			console.error('--remote requires TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
+			console.error('--remote / DB_TARGET=remote requires TURSO_DATABASE_URL and TURSO_AUTH_TOKEN.');
 			process.exit(1);
 		}
 		return { name: 'remote', url, authToken, remote: true };

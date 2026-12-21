@@ -47,7 +47,6 @@
 		--logo-base: 216 32% 24%;
 		--logo-cream: 46 89% 87%;
 		--logo-accent: 36 74% 56%;
-		--logo-energy: 215 74% 60%;
 		--card-shadow: 0 1px 2px rgb(28 25 23 / 0.05), 0 6px 18px rgb(28 25 23 / 0.04);
 		--radius: 0.75rem;
 	}
@@ -93,7 +92,6 @@
 		--logo-base: 216 32% 27%;
 		--logo-cream: 46 89% 87%;
 		--logo-accent: 36 76% 60%;
-		--logo-energy: 215 76% 62%;
 		--card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 30px rgb(0 0 0 / 0.35);
 	}
 
@@ -140,7 +138,6 @@
 		--logo-base: 148 26% 20%;
 		--logo-cream: 46 48% 85%;
 		--logo-accent: 139 46% 45%;
-		--logo-energy: 46 50% 62%;
 		--card-shadow: 0 1px 3px rgb(25 24 26 / 0.06), 0 6px 16px rgb(25 24 26 / 0.04);
 	}
 
@@ -184,7 +181,6 @@
 		--logo-base: 148 24% 24%;
 		--logo-cream: 46 48% 86%;
 		--logo-accent: 139 46% 52%;
-		--logo-energy: 46 52% 66%;
 		--card-shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 12px 28px rgb(0 0 0 / 0.42);
 	}
 
@@ -231,7 +227,6 @@
 		--logo-base: 196 40% 24%;
 		--logo-cream: 35 84% 90%;
 		--logo-accent: 7 76% 54%;
-		--logo-energy: 178 24% 62%;
 		--card-shadow: 0 2px 10px rgb(36 72 85 / 0.08);
 	}
 
@@ -275,7 +270,6 @@
 		--logo-base: 196 38% 30%;
 		--logo-cream: 35 84% 90%;
 		--logo-accent: 7 78% 57%;
-		--logo-energy: 178 28% 66%;
 		--card-shadow: 0 12px 30px rgb(8 18 22 / 0.45);
 	}
 
@@ -322,7 +316,6 @@
 		--logo-base: 211 71% 24%;
 		--logo-cream: 24 60% 90%;
 		--logo-accent: 340 56% 49%;
-		--logo-energy: 18 65% 80%;
 		--card-shadow: 0 2px 12px rgb(18 60 105 / 0.08);
 	}
 
@@ -366,7 +359,6 @@
 		--logo-base: 214 58% 30%;
 		--logo-cream: 24 60% 92%;
 		--logo-accent: 341 66% 60%;
-		--logo-energy: 18 65% 82%;
 		--card-shadow: 0 1px 0 rgb(237 199 183 / 0.06) inset, 0 14px 32px rgb(4 10 20 / 0.5);
 	}
 }

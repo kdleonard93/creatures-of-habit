@@ -3,12 +3,11 @@ import { escapeHtml } from '$lib/utils/html';
 import { z } from 'zod';
 import type { EmailProvider } from '$lib/types';
 import { ResendEmailProvider } from './email/ResendEmailProvider';
+import { EMAIL_COLORS, renderEmailLayout } from './email/emailLayout';
 
 // Default configuration
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
 const APP_NAME = 'Creatures of Habit';
-const EMAIL_SUB_FOOTER = 'Building better habits, one creature at a time.';
-const COMPANY = 'A Digital Dopamine App';
 
 // Initialize default provider
 const defaultEmailProvider = new ResendEmailProvider(process.env.RESEND_API_KEY);
@@ -35,84 +34,34 @@ export function sanitizeEmailSubject(subject: string): string {
  */
 export function createVerificationEmailTemplate(username: string, verificationLink: string): string {
     const safeUsername = escapeHtml(username);
-    const safeLink = escapeHtml(verificationLink);
-    const baseUrl = getCanonicalBaseUrl();
-    const logoUrl = `${baseUrl}/logo.png`;
-    
-    return `
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>Verify Your Email</title>
-        </head>
-        <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #111827;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #1F2937;">
-                <!-- Header -->
-                <div style="background: linear-gradient(135deg, #E09F3E 0%, #D97706 100%); padding: 40px 20px; text-align: center;">
-                    <img src="${logoUrl}" alt="${APP_NAME}" style="max-width: 100px; height: auto; margin-bottom: 10px;" />
-                </div>
-                
-                <!-- Content -->
-                <div style="padding: 40px 30px; background-color: #1F2937;">
-                    <h2 style="color: #F9FAFB; margin: 0 0 20px 0; font-size: 24px;">Welcome, ${safeUsername}! 🎉</h2>
-                    <p style="color: #D1D5DB; line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
-                        Thank you for joining ${APP_NAME}! We're excited to have you on this journey to build better habits.
-                    </p>
-                    <p style="color: #D1D5DB; line-height: 1.6; margin: 0 0 30px 0; font-size: 16px;">
-                        To get started, please verify your email address by clicking the button below:
-                    </p>
-                    
-                    <!-- CTA Button -->
-                    <div style="text-align: center; margin: 30px 0;">
-                        <a href="${safeLink}" 
-                           style="display: inline-block; 
-                                  padding: 14px 32px; 
-                                  background: linear-gradient(135deg, #E09F3E 0%, #D97706 100%); 
-                                  color: #ffffff; 
-                                  text-decoration: none; 
-                                  border-radius: 8px; 
-                                  font-weight: 600;
-                                  font-size: 16px;
-                                  box-shadow: 0 4px 12px rgba(224, 159, 62, 0.4);">
-                            Verify Email Address
-                        </a>
-                    </div>
-                    
-                    <p style="color: #9CA3AF; font-size: 14px; line-height: 1.6; margin: 30px 0 0 0;">
-                        Or copy and paste this link into your browser:
-                    </p>
-                    <p style="color: #1424b8ff; font-size: 13px; word-break: break-all; margin: 10px 0;">
-                        <a href="${safeLink}" style="color: #1424b8ff; text-decoration: none;">${safeLink}</a>
-                    </p>
-                    
-                    <div style="margin-top: 40px; padding-top: 30px; border-top: 1px solid #374151;">
-                        <p style="color: #9CA3AF; font-size: 13px; line-height: 1.6; margin: 0;">
-                            <strong>⏰ This link will expire in 24 hours</strong> for your security.
-                        </p>
-                        <p style="color: #9CA3AF; font-size: 13px; line-height: 1.6; margin: 10px 0 0 0;">
-                            If you didn't create an account with ${APP_NAME}, you can safely ignore this email.
-                        </p>
-                    </div>
-                </div>
-                
-                <!-- Footer -->
-                <div style="background-color: #111827; padding: 30px; text-align: center; border-top: 1px solid #374151;">
-                    <p style="color: #9CA3AF; font-size: 14px; margin: 0 0 10px 0;">
-                        <strong>${APP_NAME}</strong>
-                    </p>
-                    <p style="color: #6B7280; font-size: 12px; margin: 0 0 5px 0;">
-                        ${EMAIL_SUB_FOOTER}
-                    </p>
-                    <p style="color: #6B7280; font-size: 11px; margin: 0;">
-                        ${COMPANY}
-                    </p>
-                </div>
-            </div>
-        </body>
-        </html>
-    `;
+
+    return renderEmailLayout({
+        title: `Verify Your Email - ${APP_NAME}`,
+        preheader: `Confirm your email address to activate your ${APP_NAME} account.`,
+        eyebrow: 'Email Verification',
+        heading: `Welcome, ${username}`,
+        bodyHtml: `
+            <p style="margin: 0 0 14px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Thanks for joining ${APP_NAME}, ${safeUsername}. Your creature is ready to start building streaks and earning XP.
+            </p>
+            <p style="margin: 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Confirm your email address below to unlock your dashboard and daily quests.
+            </p>
+        `,
+        cta: {
+            label: 'Verify Email Address',
+            url: verificationLink,
+            showFallbackLink: true
+        },
+        footnoteHtml: `
+            <p style="margin: 0 0 8px 0;">
+                <strong style="color: ${EMAIL_COLORS.text};">This link expires in 24 hours</strong> for your security.
+            </p>
+            <p style="margin: 0;">
+                If you did not create an account with ${APP_NAME}, you can safely ignore this email.
+            </p>
+        `
+    });
 }
 
 /**
@@ -120,154 +69,84 @@ export function createVerificationEmailTemplate(username: string, verificationLi
  */
 export function createWelcomeEmailTemplate(username: string): string {
     const safeUsername = escapeHtml(username);
-    const baseUrl = getCanonicalBaseUrl();
-    const logoUrl = `${baseUrl}/logo.png`;
-    
-    return `
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>Welcome to ${APP_NAME}</title>
-        </head>
-        <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #111827;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #1F2937;">
-                <!-- Header -->
-                <div style="background: linear-gradient(135deg, #E09F3E 0%, #D97706 100%); padding: 40px 20px; text-align: center;">
-                    <img src="${logoUrl}" alt="${APP_NAME}" style="max-width: 100px; height: auto; margin-bottom: 10px;" />
-                    <h1 style="color: #ffffff; margin: 10px 0 0 0; font-size: 28px; font-weight: 600;">You're All Set!</h1>
-                </div>
-                
-                <!-- Content -->
-                <div style="padding: 40px 30px; background-color: #1F2937;">
-                    <h2 style="color: #F9FAFB; margin: 0 0 20px 0; font-size: 24px;">Welcome aboard, ${safeUsername}!</h2>
-                    <p style="color: #D1D5DB; line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
-                        Your email has been verified and your account is fully activated!
-                    </p>
-                    
-                    <div style="background-color: #111827; border-left: 4px solid #E09F3E; padding: 20px; margin: 30px 0;">
-                        <h3 style="color: #F9FAFB; margin: 0 0 15px 0; font-size: 18px;">🚀 Quick Start Guide</h3>
-                        <ul style="color: #D1D5DB; line-height: 1.8; margin: 0; padding-left: 20px;">
-							<li>Create your first habit to start tracking</li>
-							<li>Complete daily quests to earn EXP and level up your creature</li>
-							<li>Earn stat boost points to customize your character</li>
-							<li>Build streaks to unlock achievements</li>
-						</ul>
-					</div>
-					
-					<p style="color: #D1D5DB; line-height: 1.6; margin: 20px 0; font-size: 16px;">
-						Remember: Small, consistent actions lead to extraordinary results. We're here to support you every step of the way.
-					</p>
-					
-					<p style="color: #D1D5DB; line-height: 1.6; margin: 20px 0 0 0; font-size: 16px;">
-						Happy habit building! ✌️
-					</p>
-				</div>
-				
-				<!-- Footer -->
-				<div style="background-color: #111827; padding: 30px; text-align: center; border-top: 1px solid #374151;">
-					<p style="color: #9CA3AF; font-size: 14px; margin: 0 0 10px 0;">
-						<strong>${APP_NAME}</strong>
-					</p>
-					<p style="color: #6B7280; font-size: 12px; margin: 0 0 5px 0;">
-						${EMAIL_SUB_FOOTER}
-					</p>
-					<p style="color: #6B7280; font-size: 11px; margin: 0;">
-						${COMPANY}
-					</p>
-				</div>
-			</div>
-		</body>
-		</html>
-	`;
+    const dashboardUrl = `${getCanonicalBaseUrl()}/dashboard`;
+
+    return renderEmailLayout({
+        title: `Welcome to ${APP_NAME}`,
+        preheader: 'Your account is verified. Open your dashboard to start your first habit.',
+        eyebrow: 'Account Activated',
+        heading: `You're all set, ${username}`,
+        bodyHtml: `
+            <p style="margin: 0 0 18px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Your email is verified and your ${APP_NAME} account is ready, ${safeUsername}.
+            </p>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 18px 0;">
+                <tr>
+                    <td style="background-color: ${EMAIL_COLORS.surfaceBg}; border: 1px solid ${EMAIL_COLORS.border}; border-left: 3px solid ${EMAIL_COLORS.primary}; border-radius: 10px; padding: 18px 20px;">
+                        <p style="margin: 0 0 10px 0; color: ${EMAIL_COLORS.text}; font-size: 14px; font-weight: 700;">
+                            Quick Start Guide
+                        </p>
+                        <ul style="margin: 0; padding-left: 18px; color: ${EMAIL_COLORS.body}; font-size: 14px; line-height: 1.75;">
+                            <li>Create your first habit to start tracking</li>
+                            <li>Complete daily quests to earn XP and level up your creature</li>
+                            <li>Spend stat points to strengthen your character</li>
+                            <li>Keep your streaks alive across daily, weekly, or custom schedules</li>
+                        </ul>
+                    </td>
+                </tr>
+            </table>
+            <p style="margin: 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Small, consistent actions compound quickly. Good luck on your adventure.
+            </p>
+        `,
+        cta: {
+            label: 'Open Your Dashboard',
+            url: dashboardUrl,
+            showFallbackLink: false
+        }
+    });
 }
 
 /**
  * Creates the HTML template for habit reminder email
- * Matches the exact design of the verification email
  */
 export function createHabitReminderEmailTemplate(username: string, habitTitle: string, dashboardLink: string): string {
     const safeUsername = escapeHtml(username);
     const safeHabitTitle = escapeHtml(habitTitle);
-    const safeLink = escapeHtml(dashboardLink);
-    const baseUrl = getCanonicalBaseUrl();
-    const logoUrl = `${baseUrl}/logo.png`;
-    
-    return `
-        <!DOCTYPE html>
-        <html lang="en">
-        <head>
-            <meta charset="UTF-8">
-            <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>Habit Reminder</title>
-        </head>
-        <body style="margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; background-color: #111827;">
-            <div style="max-width: 600px; margin: 0 auto; background-color: #1F2937;">
-                <!-- Header -->
-                <div style="background: linear-gradient(135deg, #E09F3E 0%, #D97706 100%); padding: 40px 20px; text-align: center;">
-                    <img src="${logoUrl}" alt="${APP_NAME}" style="max-width: 100px; height: auto; margin-bottom: 10px;" />
-                </div>
-                
-                <!-- Content -->
-                <div style="padding: 40px 30px; background-color: #1F2937;">
-                    <h2 style="color: #F9FAFB; margin: 0 0 20px 0; font-size: 24px;">Hey ${safeUsername}! 🌟</h2>
-                    <p style="color: #D1D5DB; line-height: 1.6; margin: 0 0 20px 0; font-size: 16px;">
-                        Just a friendly reminder to complete your habit: <strong>"${safeHabitTitle}"</strong>
-                    </p>
-                    <p style="color: #D1D5DB; line-height: 1.6; margin: 0 0 30px 0; font-size: 16px;">
-                        Keep up the great work building better habits! Click below to view your dashboard:
-                    </p>
-                    
-                    <!-- CTA Button -->
-                    <div style="text-align: center; margin: 30px 0;">
-                        <a href="${safeLink}" 
-                           style="display: inline-block; 
-                                  padding: 14px 32px; 
-                                  background: linear-gradient(135deg, #E09F3E 0%, #D97706 100%); 
-                                  color: #ffffff; 
-                                  text-decoration: none; 
-                                  border-radius: 8px; 
-                                  font-weight: 600;
-                                  font-size: 16px;
-                                  box-shadow: 0 4px 12px rgba(224, 159, 62, 0.4);">
-                            View Dashboard
-                        </a>
-                    </div>
-                    
-                    <p style="color: #9CA3AF; font-size: 14px; line-height: 1.6; margin: 30px 0 0 0;">
-                        Or copy and paste this link into your browser:
-                    </p>
-                    <p style="color: #1424b8ff; font-size: 13px; word-break: break-all; margin: 10px 0;">
-                        <a href="${safeLink}" style="color: #1424b8ff; text-decoration: none;">${safeLink}</a>
-                    </p>
-                    
-                    <div style="margin-top: 40px; padding-top: 30px; border-top: 1px solid #374151;">
-                        <p style="color: #9CA3AF; font-size: 13px; line-height: 1.6; margin: 0;">
-                            <strong>💡 Tip:</strong> Consistency is key! Even small actions add up to big results over time.
+
+    return renderEmailLayout({
+        title: `Habit Reminder - ${APP_NAME}`,
+        preheader: `Friendly reminder to complete "${habitTitle}".`,
+        eyebrow: 'Habit Reminder',
+        heading: `Hey ${username}`,
+        bodyHtml: `
+            <p style="margin: 0 0 16px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Just a quick check-in for ${safeUsername}. Your habit is waiting for today:
+            </p>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 16px 0;">
+                <tr>
+                    <td style="background-color: ${EMAIL_COLORS.surfaceBg}; border: 1px solid ${EMAIL_COLORS.border}; border-left: 3px solid ${EMAIL_COLORS.primary}; border-radius: 10px; padding: 14px 18px;">
+                        <p style="margin: 0; color: ${EMAIL_COLORS.text}; font-size: 16px; font-weight: 700;">
+                            ${safeHabitTitle}
                         </p>
-                        <p style="color: #9CA3AF; font-size: 13px; line-height: 1.6; margin: 10px 0 0 0;">
-                            You can manage your notification preferences in your account settings.
-                        </p>
-                    </div>
-                </div>
-                
-                <!-- Footer -->
-                <div style="background-color: #111827; padding: 30px; text-align: center; border-top: 1px solid #374151;">
-                    <p style="color: #9CA3AF; font-size: 14px; margin: 0 0 10px 0;">
-                        <strong>${APP_NAME}</strong>
-                    </p>
-                    <p style="color: #6B7280; font-size: 12px; margin: 0 0 5px 0;">
-                        ${EMAIL_SUB_FOOTER}
-                    </p>
-                    <p style="color: #6B7280; font-size: 11px; margin: 0;">
-                        ${COMPANY}
-                    </p>
-                </div>
-            </div>
-        </body>
-        </html>
-    `;
+                    </td>
+                </tr>
+            </table>
+            <p style="margin: 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Check it off on your dashboard to keep your streak alive and earn XP.
+            </p>
+        `,
+        cta: {
+            label: 'View Dashboard',
+            url: dashboardLink,
+            showFallbackLink: true
+        },
+        footnoteHtml: `
+            <p style="margin: 0;">
+                Manage your email and reminder preferences anytime in Account Settings.
+            </p>
+        `
+    });
 }
 
 /**
