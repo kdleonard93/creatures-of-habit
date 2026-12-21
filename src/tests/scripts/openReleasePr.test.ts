@@ -1,0 +1,55 @@
+import { describe, it, expect } from 'vitest';
+import {
+	computeNextVersion,
+	buildReleasePrTitle,
+	buildReleasePrBody
+} from '../../../scripts/open-release-pr';
+
+describe('scripts/open-release-pr helpers', () => {
+	it('computes next SemVer patch, minor, and major versions', () => {
+		expect(computeNextVersion('0.1.2', 'patch')).toBe('0.1.3');
+		expect(computeNextVersion('0.1.2', 'minor')).toBe('0.2.0');
+		expect(computeNextVersion('0.1.2', 'major')).toBe('1.0.0');
+	});
+
+	it('rejects non-SemVer version strings', () => {
+		expect(() => computeNextVersion('v0.1', 'patch')).toThrow(/Invalid SemVer/);
+	});
+
+	it('builds a generic release PR title with optional target version', () => {
+		expect(buildReleasePrTitle()).toBe('Release: promote staging to master');
+		expect(buildReleasePrTitle('0.1.0')).toBe('Release: promote staging to master (v0.1.0)');
+	});
+
+	it('builds a release PR body with version bump notice, commits, and migration checklist', () => {
+		const body = buildReleasePrBody({
+			currentVersion: '0.0.1',
+			targetVersion: '0.1.0',
+			commits: ['- abc1234 Fix email layout', '- def5678 Add staging db target'],
+			migrationFiles: ['migrations/0005_rest_mode.sql']
+		});
+
+		expect(body).toContain('## Version Bump');
+		expect(body).toContain('`0.0.1`');
+		expect(body).toContain('`v0.1.0`');
+		expect(body).toContain('## Commits Included');
+		expect(body).toContain('- abc1234 Fix email layout');
+		expect(body).toContain('- def5678 Add staging db target');
+		expect(body).toContain('`migrations/0005_rest_mode.sql`');
+		expect(body).toContain('pnpm db:backup --remote');
+		expect(body).toContain('Create a merge commit');
+	});
+
+	it('omits remote migration steps when no SQL migration files changed', () => {
+		const body = buildReleasePrBody({
+			currentVersion: '0.1.0',
+			commits: ['- 1112223 Fix habit reminder delivery'],
+			migrationFiles: []
+		});
+
+		expect(body).toContain('`v0.1.1` (patch)');
+		expect(body).toContain('`v0.2.0` (minor)');
+		expect(body).toContain('No remote DB migration required');
+		expect(body).not.toContain('pnpm db:migrate:remote');
+	});
+});
