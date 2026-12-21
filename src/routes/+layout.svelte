@@ -15,7 +15,7 @@
 
 	let timezoneSyncAttempted = false;
 	let themeInitialized = false;
-	let remindersRestored = false;
+	let restoredForUserId: string | null = null;
 
 	$effect(() => {
 		if (!browser || themeInitialized) return;
@@ -42,9 +42,29 @@
 	});
 
 	$effect(() => {
-		if (!browser || remindersRestored || !data.user) return;
-		remindersRestored = true;
-		notificationManager.restoreSavedReminders();
+		if (!browser) return;
+
+		const user = data.user;
+		if (!user) {
+			// Cancel pending reminder timers and clear displayed notifications on sign-out
+			// (SPA logout via use:enhance keeps the NotificationManager singleton alive).
+			if (restoredForUserId !== null) {
+				notificationManager.clearAllNotifications();
+				notificationManager.setPreferences(null);
+				restoredForUserId = null;
+			}
+			return;
+		}
+
+		notificationManager.setPreferences(data.reminderPreferences ?? null);
+
+		if (restoredForUserId !== user.id) {
+			if (restoredForUserId !== null) {
+				notificationManager.clearAllNotifications();
+			}
+			restoredForUserId = user.id;
+			notificationManager.restoreSavedReminders(user.id, new Set(data.activeHabitIds ?? []));
+		}
 	});
 </script>
 

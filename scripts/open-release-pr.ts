@@ -4,8 +4,6 @@
  * Usage: `pnpm release:pr [-- --dry-run] [-- --bump patch|minor|major]`
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export type BumpKind = 'patch' | 'minor' | 'major';
@@ -62,6 +60,7 @@ export function buildReleasePrBody(params: {
 	const migrationChecklist =
 		migrationFiles.length > 0
 			? [
+					'- [ ] Run `pnpm db:check-drift --remote` (preflight duplicate/schema check before writes)',
 					'- [ ] Run `pnpm db:backup --remote`',
 					'- [ ] Run `pnpm db:migrate:remote`',
 					'- [ ] Run `pnpm db:check-drift --remote` (confirm `No drift`)'
@@ -110,13 +109,20 @@ function main(): void {
 	const dryRun = argv.includes('--dry-run');
 	const bump = parseBumpArg(argv);
 
-	const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as {
+	// Explicit refspecs ensure both remote-tracking refs update even under narrow fetch configs.
+	runGit([
+		'fetch',
+		'origin',
+		'+refs/heads/master:refs/remotes/origin/master',
+		'+refs/heads/staging:refs/remotes/origin/staging'
+	]);
+
+	// Read version from fetched origin/staging so target tag, commits, and migrations stay aligned.
+	const pkg = JSON.parse(runGit(['show', 'origin/staging:package.json'])) as {
 		version: string;
 	};
 	const currentVersion = pkg.version;
 	const targetVersion = bump ? computeNextVersion(currentVersion, bump) : undefined;
-
-	runGit(['fetch', 'origin', 'master', 'staging']);
 
 	const rawCommits = runGit([
 		'log',
@@ -166,12 +172,17 @@ function main(): void {
 
 	const existingJson = execFileSync(
 		'gh',
-		['pr', 'list', '--base', 'master', '--head', 'staging', '--state', 'open', '--json', 'url'],
+		['pr', 'list', '--base', 'master', '--head', 'staging', '--state', 'open', '--json', 'number,url'],
 		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
 	).trim();
-	const existing = JSON.parse(existingJson || '[]') as Array<{ url: string }>;
+	const existing = JSON.parse(existingJson || '[]') as Array<{ number: number; url: string }>;
 	if (existing.length > 0) {
-		console.log(`An open staging -> master PR already exists: ${existing[0].url}`);
+		execFileSync(
+			'gh',
+			['pr', 'edit', String(existing[0].number), '--title', title, '--body', body],
+			{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }
+		);
+		console.log(`Updated existing release PR: ${existing[0].url}`);
 		return;
 	}
 

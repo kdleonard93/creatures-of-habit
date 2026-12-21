@@ -1,20 +1,34 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
+import { readable } from 'svelte/store';
 
-// External boundaries only: the notification manager and the toast provider.
+// External boundaries only: page store, notification manager, and toast provider.
 const mocks = vi.hoisted(() => ({
 	scheduleNotification: vi.fn(),
 	clearNotification: vi.fn(),
 	toastSuccess: vi.fn(),
-	toastError: vi.fn()
+	toastError: vi.fn(),
+	userId: 'user-owner-1'
 }));
 
-vi.mock('$lib/notifications/NotificationManager', () => ({
-	notificationManager: {
-		scheduleNotification: mocks.scheduleNotification,
-		clearNotification: mocks.clearNotification
-	}
+vi.mock('$app/stores', () => ({
+	page: readable({
+		data: {
+			user: { id: mocks.userId }
+		}
+	})
 }));
+
+vi.mock('$lib/notifications/NotificationManager', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('$lib/notifications/NotificationManager')>();
+	return {
+		...actual,
+		notificationManager: {
+			scheduleNotification: mocks.scheduleNotification,
+			clearNotification: mocks.clearNotification
+		}
+	};
+});
 
 vi.mock('svelte-sonner', () => ({
 	toast: {
@@ -38,9 +52,10 @@ describe('HabitReminder (rendered)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		localStorage.clear();
+		mocks.userId = 'user-owner-1';
 	});
 
-	it('schedules a reminder through the notification manager when a time is set', async () => {
+	it('schedules a reminder owned by the signed-in user when a time is set', async () => {
 		const { container } = render(HabitReminder, {
 			props: { habitId, habitTitle }
 		});
@@ -64,7 +79,11 @@ describe('HabitReminder (rendered)', () => {
 
 		const saved = localStorage.getItem(`reminder_${habitId}`);
 		expect(saved).not.toBeNull();
-		expect(JSON.parse(saved as string)).toEqual({ time: '09:00', habitTitle });
+		expect(JSON.parse(saved as string)).toEqual({
+			time: '09:00',
+			habitTitle,
+			ownerId: 'user-owner-1'
+		});
 	});
 
 	it('shows an error and does not schedule when no time is selected', async () => {
@@ -77,10 +96,10 @@ describe('HabitReminder (rendered)', () => {
 		expect(mocks.toastSuccess).not.toHaveBeenCalled();
 	});
 
-	it('loads and re-schedules an existing reminder from localStorage, and removes it on request', async () => {
+	it('loads and re-schedules an owned reminder from localStorage, and removes it on request', async () => {
 		localStorage.setItem(
 			`reminder_${habitId}`,
-			JSON.stringify({ time: '08:30', habitTitle })
+			JSON.stringify({ time: '08:30', habitTitle, ownerId: 'user-owner-1' })
 		);
 
 		render(HabitReminder, { props: { habitId, habitTitle } });
@@ -94,5 +113,16 @@ describe('HabitReminder (rendered)', () => {
 		expect(mocks.toastSuccess).toHaveBeenCalledWith('Reminder removed');
 		expect(localStorage.getItem(`reminder_${habitId}`)).toBeNull();
 		expect(screen.queryByText('Set for 08:30')).not.toBeInTheDocument();
+	});
+
+	it('ignores unowned legacy reminders and reminders belonging to another user', () => {
+		localStorage.setItem(
+			`reminder_${habitId}`,
+			JSON.stringify({ time: '08:30', habitTitle, ownerId: 'other-user' })
+		);
+
+		render(HabitReminder, { props: { habitId, habitTitle } });
+		expect(screen.queryByText('Set for 08:30')).not.toBeInTheDocument();
+		expect(mocks.scheduleNotification).not.toHaveBeenCalled();
 	});
 });

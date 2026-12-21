@@ -25,7 +25,9 @@ if (!email) {
 	process.exit(1);
 }
 
-const { client } = createScriptClient();
+// Require explicit --staging or --remote flags for privileged admin mutations so
+// an inherited DB_TARGET env var cannot accidentally promote/demote on Turso.
+const { client } = createScriptClient(process.argv, { allowEnvTarget: false });
 const db = drizzle(client, { schema });
 
 const normalizedEmail = email.trim().toLowerCase();

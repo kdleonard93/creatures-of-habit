@@ -21,7 +21,16 @@ function parseEnvTarget(): DbTargetName | null {
 	process.exit(1);
 }
 
-export function resolveDbTarget(argv: string[] = process.argv): DbTarget {
+export interface ResolveDbTargetOptions {
+	/** When false, ignores DB_TARGET env var and requires an explicit CLI flag for remote/staging. */
+	allowEnvTarget?: boolean;
+}
+
+export function resolveDbTarget(
+	argv: string[] = process.argv,
+	options: ResolveDbTargetOptions = {}
+): DbTarget {
+	const { allowEnvTarget = true } = options;
 	const hasRemoteFlag = argv.includes('--remote');
 	const hasStagingFlag = argv.includes('--staging');
 
@@ -35,7 +44,7 @@ export function resolveDbTarget(argv: string[] = process.argv): DbTarget {
 		: hasRemoteFlag
 			? 'remote'
 			: null;
-	const envTarget = parseEnvTarget();
+	const envTarget = allowEnvTarget ? parseEnvTarget() : null;
 
 	if (cliTarget && envTarget && cliTarget !== envTarget) {
 		console.error(
@@ -69,8 +78,11 @@ export function resolveDbTarget(argv: string[] = process.argv): DbTarget {
 	return { name: 'local', url: process.env.LOCAL_DATABASE_URL || 'file:local.db', remote: false };
 }
 
-export function createScriptClient(argv: string[] = process.argv): { client: Client; target: DbTarget } {
-	const target = resolveDbTarget(argv);
+export function createScriptClient(
+	argv: string[] = process.argv,
+	options: ResolveDbTargetOptions = {}
+): { client: Client; target: DbTarget } {
+	const target = resolveDbTarget(argv, options);
 	const label =
 		target.name === 'staging'
 			? `STAGING (${new URL(target.url).host})`

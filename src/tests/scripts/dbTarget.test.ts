@@ -96,6 +96,29 @@ describe('scripts/lib/dbTarget resolveDbTarget', () => {
 		expect(exitSpy).toHaveBeenCalledWith(1);
 	});
 
+	it('ignores DB_TARGET when allowEnvTarget is false unless a CLI flag is passed', () => {
+		vi.stubEnv('DB_TARGET', 'remote');
+		const localTarget = resolveDbTarget(['node', 'promote-admin.ts', 'admin@example.com'], {
+			allowEnvTarget: false
+		});
+		expect(localTarget).toEqual({
+			name: 'local',
+			url: 'file:test-local.db',
+			remote: false
+		});
+
+		const remoteTarget = resolveDbTarget(
+			['node', 'promote-admin.ts', 'admin@example.com', '--remote'],
+			{ allowEnvTarget: false }
+		);
+		expect(remoteTarget).toEqual({
+			name: 'remote',
+			url: 'libsql://prod.turso.io',
+			authToken: 'prod-token',
+			remote: true
+		});
+	});
+
 	it('exits with code 1 when --staging credentials are missing', () => {
 		vi.stubEnv('TURSO_STAGING_URL', '');
 		vi.stubEnv('TURSO_STAGING_TOKEN', '');

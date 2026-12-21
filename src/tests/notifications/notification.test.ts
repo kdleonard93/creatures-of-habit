@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { NotificationManager } from '../../lib/notifications/NotificationManager';
+import {
+	computeNextReminderDelayMs,
+	NotificationManager
+} from '../../lib/notifications/NotificationManager';
 import type { NotificationPlugin } from '../../lib/notifications/NotificationManager';
 import { get } from 'svelte/store';
 import { notifications } from '../../lib/notifications/NotificationStore';
@@ -190,23 +193,94 @@ describe('NotificationManager', () => {
         expect(failingBackend.sendEmail).toHaveBeenCalledOnce();
     });
 
-    it('restores saved localStorage reminders and fires them when scheduled time arrives', () => {
+    it('restores only reminders owned by the signed-in user, prunes deleted habits, and fires on time', () => {
         vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
         localStorage.clear();
         localStorage.setItem(
-            'reminder_h-42',
-            JSON.stringify({ time: '18:05', habitTitle: 'Stretch' })
+            'reminder_h-owned',
+            JSON.stringify({ time: '18:05', habitTitle: 'Stretch', ownerId: 'user-a' })
+        );
+        localStorage.setItem(
+            'reminder_h-deleted',
+            JSON.stringify({ time: '18:05', habitTitle: 'Old Habit', ownerId: 'user-a' })
+        );
+        localStorage.setItem(
+            'reminder_h-other',
+            JSON.stringify({ time: '18:05', habitTitle: 'Secret', ownerId: 'user-b' })
+        );
+        localStorage.setItem(
+            'reminder_h-legacy',
+            JSON.stringify({ time: '18:05', habitTitle: 'Unowned Legacy' })
         );
 
-        const count = notificationManager.restoreSavedReminders();
+        const count = notificationManager.restoreSavedReminders('user-a', new Set(['h-owned']));
         expect(count).toBe(1);
+        expect(localStorage.getItem('reminder_h-deleted')).toBeNull();
+        expect(localStorage.getItem('reminder_h-other')).not.toBeNull();
+        expect(localStorage.getItem('reminder_h-legacy')).not.toBeNull();
         expect(getStoreNotifications()).toHaveLength(0);
 
         vi.advanceTimersByTime(5 * 60 * 1000);
         const displayed = getStoreNotifications();
         expect(displayed).toHaveLength(1);
-        expect(displayed[0].id).toBe('habit-reminder-h-42');
+        expect(displayed[0].id).toBe('habit-reminder-h-owned');
         expect(displayed[0].message).toContain('Stretch');
         localStorage.clear();
+    });
+
+    it('rejects malformed reminder times missing minutes', () => {
+        expect(() => computeNextReminderDelayMs('18')).toThrow('Invalid reminder time');
+        expect(() => computeNextReminderDelayMs('24:00')).toThrow('Invalid reminder time');
+        expect(() => computeNextReminderDelayMs('09:5')).toThrow('Invalid reminder time');
+        expect(computeNextReminderDelayMs('18:05', new Date(2026, 11, 20, 18, 0, 0, 0))).toBe(
+            5 * 60 * 1000
+        );
+    });
+
+    it('closes the previous browser notification before replacing an entry with the same ID', async () => {
+        await showTestNotification('dup-id', 'First message', 'email');
+        const firstBrowser = getStoreNotifications()[0].browserNotification;
+        expect(firstBrowser).toBeDefined();
+
+        await showTestNotification('dup-id', 'Second message', 'email');
+        expect(firstBrowser?.close).toHaveBeenCalledOnce();
+        expect(getStoreNotifications()).toHaveLength(1);
+        expect(getStoreNotifications()[0].message).toBe('Second message');
+    });
+
+    it('respects reminderNotifications, inAppNotifications, pushNotifications, and emailNotifications preferences', async () => {
+        const backend: NotificationBackend = { sendEmail: vi.fn().mockResolvedValue(undefined) };
+        const manager = new NotificationManager(backend);
+
+        manager.setPreferences({
+            reminderNotifications: false,
+            emailNotifications: true,
+            pushNotifications: true,
+            inAppNotifications: true
+        });
+        await manager.showNotification('r-off', 'Should stay silent', 'email', 'Habit Reminder', 'reminder');
+        expect(getStoreNotifications()).toHaveLength(0);
+        expect(backend.sendEmail).not.toHaveBeenCalled();
+
+        manager.setPreferences({
+            reminderNotifications: true,
+            emailNotifications: false,
+            pushNotifications: false,
+            inAppNotifications: true
+        });
+        await manager.showNotification('r-inapp', 'In-app only', 'email', 'Habit Reminder', 'reminder');
+        expect(getStoreNotifications()).toHaveLength(1);
+        expect(getStoreNotifications()[0].browserNotification).toBeUndefined();
+        expect(backend.sendEmail).not.toHaveBeenCalled();
+
+        manager.setPreferences({
+            reminderNotifications: true,
+            emailNotifications: false,
+            pushNotifications: false,
+            inAppNotifications: false
+        });
+        await manager.showNotification('r-none', 'All off', 'email', 'Habit Reminder', 'reminder');
+        expect(getStoreNotifications()).toHaveLength(1);
+        expect(backend.sendEmail).not.toHaveBeenCalled();
     });
 });
