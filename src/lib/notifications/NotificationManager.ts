@@ -120,15 +120,25 @@ export class NotificationManager {
      *   permanently deleted habits are pruned while archived habits retain their
      *   saved reminder so restoring from Deleted Habits brings it back.
      *   If `existingHabitIds` is omitted, `activeHabitIds` is used as the pruning set.
+     * - `options.pruneMissing`: set `false` on same-user refreshes so a delayed
+     *   snapshot cannot delete reminders saved concurrently in another tab.
+     * - `options.preserveExisting`: set `true` on same-user refreshes to keep
+     *   existing pending timers (and updated titles) for unchanged active habits.
      */
     public restoreSavedReminders(
         userId: string,
         activeHabitIds?: Set<string>,
-        existingHabitIds?: Set<string>
+        existingHabitIds?: Set<string>,
+        options?: {
+            pruneMissing?: boolean;
+            preserveExisting?: boolean;
+        }
     ): number {
         if (typeof localStorage === 'undefined' || !userId) return 0;
 
-        const validStorageIds = existingHabitIds ?? activeHabitIds;
+        const pruneMissing = options?.pruneMissing ?? true;
+        const preserveExisting = options?.preserveExisting ?? false;
+        const validStorageIds = pruneMissing ? (existingHabitIds ?? activeHabitIds) : undefined;
 
         // Cancel pending reminder timers for habits that are no longer active.
         if (activeHabitIds) {
@@ -173,6 +183,12 @@ export class NotificationManager {
                     continue;
                 }
 
+                const notificationId = `habit-reminder-${habitId}`;
+                if (preserveExisting && this.timeouts.has(notificationId)) {
+                    // Keep existing pending schedule (and its latest title) for unchanged active habits.
+                    continue;
+                }
+
                 if (typeof parsed.time !== 'string' || !parsed.time) continue;
                 const habitTitle =
                     typeof parsed.habitTitle === 'string' && parsed.habitTitle.trim()
@@ -180,7 +196,7 @@ export class NotificationManager {
                         : 'Your Habit';
                 const delay = computeNextReminderDelayMs(parsed.time);
                 void this.scheduleNotification(
-                    `habit-reminder-${habitId}`,
+                    notificationId,
                     `Time to complete your habit: ${habitTitle}`,
                     'email',
                     'Habit Reminder',

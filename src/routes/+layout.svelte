@@ -76,13 +76,13 @@
 				new Set([...activeIds, ...archivedIds])
 			);
 		} else if (restoredHabitStateKey !== habitStateKey) {
-			// Re-sync when habits are archived, restored, or permanently deleted in the same SPA session.
+			// Re-sync scheduling on same-user updates without pruning shared localStorage
+			// from a potentially stale snapshot, and without clobbering existing timers.
 			restoredHabitStateKey = habitStateKey;
-			notificationManager.restoreSavedReminders(
-				user.id,
-				new Set(activeIds),
-				new Set([...activeIds, ...archivedIds])
-			);
+			notificationManager.restoreSavedReminders(user.id, new Set(activeIds), undefined, {
+				pruneMissing: false,
+				preserveExisting: true
+			});
 		}
 	});
 </script>

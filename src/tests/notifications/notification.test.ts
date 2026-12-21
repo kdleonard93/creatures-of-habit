@@ -398,4 +398,72 @@ describe('NotificationManager', () => {
         expect(displayed[0].message).toContain('Journal');
         localStorage.clear();
     });
+
+    it('same-user reconciliation keeps newer cross-tab reminders and preserves existing pending titles', () => {
+        vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
+        localStorage.clear();
+
+        // Habit A was saved earlier with old title "Read", then rescheduled in memory as "Stretch".
+        localStorage.setItem(
+            'reminder_h-a',
+            JSON.stringify({ time: '18:05', habitTitle: 'Read', ownerId: 'user-a' })
+        );
+        void notificationManager.scheduleNotification(
+            'habit-reminder-h-a',
+            'Time to complete your habit: Stretch',
+            'email',
+            'Habit Reminder',
+            5 * 60 * 1000,
+            'reminder'
+        );
+
+        // Habit B is archived; its pending timer should be cancelled while storage remains.
+        localStorage.setItem(
+            'reminder_h-b',
+            JSON.stringify({ time: '18:05', habitTitle: 'Walk', ownerId: 'user-a' })
+        );
+        void notificationManager.scheduleNotification(
+            'habit-reminder-h-b',
+            'Time to complete your habit: Walk',
+            'email',
+            'Habit Reminder',
+            5 * 60 * 1000,
+            'reminder'
+        );
+
+        // Habit C was created in another tab after this tab's layout snapshot was captured.
+        localStorage.setItem(
+            'reminder_h-c',
+            JSON.stringify({ time: '18:05', habitTitle: 'Meditate', ownerId: 'user-a' })
+        );
+
+        // Habit D was just restored from Deleted Habits and has no pending timer yet.
+        localStorage.setItem(
+            'reminder_h-d',
+            JSON.stringify({ time: '18:05', habitTitle: 'Draw', ownerId: 'user-a' })
+        );
+
+        // Reconcile with a snapshot containing active A & D (B archived, C absent).
+        const newlyScheduled = notificationManager.restoreSavedReminders(
+            'user-a',
+            new Set(['h-a', 'h-d']),
+            undefined,
+            { pruneMissing: false, preserveExisting: true }
+        );
+
+        // Only D should be newly scheduled; A is preserved as-is.
+        expect(newlyScheduled).toBe(1);
+        // C's saved reminder from the other tab must survive.
+        expect(localStorage.getItem('reminder_h-c')).not.toBeNull();
+        // B's saved reminder is preserved for future restoration.
+        expect(localStorage.getItem('reminder_h-b')).not.toBeNull();
+
+        vi.advanceTimersByTime(5 * 60 * 1000);
+        const displayed = getStoreNotifications();
+        const byId = new Map(displayed.map((n) => [n.id, n.message]));
+        expect(byId.get('habit-reminder-h-a')).toBe('Time to complete your habit: Stretch');
+        expect(byId.get('habit-reminder-h-d')).toBe('Time to complete your habit: Draw');
+        expect(byId.has('habit-reminder-h-b')).toBe(false);
+        localStorage.clear();
+    });
 });
