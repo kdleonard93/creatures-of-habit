@@ -11,13 +11,19 @@
 	import QuestTimer from '$lib/components/quests/QuestTimer.svelte';
 	import { CheckCircle2, Sparkles, XCircle } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
-	import { syncBrowserTimeZone, waitForPendingTimeZoneSync } from '$lib/client/timezone';
+	import {
+		getBrowserTimeZone,
+		syncBrowserTimeZone,
+		waitForPendingTimeZoneSync
+	} from '$lib/client/timezone';
+	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 	import type { CreatureStats } from '$lib/types';
 
 	const { data = {} } = $props<{ data?: { userTimezone?: string | null } }>();
 
 	interface DailyQuest {
 		id: string;
+		questDate?: string | null;
 		title: string;
 		description: string;
 		narrative: string;
@@ -368,7 +374,16 @@
 				currentQuestion = null;
 				showQuestion = false;
 				showStatBoost = true;
-				await reloadUserStats();
+
+				const currentLocalDay = getDateOnlyInTimeZone(
+					new Date(),
+					data?.userTimezone ?? getBrowserTimeZone() ?? 'UTC'
+				);
+				if (dailyQuest.questDate && dailyQuest.questDate !== currentLocalDay) {
+					await loadQuestData({ silent: true });
+				} else {
+					await reloadUserStats();
+				}
 			} else {
 				if (passed) {
 					toast.success(`Question ${answeredNumber}: Smart choice!`);

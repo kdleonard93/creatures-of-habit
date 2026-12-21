@@ -296,17 +296,18 @@ async function generateDailyQuest(
 			race: creature.race,
 			class: creature.class,
 			level: creature.level,
-			background: creature.background,
-			customBackground: creature.customBackground
+			background: creature.background
 		})
 		.from(creature)
 		.where(eq(creature.userId, userId))
 		.limit(1);
 
+	// Never send free-text customBackground to external AI providers, and omit the
+	// literal 'custom' selector token so it does not pollute the prompt.
 	const resolvedBackground =
-		creatureRow?.background === 'custom'
-			? creatureRow.customBackground?.replace(/\s+/g, ' ').trim().slice(0, 160) || null
-			: (creatureRow?.background ?? null);
+		creatureRow?.background && creatureRow.background !== 'custom'
+			? creatureRow.background
+			: null;
 
 	const [statsRow] = creatureRow
 		? await db
@@ -903,7 +904,8 @@ export async function spendStatBoostPoints(
 			}
 
 			const currentStats = userStats[0].creature_stats;
-			const currentLevel = (userStats[0].creature.level as number) || 1;
+			const currentLevel =
+				userStats[0].creature.level ?? getLevelFromXp(userStats[0].creature.experience ?? 0);
 			const currentValue = currentStats[statKey] as number;
 			const baseStatCap = getBaseStatCap(currentLevel);
 			const totalLevelPointsEarned = getLevelStatPoints(currentLevel);

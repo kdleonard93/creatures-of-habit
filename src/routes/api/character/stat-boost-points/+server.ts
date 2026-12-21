@@ -10,6 +10,7 @@ import {
 	getLevelStatPoints,
 	getTotalAvailableStatPoints
 } from '$lib/shared/stats';
+import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { equipmentDefinitions } from '$lib/data/equipment';
 import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
 import { captureServerException } from '$lib/server/observability';
@@ -105,7 +106,7 @@ export const GET: RequestHandler = async (event) => {
 			equipmentWithBonuses
 		);
 
-		const level = (userCreature.level as number) || 1;
+		const level = userCreature.level ?? getLevelFromXp(userCreature.experience ?? 0);
 		const statBoostPoints = statData?.statBoostPoints || 0;
 		const levelStatPointsSpent = statData?.levelStatPointsSpent || 0;
 		const availableLevelPoints = getAvailableLevelPoints(level, levelStatPointsSpent);

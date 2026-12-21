@@ -58,6 +58,8 @@ const REDUNDANT_INDEXES = [
 	'idx_quest_answers_instance'
 ];
 
+const REMOVED_TABLES = ['daily_habit_tracker', 'user_key'];
+
 const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
 		label: 'duplicate (habit_id, completed_at) rows',
@@ -120,6 +122,16 @@ async function main() {
 			if (idx.rows.length > 0) {
 				drift = true;
 				console.log(`${indexName}: REDUNDANT (should be dropped)`);
+			}
+		}
+
+		for (const tableName of REMOVED_TABLES) {
+			const tbl = await client.execute(
+				`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${tableName}'`
+			);
+			if (tbl.rows.length > 0) {
+				drift = true;
+				console.log(`${tableName}: LEGACY TABLE STILL PRESENT (should be dropped)`);
 			}
 		}
 
