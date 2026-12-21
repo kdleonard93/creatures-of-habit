@@ -1,6 +1,6 @@
 {
 	"name": "creatures-of-habit",
-	"version": "0.0.1",
+	"version": "0.1.0",
 	"type": "module",
 	"packageManager": "pnpm@10.28.2",
 	"scripts": {
@@ -45,7 +45,8 @@
 		"lint": "biome lint .",
 		"lint:fix": "biome lint --write .",
 		"prepare": "husky",
-		"icons:subset": "tsx scripts/build-icon-subset.ts"
+		"icons:subset": "tsx scripts/build-icon-subset.ts",
+		"release:pr": "tsx scripts/open-release-pr.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "1.9.4",
