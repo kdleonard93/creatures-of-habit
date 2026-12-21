@@ -391,6 +391,7 @@ describe('NotificationCenter (rendered)', () => {
 			expect(screen.queryByText('Already Read Nudge')).not.toBeInTheDocument();
 			expect(screen.getByText('Unread Nudge')).toBeInTheDocument();
 			expect(bellButton).toHaveTextContent('1');
+			expect(screen.getByRole('button', { name: 'Clear all' })).not.toBeDisabled();
 		});
 
 		// Clear all removes remaining inbox items and resets badge
