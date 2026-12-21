@@ -25,7 +25,6 @@ import { createRequestEvent } from '../helpers/requestEvent';
 import {
 	creature,
 	creatureStats,
-	dailyHabitTracker,
 	habit,
 	habitCompletion,
 	habitFrequency,
@@ -362,10 +361,6 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				longestStreak: 2,
 				lastCompletedAt: today
 			});
-			await testDb.db.insert(dailyHabitTracker).values([
-				{ userId: user.id, habitId: dailyHabit.id, date: yesterday, completed: true },
-				{ userId: user.id, habitId: dailyHabit.id, date: today, completed: true }
-			]);
 
 			const res = await postSimulateMissedDay(
 				createRequestEvent({
@@ -380,7 +375,11 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			expect(payload.habitsUpdated).toBe(2);
 			expect(payload.completionsShifted).toBe(2);
 
-			// Verify shifted completion dates.
+			// Verify shifted completion dates and startDate alignment (completions never predate startDate).
+			const [shiftedDaily] = await testDb.db
+				.select()
+				.from(habit)
+				.where(eq(habit.id, dailyHabit.id));
 			const completions = await testDb.db
 				.select()
 				.from(habitCompletion)
@@ -389,6 +388,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				addDays(yesterday, -2),
 				addDays(today, -2)
 			]);
+			expect(shiftedDaily.startDate <= addDays(yesterday, -2)).toBe(true);
 
 			// Verify streak lastCompletedAt shifted.
 			const [streak] = await testDb.db
@@ -480,10 +480,6 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 					lastCompletedAt: today
 				}
 			]);
-			await testDb.db.insert(dailyHabitTracker).values([
-				{ userId: user.id, habitId: weeklyHabit.id, date: today, completed: true },
-				{ userId: user.id, habitId: customHabit.id, date: today, completed: true }
-			]);
 
 			const res = await postSimulateMissedDay(
 				createRequestEvent({
@@ -534,51 +530,6 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 					today
 				)
 			).toBe(4);
-		});
-
-		it('merges colliding shifted tracker rows with logical OR so completed state is preserved', async () => {
-			envState.dev = true;
-			const user = await seedUser(testDb.db, {
-				email: 'merge@example.com',
-				username: 'mergeuser',
-				emailVerified: true,
-				timezone: 'UTC'
-			});
-			// Custom Mon (1) / Wed (3) habit with legacy uncompleted Tue tracker + completed Wed tracker.
-			const [customFreq] = await testDb.db
-				.insert(habitFrequency)
-				.values({ name: 'custom', days: JSON.stringify([1, 3]) })
-				.returning();
-			const customHabit = await seedHabit(testDb.db, user.id, {
-				title: 'Mon/Wed Lift',
-				startDate: '2026-06-01', // Monday
-				frequencyId: customFreq.id
-			});
-
-			// 2026-06-02 = Tuesday (uncompleted), 2026-06-03 = Wednesday (completed).
-			// Shifting both back 1 scheduled occurrence maps both onto 2026-06-01 (Monday).
-			await testDb.db.insert(dailyHabitTracker).values([
-				{ userId: user.id, habitId: customHabit.id, date: '2026-06-02', completed: false },
-				{ userId: user.id, habitId: customHabit.id, date: '2026-06-03', completed: true }
-			]);
-
-			const res = await postSimulateMissedDay(
-				createRequestEvent({
-					method: 'POST',
-					url: '/api/dev/simulate-missed-day',
-					user,
-					body: { days: 1, habitId: customHabit.id }
-				})
-			);
-			expect(res.status).toBe(200);
-
-			const trackers = await testDb.db
-				.select()
-				.from(dailyHabitTracker)
-				.where(eq(dailyHabitTracker.habitId, customHabit.id));
-			expect(trackers).toHaveLength(1);
-			expect(trackers[0].date).toBe('2026-06-01');
-			expect(trackers[0].completed).toBe(true);
 		});
 	});
 

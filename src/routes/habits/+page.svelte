@@ -6,8 +6,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Input } from '$lib/components/ui/input';
 	import { CirclePlus, FolderCheck, Search, X } from '@lucide/svelte';
-	import { toast } from 'svelte-sonner';
-	import { notificationManager } from '$lib/notifications/NotificationManager';
+	import { archiveHabitAction, completeHabitAction } from '$lib/client/habitActions';
 	import {
 		sortHabitsForDisplay,
 		filterHabits,
@@ -29,6 +28,7 @@
 	const allHabits = $derived(
 		sortHabitsForDisplay<PageData['habits'][number]>(data.habits ?? [])
 	);
+	const hasUncategorizedHabits = $derived(allHabits.some((item) => !item.category?.id));
 	const statusCounts = $derived(countHabitsByStatus(allHabits));
 	const filteredHabits = $derived(
 		filterHabits(allHabits, {
@@ -72,24 +72,11 @@
 		if (!pendingDelete || isDeleting) return;
 		const target = pendingDelete;
 		isDeleting = true;
-
 		try {
-			const response = await fetch(`/api/habits/${target.id}`, {
-				method: 'DELETE'
-			});
-
-			if (!response.ok) {
-				throw new Error('Failed to delete habit');
+			const ok = await archiveHabitAction(target.id, target.title);
+			if (ok) {
+				pendingDelete = null;
 			}
-
-			// Cancel any active timer while archived, but preserve localStorage so restoring
-			// the habit from Deleted Habits brings its reminder back.
-			notificationManager.clearNotification(`habit-reminder-${target.id}`);
-			toast.success(`${target.title} moved to deleted habits`);
-			pendingDelete = null;
-			await invalidateAll();
-		} catch (error) {
-			toast.error(`Error deleting habit: ${error instanceof Error ? error.message : error}`);
 		} finally {
 			isDeleting = false;
 		}
@@ -98,36 +85,8 @@
 	async function completeHabit(habitId: string) {
 		if (completingIds[habitId]) return;
 		completingIds = { ...completingIds, [habitId]: true };
-
 		try {
-			const response = await fetch(`/api/habits/${habitId}/complete`, {
-				method: 'POST'
-			});
-
-			if (!response.ok) {
-				let message = 'Failed to complete habit';
-				try {
-					const errorData = await response.json();
-					if (errorData && typeof errorData.error === 'string') {
-						message = errorData.error;
-					}
-				} catch {
-					// Keep default message when response is not JSON.
-				}
-				throw new Error(message);
-			}
-
-			const result = await response.json();
-
-			toast.success(`Gained ${result.experienceEarned} XP!`);
-			if (result.newLevel > result.previousLevel) {
-				toast.success(`Level up! Now level ${result.newLevel}`);
-			}
-
-			await invalidateAll();
-		} catch (error) {
-			console.error('Error completing habit:', error);
-			toast.error(error instanceof Error ? error.message : 'Failed to complete habit');
+			await completeHabitAction(habitId);
 		} finally {
 			const next = { ...completingIds };
 			delete next[habitId];
@@ -137,6 +96,10 @@
 
 	function editHabit(habitId: string) {
 		goto(`/habits/${habitId}/edit`);
+	}
+
+	function handleCountdownExpire() {
+		void invalidateAll();
 	}
 </script>
 
@@ -246,6 +209,9 @@
 						{#each data.categories ?? [] as category (category.id)}
 							<option value={category.id}>{category.name}</option>
 						{/each}
+						{#if hasUncategorizedHabits}
+							<option value="uncategorized">Uncategorized</option>
+						{/if}
 					</select>
 				</div>
 			</div>
@@ -259,6 +225,7 @@
 						onEdit={editHabit}
 						onDelete={requestDeleteHabit}
 						onComplete={completeHabit}
+						onExpire={handleCountdownExpire}
 						completing={Boolean(completingIds[habit.id])}
 					/>
 				{/each}

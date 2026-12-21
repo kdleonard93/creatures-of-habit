@@ -89,4 +89,29 @@ describe('HabitCard (rendered)', () => {
 		expect(onEdit).toHaveBeenCalledWith('habit-1');
 		expect(onDelete).toHaveBeenCalledWith('habit-1', 'Read 20 Pages');
 	});
+
+	it('uses frequency-appropriate streak units and avoids contradicting HabitCountdown with redundant text', () => {
+		render(HabitCard, {
+			props: {
+				habit: {
+					...baseHabit,
+					frequency: 'weekly' as const,
+					isActiveToday: false,
+					completedToday: false,
+					nextActiveDate: '2099-01-01',
+					availabilityMessage: 'Available in 3 days',
+					currentStreak: 4,
+					longestStreak: 6
+				},
+				onEdit: vi.fn(),
+				onDelete: vi.fn(),
+				onComplete: vi.fn(),
+				showReminder: false
+			}
+		});
+
+		expect(screen.getByText('4w streak')).toBeInTheDocument();
+		expect(screen.getByText('Available in:')).toBeInTheDocument();
+		expect(screen.queryByText('Available in 3 days')).not.toBeInTheDocument();
+	});
 });

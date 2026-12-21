@@ -2,313 +2,269 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import {
-    habit,
-    habitCompletion,
-    creature,
-    habitStreak,
-    habitFrequency,
-    dailyHabitTracker,
-    notification
+	habit,
+	habitCompletion,
+	creature,
+	habitStreak,
+	habitFrequency,
+	notification
 } from '$lib/server/db/schema';
-import { eq, and, desc, inArray } from 'drizzle-orm';
-import { calculateHabitXp, getLevelFromXp } from '$lib/server/xp';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { calculateHabitXp, getLevelFromXp } from '$lib/shared/xp/calculations';
 import {
-	isScheduledOn,
 	computeStreakUpdate,
 	getDateOnlyInTimeZone,
-	type HabitSchedule,
-	type HabitFrequencyName
+	isScheduledOn,
+	parseCustomDays,
+	type HabitFrequencyName,
+	type HabitSchedule
 } from '$lib/shared/streaks/schedule';
-import { DailyTrackerError } from '$lib/utils/dailyHabitTracker';
+import { HabitServiceError } from '$lib/server/services/habitService';
 import { logger } from '$lib/utils/logger';
 import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
-import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { captureServerEvent, captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
-    await rateLimit(event, RateLimitPresets.API);
+	const session = await event.locals.auth();
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-    const session = await event.locals.auth();
-    
-    if (!session?.user) {
-        return json({ error: 'Unauthorized' }, { status: 401 });
-    }
+	await rateLimit(event, RateLimitPresets.API, perUserKey('habits-complete'));
 
-    const userId = session.user.id;
+	const userId = session.user.id;
+	const habitId = event.params.id;
+	const timeZone = session.user.timezone ?? 'UTC';
+	const today = getDateOnlyInTimeZone(new Date(), timeZone);
 
-    try {
-        const [habitData] = await db
-            .select()
-            .from(habit)
-            .where(and(
-                eq(habit.id, event.params.id),
-                eq(habit.userId, userId)
-            ));
+	try {
+		// Atomic unit of work: read habit, verify schedule/eligibility, insert
+		// completion (unique index on (habit_id, completed_at)), update streak & XP.
+		const result = await db.transaction(async (tx) => {
+			const [habitData] = await tx
+				.select()
+				.from(habit)
+				.where(and(eq(habit.id, habitId), eq(habit.userId, userId)));
 
-        if (!habitData) {
-            return json({ error: 'Habit not found' }, { status: 404 });
-        }
+			if (!habitData) {
+				throw new HabitServiceError('Habit not found', 'NOT_FOUND', 404);
+			}
+			if (habitData.isArchived) {
+				throw new HabitServiceError('Archived habits cannot be completed', 'ARCHIVED', 400);
+			}
+			if (!habitData.isActive) {
+				throw new HabitServiceError('Habit is not active', 'INACTIVE', 400);
+			}
 
-        if (habitData.isArchived) {
-            return json({ error: 'Archived habits cannot be completed' }, { status: 400 });
-        }
+			const startDate = habitData.startDate.slice(0, 10);
+			if (today < startDate) {
+				throw new HabitServiceError('Habit has not started yet', 'NOT_STARTED', 400);
+			}
+			if (habitData.endDate && today > habitData.endDate.slice(0, 10)) {
+				throw new HabitServiceError('Habit has ended', 'ENDED', 400);
+			}
 
-        if (!habitData.isActive) {
-            return json({ error: 'Habit is not active' }, { status: 400 });
-        }
+			const [frequency] = habitData.frequencyId
+				? await tx
+						.select()
+						.from(habitFrequency)
+						.where(eq(habitFrequency.id, habitData.frequencyId))
+				: [];
 
-        // Compute "today" in the user's time zone so the completion, streak, and
-        // tracker all land on the user's local day near a UTC midnight boundary.
-        // Storage stays YYYY-MM-DD; only the day key is zoned. See C-3.
-        const timeZone = session.user.timezone ?? 'UTC';
-        const today = getDateOnlyInTimeZone(new Date(), timeZone);
+			const schedule: HabitSchedule = {
+				frequency: (frequency?.name as HabitFrequencyName) ?? 'daily',
+				days: parseCustomDays(frequency?.days),
+				startDate
+			};
 
-        const startDate = habitData.startDate.slice(0, 10);
-        if (today < startDate) {
-            return json({ error: 'Habit has not started yet' }, { status: 400 });
-        }
-        if (habitData.endDate && today > habitData.endDate.slice(0, 10)) {
-            return json({ error: 'Habit has ended' }, { status: 400 });
-        }
+			if (!isScheduledOn(today, schedule)) {
+				throw new HabitServiceError('Habit is not scheduled for today', 'NOT_SCHEDULED', 400);
+			}
 
-        // Atomic unit of work; unique index on (habit_id, completed_at) prevents double-awards.
-        // See Developer Runbook, "5. How one click travels through the code".
-        const result = await db.transaction(async (tx) => {
-            const [frequency] = habitData.frequencyId
-                ? await tx
-                      .select()
-                      .from(habitFrequency)
-                      .where(eq(habitFrequency.id, habitData.frequencyId))
-                : [];
+			const [existingStreak] = await tx
+				.select()
+				.from(habitStreak)
+				.where(eq(habitStreak.habitId, habitData.id));
 
-            let parsedDays: number[] | null = null;
-            if (frequency?.days) {
-                try {
-                    const parsed = JSON.parse(frequency.days);
-                    parsedDays = Array.isArray(parsed) ? parsed : null;
-                } catch {
-                    logger.warn('Invalid customFrequency JSON for habit', { habitId: habitData.id });
-                    parsedDays = null;
-                }
-            }
+			const nextStreak = computeStreakUpdate({
+				schedule,
+				today,
+				lastCompletedDate: existingStreak?.lastCompletedAt
+					? existingStreak.lastCompletedAt.slice(0, 10)
+					: null,
+				state: {
+					currentStreak: existingStreak?.currentStreak ?? 0,
+					longestStreak: existingStreak?.longestStreak ?? 0
+				}
+			});
 
-            const schedule: HabitSchedule = {
-                frequency: (frequency?.name as HabitFrequencyName) ?? 'daily',
-                days: parsedDays,
-                startDate: habitData.startDate
-            };
+			// Only award a streak bonus when the streak actually continues; a broken
+			// streak resets to 1, so the prior streak for XP is 0.
+			const effectivePriorStreak = nextStreak.currentStreak - 1;
+			const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
 
-            if (!isScheduledOn(today, schedule)) {
-                throw new DailyTrackerError('Habit is not scheduled for today', 'NOT_SCHEDULED', 400);
-            }
+			const [completion] = await tx
+				.insert(habitCompletion)
+				.values({
+					habitId: habitData.id,
+					userId,
+					completedAt: today,
+					experienceEarned,
+					value: 100
+				})
+				.onConflictDoNothing()
+				.returning();
 
-            const [existingStreak] = await tx
-                .select()
-                .from(habitStreak)
-                .where(eq(habitStreak.habitId, habitData.id));
+			if (!completion) {
+				throw new HabitServiceError('Habit already completed today', 'ALREADY_COMPLETED', 400);
+			}
 
-            const nextStreak = computeStreakUpdate({
-                schedule,
-                today,
-                lastCompletedDate: existingStreak?.lastCompletedAt
-                    ? existingStreak.lastCompletedAt.slice(0, 10)
-                    : null,
-                state: {
-                    currentStreak: existingStreak?.currentStreak ?? 0,
-                    longestStreak: existingStreak?.longestStreak ?? 0
-                }
-            });
+			if (existingStreak) {
+				await tx
+					.update(habitStreak)
+					.set({
+						currentStreak: nextStreak.currentStreak,
+						longestStreak: nextStreak.longestStreak,
+						lastCompletedAt: today,
+						updatedAt: formatSqliteTimestamp()
+					})
+					.where(eq(habitStreak.habitId, habitData.id));
+			} else {
+				await tx.insert(habitStreak).values({
+					habitId: habitData.id,
+					userId,
+					currentStreak: nextStreak.currentStreak,
+					longestStreak: nextStreak.longestStreak,
+					lastCompletedAt: today
+				});
+			}
 
-            // Only award a streak bonus when the streak actually continues; a broken
-            // streak resets to 1, so the prior streak for XP is 0.
-            const effectivePriorStreak = nextStreak.currentStreak - 1;
-            const experienceEarned = calculateHabitXp(
-                habitData.difficulty,
-                effectivePriorStreak
-            );
+			const [currentCreature] = await tx
+				.select()
+				.from(creature)
+				.where(eq(creature.userId, userId));
 
-            const [completion] = await tx
-                .insert(habitCompletion)
-                .values({
-                    habitId: habitData.id,
-                    userId: userId,
-                    completedAt: today,
-                    experienceEarned,
-                    value: 100
-                })
-                .onConflictDoNothing()
-                .returning();
+			if (!currentCreature) {
+				throw new Error('Creature not found for user');
+			}
 
-            if (!completion) {
-                // The unique constraint rejected the duplicate insert.
-                throw new DailyTrackerError('Habit already completed today', 'ALREADY_COMPLETED', 400);
-            }
+			const previousLevel = currentCreature.level || 1;
+			const newExperience = (currentCreature.experience || 0) + experienceEarned;
+			const newLevel = getLevelFromXp(newExperience);
 
-            if (existingStreak) {
-                await tx
-                    .update(habitStreak)
-                    .set({
-                        currentStreak: nextStreak.currentStreak,
-                        longestStreak: nextStreak.longestStreak,
-                        lastCompletedAt: today,
-                        updatedAt: formatSqliteTimestamp()
-                    })
-                    .where(eq(habitStreak.habitId, habitData.id));
-            } else {
-                await tx.insert(habitStreak).values({
-                    habitId: habitData.id,
-                    userId: userId,
-                    currentStreak: nextStreak.currentStreak,
-                    longestStreak: nextStreak.longestStreak,
-                    lastCompletedAt: today
-                });
-            }
+			await tx
+				.update(creature)
+				.set({
+					experience: newExperience,
+					level: newLevel
+				})
+				.where(eq(creature.id, currentCreature.id));
 
-            const [currentCreature] = await tx
-                .select()
-                .from(creature)
-                .where(eq(creature.userId, userId));
+			return {
+				habitDifficulty: habitData.difficulty,
+				completion,
+				experienceEarned,
+				newLevel,
+				previousLevel
+			};
+		});
 
-            if (!currentCreature) {
-                throw new Error('Creature not found for user');
-            }
+		// Best-effort 24h nudge funnel attribution so analytics never block completion.
+		try {
+			const recentNudges = await db
+				.select({
+					id: notification.id,
+					type: notification.type,
+					habitId: notification.habitId,
+					body: notification.body,
+					createdAt: notification.createdAt
+				})
+				.from(notification)
+				.where(
+					and(
+						eq(notification.userId, userId),
+						inArray(notification.type, ['habit_nudge', 'habit_nudge_email'])
+					)
+				)
+				.orderBy(desc(notification.createdAt))
+				.limit(15);
 
-            const previousLevel = currentCreature.level || 1;
-            const newExperience = (currentCreature.experience || 0) + experienceEarned;
-            const newLevel = getLevelFromXp(newExperience);
+			let matchedNudgeId: string | undefined;
+			let hoursSinceNudge: number | undefined;
+			for (const row of recentNudges) {
+				const nudgeTime = parseSqliteUtcTimestamp(row.createdAt);
+				if (!nudgeTime) continue;
+				const diffHours = (Date.now() - nudgeTime.getTime()) / (1000 * 60 * 60);
+				if (diffHours < 0 || diffHours > 24) continue;
 
-            // Update creature experience and level
-            await tx.update(creature)
-                .set({
-                    experience: newExperience,
-                    level: newLevel
-                })
-                .where(eq(creature.id, currentCreature.id));
+				let matchesHabit = false;
+				if (row.type === 'habit_nudge' && row.habitId === habitId) {
+					matchesHabit = true;
+				} else if (row.type === 'habit_nudge_email') {
+					try {
+						const meta = JSON.parse(row.body) as { status?: unknown; habitIds?: unknown };
+						if (
+							meta.status === 'sent' &&
+							Array.isArray(meta.habitIds) &&
+							meta.habitIds.includes(habitId)
+						) {
+							matchesHabit = true;
+						}
+					} catch {
+						// Ignore non-JSON marker body.
+					}
+				}
 
-            // Mark the habit as completed in the daily tracker for the progress bar
-            await tx
-                .insert(dailyHabitTracker)
-                .values({
-                    userId: userId,
-                    habitId: habitData.id,
-                    date: today,
-                    completed: true
-                })
-                .onConflictDoUpdate({
-                    target: [
-                        dailyHabitTracker.userId,
-                        dailyHabitTracker.habitId,
-                        dailyHabitTracker.date
-                    ],
-                    set: {
-                        completed: true,
-                        updatedAt: formatSqliteTimestamp()
-                    }
-                });
+				if (matchesHabit) {
+					matchedNudgeId = row.id;
+					hoursSinceNudge = Number(diffHours.toFixed(1));
+					break;
+				}
+			}
 
-            return { completion, experienceEarned, newLevel, previousLevel };
-        });
+			const nudgedWithin24h = Boolean(matchedNudgeId);
+			captureServerEvent(
+				'habit_completed',
+				{
+					habit_id: habitId,
+					difficulty: result.habitDifficulty,
+					experience_earned: result.experienceEarned,
+					new_level: result.newLevel,
+					leveled_up: result.newLevel > result.previousLevel,
+					nudged_within_24h: nudgedWithin24h,
+					...(nudgedWithin24h && matchedNudgeId
+						? { nudge_id: matchedNudgeId, hours_since_nudge: hoursSinceNudge }
+						: {})
+				},
+				userId
+			);
+		} catch (analyticsError) {
+			logger.warn('Failed to capture habit completion analytics', {
+				habitId,
+				error: analyticsError instanceof Error ? analyticsError.message : String(analyticsError)
+			});
+		}
 
-        // Funnel tracking: tag completion with whether the user had a delivered habit
-        // nudge (in-app row or succeeded email digest) for this habit within 24 hours.
-        // Best-effort so analytics never block completion.
-        try {
-            const recentNudges = await db
-                .select({
-                    id: notification.id,
-                    type: notification.type,
-                    habitId: notification.habitId,
-                    body: notification.body,
-                    createdAt: notification.createdAt
-                })
-                .from(notification)
-                .where(
-                    and(
-                        eq(notification.userId, userId),
-                        inArray(notification.type, ['habit_nudge', 'habit_nudge_email'])
-                    )
-                )
-                .orderBy(desc(notification.createdAt))
-                .limit(15);
+		return json({
+			success: true,
+			completion: result.completion,
+			experienceEarned: result.experienceEarned,
+			newLevel: result.newLevel,
+			previousLevel: result.previousLevel,
+			leveledUp: result.newLevel > result.previousLevel
+		});
+	} catch (error) {
+		if (error instanceof HabitServiceError) {
+			return json({ error: error.message }, { status: error.statusCode });
+		}
 
-            let matchedNudgeId: string | undefined;
-            let hoursSinceNudge: number | undefined;
-            for (const row of recentNudges) {
-                const nudgeTime = parseSqliteUtcTimestamp(row.createdAt);
-                if (!nudgeTime) continue;
-                const diffHours = (Date.now() - nudgeTime.getTime()) / (1000 * 60 * 60);
-                if (diffHours < 0 || diffHours > 24) continue;
-
-                let matchesHabit = false;
-                if (row.type === 'habit_nudge' && row.habitId === habitData.id) {
-                    matchesHabit = true;
-                } else if (row.type === 'habit_nudge_email') {
-                    try {
-                        const meta = JSON.parse(row.body) as { status?: unknown; habitIds?: unknown };
-                        if (
-                            meta.status === 'sent' &&
-                            Array.isArray(meta.habitIds) &&
-                            meta.habitIds.includes(habitData.id)
-                        ) {
-                            matchesHabit = true;
-                        }
-                    } catch {
-                        // Ignore non-JSON marker body.
-                    }
-                }
-
-                if (matchesHabit) {
-                    matchedNudgeId = row.id;
-                    hoursSinceNudge = Number(diffHours.toFixed(1));
-                    break;
-                }
-            }
-
-            const nudgedWithin24h = Boolean(matchedNudgeId);
-            captureServerEvent(
-                'habit_completed',
-                {
-                    habit_id: habitData.id,
-                    difficulty: habitData.difficulty,
-                    experience_earned: result.experienceEarned,
-                    new_level: result.newLevel,
-                    leveled_up: result.newLevel > result.previousLevel,
-                    nudged_within_24h: nudgedWithin24h,
-                    ...(nudgedWithin24h && matchedNudgeId
-                        ? { nudge_id: matchedNudgeId, hours_since_nudge: hoursSinceNudge }
-                        : {})
-                },
-                userId
-            );
-        } catch (analyticsError) {
-            logger.warn('Failed to capture habit completion analytics', {
-                habitId: habitData.id,
-                error: analyticsError instanceof Error ? analyticsError.message : String(analyticsError)
-            });
-        }
-
-        return json({
-            success: true,
-            completion: result.completion,
-            experienceEarned: result.experienceEarned,
-            newLevel: result.newLevel,
-            previousLevel: result.previousLevel,
-            leveledUp: result.newLevel > result.previousLevel
-        });
-    } catch (error) {
-        if (error instanceof DailyTrackerError) {
-            // Handle specific tracker errors with appropriate status codes
-            logger.error(`Error completing habit: ${error.message}`, { code: error.code });
-            return json({ error: error.message }, { status: error.statusCode });
-        }
-        
-        // Handle other errors
-        logger.error('Error completing habit:', {
-            error: error instanceof Error ? error.message : String(error),
-            habitId: event.params.id,
-            userId: userId
-        });
-        captureServerException(error, { operation: 'habits.complete' });
-        return json({ error: 'Failed to complete habit' }, { status: 500 });
-    }
+		logger.error('Error completing habit', {
+			error: error instanceof Error ? error.message : String(error),
+			habitId,
+			userId
+		});
+		captureServerException(error, { operation: 'habits.complete' });
+		return json({ error: 'Failed to complete habit' }, { status: 500 });
+	}
 };

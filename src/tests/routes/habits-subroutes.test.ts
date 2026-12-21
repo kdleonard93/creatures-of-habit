@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { load as loadNewHabit } from '../../routes/habits/new/+page.server';
 import { load as loadEditHabit } from '../../routes/habits/[id]/edit/+page.server';
 import { load as loadDeletedHabits } from '../../routes/habits/deleted/+page.server';
@@ -27,38 +27,26 @@ describe('habits sub-routes and quests/+page.server.ts', () => {
 			).rejects.toMatchObject({ status: 302, location: '/login' });
 		});
 
-		it('returns existing categories without calling defaults endpoint', async () => {
+		it('returns existing categories without creating defaults', async () => {
 			const user = await seedUser(testDb.db);
 			await testDb.db.insert(habitCategory).values({ userId: user.id, name: 'Focus' });
-			const fetchSpy = vi.fn();
 			const event = createRequestEvent({ url: '/habits/new', user });
-			event.fetch = fetchSpy as unknown as typeof fetch;
 
 			const data = (await loadNewHabit(event as never)) as {
 				categories: Array<{ name: string }>;
 			};
 			expect(data.categories.map((c) => c.name)).toEqual(['Focus']);
-			expect(fetchSpy).not.toHaveBeenCalled();
 		});
 
-		it('bootstraps defaults when user has no categories and handles failure gracefully', async () => {
+		it('bootstraps default categories directly in the DB when user has none', async () => {
 			const user = await seedUser(testDb.db);
 			const event = createRequestEvent({ url: '/habits/new', user });
-			event.fetch = vi.fn().mockResolvedValue(
-				new Response(JSON.stringify({ categories: [{ id: '1', name: 'Health' }] }), {
-					status: 200,
-					headers: { 'content-type': 'application/json' }
-				})
-			) as unknown as typeof fetch;
 
 			const okData = (await loadNewHabit(event as never)) as {
 				categories: Array<{ name: string }>;
 			};
-			expect(okData.categories).toEqual([{ id: '1', name: 'Health' }]);
-
-			event.fetch = vi.fn().mockResolvedValue(new Response('boom', { status: 500 })) as unknown as typeof fetch;
-			const fallbackData = (await loadNewHabit(event as never)) as { categories: unknown[] };
-			expect(fallbackData.categories).toEqual([]);
+			expect(okData.categories.length).toBeGreaterThanOrEqual(6);
+			expect(okData.categories.map((c) => c.name)).toContain('Health');
 		});
 	});
 

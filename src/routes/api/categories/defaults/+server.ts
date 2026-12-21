@@ -1,73 +1,29 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { and, eq, inArray, or } from 'drizzle-orm';
-import { db } from '$lib/server/db';
-import * as schema from '$lib/server/db/schema';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
-
-const DEFAULT_CATEGORIES = [
-  { name: 'Health', description: 'Physical and mental well-being habits' },
-  { name: 'Productivity', description: 'Work and task management habits' },
-  { name: 'Learning', description: 'Educational and skill development habits' },
-  { name: 'Social', description: 'Relationships and communication habits' },
-  { name: 'Creativity', description: 'Artistic and creative habits' },
-  { name: 'Personal Growth', description: 'Self-improvement and development habits' }
-] as const;
-
-const DEFAULT_CATEGORY_NAMES = DEFAULT_CATEGORIES.map((category) => category.name);
-
-const categoryColumns = {
-  id: schema.habitCategory.id,
-  name: schema.habitCategory.name,
-  description: schema.habitCategory.description
-};
+import { ensureDefaultCategories } from '$lib/server/services/habitService';
+import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
 // Idempotent: inserts only the defaults the user does not already have by name.
 export const POST: RequestHandler = async (event) => {
-  const session = await event.locals.auth();
+	const session = await event.locals.auth();
 
-  if (!session?.user) {
-    return json({ error: 'Unauthorized' }, { status: 401 });
-  }
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-  await rateLimit(event, RateLimitPresets.API, perUserKey('categories'));
+	await rateLimit(event, RateLimitPresets.API, perUserKey('categories'));
 
-  const userId = session.user.id;
-  const existing = await db
-    .select({ name: schema.habitCategory.name })
-    .from(schema.habitCategory)
-    .where(eq(schema.habitCategory.userId, userId));
-
-  const existingNames = new Set(existing.map((category) => category.name));
-  const missing = DEFAULT_CATEGORIES.filter((category) => !existingNames.has(category.name));
-
-  if (missing.length > 0) {
-    await db
-      .insert(schema.habitCategory)
-      .values(
-        missing.map((category) => ({
-          userId,
-          name: category.name,
-          description: category.description,
-          isDefault: true
-        }))
-      )
-      // Untargeted ON CONFLICT DO NOTHING works both before and after migration 0004
-      // (SQLite rejects a targeted ON CONFLICT clause when the unique index does not exist yet).
-      .onConflictDoNothing();
-  }
-
-  const categories = await db
-    .select(categoryColumns)
-    .from(schema.habitCategory)
-    .where(
-      and(
-        eq(schema.habitCategory.userId, userId),
-        or(
-          eq(schema.habitCategory.isDefault, true),
-          inArray(schema.habitCategory.name, DEFAULT_CATEGORY_NAMES)
-        )
-      )
-    );
-  return json({ categories });
+	try {
+		const categories = await ensureDefaultCategories(session.user.id);
+		return json({ categories });
+	} catch (error) {
+		logger.error('Error ensuring default categories', {
+			userId: session.user.id,
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'categories.defaults' });
+		return json({ error: 'Failed to create default categories' }, { status: 500 });
+	}
 };

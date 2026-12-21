@@ -28,6 +28,7 @@
 		onEdit: (habitId: string) => void;
 		onDelete: (habitId: string, habitTitle: string) => void;
 		onComplete: (habitId: string) => void;
+		onExpire?: () => void;
 		showReminder?: boolean;
 		completing?: boolean;
 	}
@@ -37,24 +38,22 @@
 		onEdit,
 		onDelete,
 		onComplete,
+		onExpire,
 		showReminder = true,
 		completing = false
 	}: Props = $props();
 
+	const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
 	function formatCustomDays(days: number[] | undefined): string {
 		if (!days || !days.length) return 'Custom';
 
-		const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-		const validDays = days.filter((d) => {
-			const isValid = Number.isInteger(d) && d >= 0 && d <= 6;
-			if (!isValid && typeof window !== 'undefined') {
-				console.warn(`Invalid day index: ${d}. Expected integer between 0-6.`);
-			}
-			return isValid;
-		});
+		const validDays = Array.from(
+			new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+		).sort((a, b) => a - b);
 
 		if (validDays.length === 0) return 'Custom';
-		return validDays.map((d) => dayNames[d]).join(', ');
+		return validDays.map((d) => DAY_NAMES[d]).join(', ');
 	}
 
 	function difficultyVariant(difficulty: string): BadgeVariant {
@@ -65,6 +64,22 @@
 		return 'secondary';
 	}
 
+	function formatStreakBadge(count: number, frequency: HabitFrequency | null): string {
+		if (frequency === 'weekly') return `${count}w streak`;
+		if (frequency === 'custom') return `${count}x streak`;
+		return `${count}d streak`;
+	}
+
+	function formatBestStreakTitle(count: number, frequency: HabitFrequency | null): string {
+		if (frequency === 'weekly') {
+			return `Best streak: ${count} ${count === 1 ? 'week' : 'weeks'}`;
+		}
+		if (frequency === 'custom') {
+			return `Best streak: ${count} ${count === 1 ? 'session' : 'sessions'}`;
+		}
+		return `Best streak: ${count} ${count === 1 ? 'day' : 'days'}`;
+	}
+
 	const currentStreak = $derived(habit.currentStreak ?? 0);
 	const longestStreak = $derived(Math.max(habit.longestStreak ?? 0, currentStreak));
 
@@ -73,6 +88,13 @@
 		const diff = lower === 'easy' || lower === 'hard' ? lower : 'medium';
 		return calculateHabitXp(diff, currentStreak);
 	});
+
+	// Avoid duplicating/contradicting HabitCountdown ("2d 12h" vs "Available in 3 days"):
+	// show text when there is no countdown or when it provides custom-weekday schedule info.
+	const showAvailabilityText = $derived(
+		Boolean(habit.availabilityMessage) &&
+			(!habit.nextActiveDate || habit.availabilityMessage.startsWith('Available on:'))
+	);
 </script>
 
 <article
@@ -115,10 +137,10 @@
 				<Badge
 					variant="medium"
 					class="gap-1 font-mono tabular-nums"
-					title={`Best streak: ${longestStreak} ${longestStreak === 1 ? 'day' : 'days'}`}
+					title={formatBestStreakTitle(longestStreak, habit.frequency)}
 				>
 					<Flame class="h-3 w-3" />
-					<span>{currentStreak}d streak</span>
+					<span>{formatStreakBadge(currentStreak, habit.frequency)}</span>
 				</Badge>
 			{/if}
 		</div>
@@ -135,9 +157,13 @@
 		{#if !habit.isActiveToday}
 			<div class="space-y-1.5">
 				{#if habit.nextActiveDate}
-					<HabitCountdown nextActiveDate={habit.nextActiveDate} isActive={habit.isActiveToday} />
+					<HabitCountdown
+						nextActiveDate={habit.nextActiveDate}
+						isActive={habit.isActiveToday}
+						{onExpire}
+					/>
 				{/if}
-				{#if habit.availabilityMessage && (!habit.nextActiveDate || !habit.completedToday)}
+				{#if showAvailabilityText}
 					<p class="text-xs text-muted-foreground">{habit.availabilityMessage}</p>
 				{/if}
 			</div>

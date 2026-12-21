@@ -28,7 +28,7 @@ describe('habits/+page.server.ts', () => {
 		});
 	});
 
-	it('load returns the user habits and creature level/experience', async () => {
+	it('load returns the user habits and categories', async () => {
 		const user = await seedUser(testDb.db);
 		await seedCreature(testDb.db, user.id, { level: 3, experience: 120 });
 		await seedHabit(testDb.db, user.id, { title: 'Meditate' });
@@ -38,13 +38,10 @@ describe('habits/+page.server.ts', () => {
 		const data = (await load(event as never)) as {
 			habits: Array<{ title: string }>;
 			categories: Array<{ id: string; name: string }>;
-			level: number;
-			experience: number;
 		};
 
 		expect(data.habits).toHaveLength(1);
 		expect(data.habits[0].title).toBe('Meditate');
-		expect(data.level).toBe(3);
-		expect(data.experience).toBe(120);
+		expect(Array.isArray(data.categories)).toBe(true);
 	});
 });
