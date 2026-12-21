@@ -18,7 +18,7 @@ jobs:
           script: |
             const { owner, repo } = context.repo
             const branch = context.payload.pull_request.head.ref
-            if (branch === 'main' || branch === 'master') {
+            if (branch === 'main' || branch === 'master' || branch === 'staging') {
               console.log(`Not deleting ${branch} because it is a protected branch.`)
               return
             }
