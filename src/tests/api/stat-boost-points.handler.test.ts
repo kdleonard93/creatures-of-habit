@@ -5,7 +5,7 @@ import { seedUser, seedCreature } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
 import { generateSessionToken, createSession, sessionCookieName } from '$lib/server/auth';
-import { creatureStats } from '$lib/server/db/schema';
+import { creatureEquipment, creatureStats } from '$lib/server/db/schema';
 
 /**
  * The stat-boost-points endpoint now also reports the level-derived
@@ -38,8 +38,12 @@ describe('GET /api/character/stat-boost-points (real handler)', () => {
 		expect(response.status).toBe(401);
 	});
 
-	it('reports the creature level and the available level points', async () => {
-		const created = await seedCreature(testDb.db, owner.id, { level: 15 });
+	it('reports creature level, baseStatCap, unified totalAvailablePoints, and ignores unequipped gear', async () => {
+		const created = await seedCreature(testDb.db, owner.id, {
+			level: 15,
+			race: 'human',
+			class: 'warrior'
+		});
 		await testDb.db.insert(creatureStats).values({
 			creatureId: created.id,
 			strength: 10,
@@ -51,6 +55,10 @@ describe('GET /api/character/stat-boost-points (real handler)', () => {
 			statBoostPoints: 4,
 			levelStatPointsSpent: 1
 		});
+		await testDb.db.insert(creatureEquipment).values([
+			{ creatureId: created.id, slot: 'weapon', itemId: 'common-sword', equipped: 1 },
+			{ creatureId: created.id, slot: 'weapon', itemId: 'common-mace', equipped: 0 }
+		]);
 
 		const event = createRequestEvent({
 			method: 'GET',
@@ -65,9 +73,13 @@ describe('GET /api/character/stat-boost-points (real handler)', () => {
 		expect(body).toMatchObject({
 			statBoostPoints: 4,
 			level: 15,
+			baseStatCap: 30,
 			levelStatPointsEarned: 3,
 			levelStatPointsSpent: 1,
-			availableLevelPoints: 2
+			availableLevelPoints: 2,
+			totalAvailablePoints: 6,
+			// Base 10 + human +1 + warrior +1 + equipped common-sword (+1 str) = 13 (unequipped mace ignored).
+			strength: 13
 		});
 	});
 });

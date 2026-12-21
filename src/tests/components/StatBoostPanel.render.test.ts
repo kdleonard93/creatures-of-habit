@@ -26,9 +26,11 @@ function makeStats(overrides: Record<string, unknown> = {}) {
 		baseStats,
 		statBoostPoints: 3,
 		level: 10,
+		baseStatCap: 25,
 		levelStatPointsEarned: 2,
 		levelStatPointsSpent: 0,
 		availableLevelPoints: 2,
+		totalAvailablePoints: 5,
 		...overrides
 	};
 }
@@ -46,33 +48,27 @@ afterEach(() => {
 });
 
 function postCall() {
-	return fetchMock.mock.calls.find(
-		(call) => call[0] === '/api/character/boost-stat'
-	);
+	return fetchMock.mock.calls.find((call) => call[0] === '/api/character/boost-stat');
 }
 
 describe('StatBoostPanel (rendered)', () => {
-	it('renders both the quest boost pool and the level pool with the creature level', () => {
+	it('renders one unified stat point total, breakdown, level-scaled cap, and a single +1 button per stat', () => {
 		render(StatBoostPanel, { props: { stats: makeStats() } });
 
-		expect(screen.getByText(/Quest boost points: 3/)).toBeInTheDocument();
-		expect(screen.getByText(/Level points \(level 10\): 2/)).toBeInTheDocument();
-		// Both pools offer a spend control for the same stat.
-		expect(
-			screen.getByLabelText('Spend a quest boost point on Strength')
-		).toBeInTheDocument();
-		expect(
-			screen.getByLabelText('Spend a level point on Strength')
-		).toBeInTheDocument();
+		expect(screen.getByText(/Stat points: 5/)).toBeInTheDocument();
+		expect(screen.getByText(/Base cap: 25 \(Lvl 10\)/)).toBeInTheDocument();
+		expect(screen.getByText(/3 from quests, 2 from leveling/)).toBeInTheDocument();
+		expect(screen.getByLabelText('Spend a stat point on Strength')).toBeInTheDocument();
+		expect(screen.queryByLabelText(/level point/i)).not.toBeInTheDocument();
 	});
 
-	it('posts source "boost" when a quest boost point is spent', async () => {
+	it('posts source "auto" when spending a stat point and calls onBoosted', async () => {
 		const onBoosted = vi.fn();
 		fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
 
 		render(StatBoostPanel, { props: { stats: makeStats(), onBoosted } });
 
-		await fireEvent.click(screen.getByLabelText('Spend a quest boost point on Strength'));
+		await fireEvent.click(screen.getByLabelText('Spend a stat point on Strength'));
 
 		await waitFor(() => expect(postCall()).toBeTruthy());
 
@@ -80,89 +76,75 @@ describe('StatBoostPanel (rendered)', () => {
 		expect(JSON.parse(options.body)).toEqual({
 			stat: 'strength',
 			points: 1,
-			source: 'boost'
+			source: 'auto'
 		});
 		await waitFor(() => expect(onBoosted).toHaveBeenCalledTimes(1));
-	});
-
-	it('posts source "level" when a level point is spent', async () => {
-		fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-
-		render(StatBoostPanel, { props: { stats: makeStats() } });
-
-		await fireEvent.click(screen.getByLabelText('Spend a level point on Dexterity'));
-
-		await waitFor(() => expect(postCall()).toBeTruthy());
-
-		const [, options] = postCall() as [string, { body: string }];
-		expect(JSON.parse(options.body)).toEqual({
-			stat: 'dexterity',
-			points: 1,
-			source: 'level'
-		});
 	});
 
 	it('shows the server error message when a spend fails', async () => {
 		fetchMock.mockResolvedValue({
 			ok: false,
-			json: async () => ({ error: 'Stat cannot exceed the maximum' })
+			json: async () => ({ error: 'Stat cannot exceed your Level 10 maximum of 25' })
 		});
 
 		render(StatBoostPanel, { props: { stats: makeStats() } });
 
-		await fireEvent.click(screen.getByLabelText('Spend a quest boost point on Strength'));
+		await fireEvent.click(screen.getByLabelText('Spend a stat point on Strength'));
 
 		expect(await screen.findByRole('alert')).toHaveTextContent(
-			'Stat cannot exceed the maximum'
+			'Stat cannot exceed your Level 10 maximum of 25'
 		);
 	});
 
-	it('hides the level pool when no level points have been earned', () => {
+	it('disables a stat button once its base value reaches the level-scaled cap', () => {
 		render(StatBoostPanel, {
 			props: {
 				stats: makeStats({
-					levelStatPointsEarned: 0,
-					levelStatPointsSpent: 0,
-					availableLevelPoints: 0
+					level: 1,
+					baseStatCap: 16,
+					baseStats: { ...baseStats, strength: 16, dexterity: 15 }
 				})
 			}
 		});
 
-		expect(screen.queryByText(/Level points/)).not.toBeInTheDocument();
-		expect(
-			screen.queryByLabelText('Spend a level point on Strength')
-		).not.toBeInTheDocument();
-		// The quest boost pool is still usable.
-		expect(
-			screen.getByLabelText('Spend a quest boost point on Strength')
-		).toBeInTheDocument();
+		expect(screen.getByLabelText('Spend a stat point on Strength')).toBeDisabled();
+		expect(screen.getByLabelText('Spend a stat point on Dexterity')).toBeEnabled();
 	});
 
-	it('disables a pool when it is empty and a stat when its base value is at the cap', () => {
+	it('shows a helpful message when all base stats are at the current level cap', () => {
 		render(StatBoostPanel, {
 			props: {
 				stats: makeStats({
-					statBoostPoints: 1,
-					levelStatPointsEarned: 2,
+					level: 1,
+					baseStatCap: 16,
+					baseStats: {
+						strength: 16,
+						dexterity: 16,
+						constitution: 16,
+						intelligence: 16,
+						wisdom: 16,
+						charisma: 16
+					}
+				})
+			}
+		});
+
+		expect(screen.getByRole('status')).toHaveTextContent(
+			/All base stats are at your Level 1 cap \(16\)/
+		);
+	});
+
+	it('shows empty state when no stat points are available', () => {
+		render(StatBoostPanel, {
+			props: {
+				stats: makeStats({
+					statBoostPoints: 0,
 					availableLevelPoints: 0,
-					baseStats: { ...baseStats, strength: 15 }
+					totalAvailablePoints: 0
 				})
 			}
 		});
 
-		// Strength is at the base cap, so neither pool may raise it.
-		expect(screen.getByLabelText('Spend a quest boost point on Strength')).toBeDisabled();
-		expect(screen.getByLabelText('Spend a level point on Strength')).toBeDisabled();
-		// The level pool is empty, so level spends are disabled regardless of stat.
-		expect(screen.getByLabelText('Spend a level point on Dexterity')).toBeDisabled();
-		// The quest pool still has a point and Dexterity is below the cap.
-		expect(screen.getByLabelText('Spend a quest boost point on Dexterity')).toBeEnabled();
-	});
-
-	it('enables the level spend on a stat below the base cap', () => {
-		render(StatBoostPanel, { props: { stats: makeStats() } });
-
-		expect(screen.getByLabelText('Spend a level point on Strength')).not.toBeDisabled();
-		expect(screen.getByLabelText('Spend a level point on Dexterity')).not.toBeDisabled();
+		expect(screen.getByText('No stat points available')).toBeInTheDocument();
 	});
 });

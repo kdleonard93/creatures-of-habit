@@ -6,8 +6,10 @@ import {
 	questQuestions,
 	questAnswers,
 	creatureStats,
-	creature
+	creature,
+	creatureEquipment
 } from '$lib/server/db/schema';
+import { equipmentDefinitions } from '$lib/data/equipment';
 import { and, eq, isNull, or, sql, desc, asc, inArray } from 'drizzle-orm';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -24,12 +26,14 @@ import {
 	type QuestGenerationOptions,
 	type QuestStatName
 } from '$lib/server/ai/questGenerator';
-import type { CreatureStats } from '$lib/types';
+import type { CreatureClassType, CreatureRaceType, CreatureStats } from '$lib/types';
 import {
 	STAT_BOOST_POINT_CAP,
-	STAT_MAX,
 	calculateStatCheckChance,
-	getAvailableLevelPoints
+	getAvailableLevelPoints,
+	getBaseStatCap,
+	getEffectiveStats,
+	getQuestDifficultyBaseThreshold
 } from '$lib/shared/stats';
 
 /** Typed domain error mapped to `statusCode` by quest handlers; non-`QuestError` throws become generic 500s. See Developer Runbook, "Typed domain errors (QuestError)". */
@@ -451,9 +455,11 @@ async function generateDailyQuest(
 				})
 				.returning();
 
+			const baseThreshold = getQuestDifficultyBaseThreshold(template.difficulty);
 			const questions = questionDrafts.map((draft, index) => {
-				const userStatValue = stats[draft.requiredStat];
-				const difficultyThreshold = Math.max(8, userStatValue - 2 + Math.floor(random() * 5));
+				// Anchor difficulty threshold to the quest difficulty tier (+/-2 variance)
+				// instead of the player's own stat so raising stats and equipping gear meaningfully improves odds.
+				const difficultyThreshold = Math.max(8, baseThreshold - 2 + Math.floor(random() * 5));
 
 				return {
 					questInstanceId: inserted.id,
@@ -618,11 +624,42 @@ export async function answerQuestion(
 		}
 
 		const stats = userCreatureRow.stats;
+		const creatureRecord = userCreatureRow.creature;
+		const equippedItems = await tx
+			.select({
+				slot: creatureEquipment.slot,
+				itemId: creatureEquipment.itemId
+			})
+			.from(creatureEquipment)
+			.where(
+				and(
+					eq(creatureEquipment.creatureId, creatureRecord.id),
+					eq(creatureEquipment.equipped, 1)
+				)
+			);
+
+		const effectiveStats = getEffectiveStats(
+			{
+				strength: stats.strength,
+				dexterity: stats.dexterity,
+				constitution: stats.constitution,
+				intelligence: stats.intelligence,
+				wisdom: stats.wisdom,
+				charisma: stats.charisma
+			},
+			creatureRecord.race as CreatureRaceType,
+			creatureRecord.class as CreatureClassType,
+			equippedItems.map((item) => ({
+				slot: item.slot,
+				bonuses: equipmentDefinitions[item.itemId]?.bonuses
+			}))
+		);
+
 		const wasCorrect = choice === question.correctChoice;
 
-		// Stat checks are probability based: a single roll per question. The same
-		// model is intended to drive boss battles later. See C-2.
-		const userStatValue = stats[question.requiredStat as keyof typeof stats] as number;
+		// Stat checks are probability based: a single roll per question using effective
+		// stats (base + race + class + equipped gear). Reused for future boss battles.
+		const userStatValue = effectiveStats[question.requiredStat as keyof CreatureStats];
 		const successChance = calculateStatCheckChance(userStatValue, question.difficultyThreshold);
 		const passedStatCheck = random() < successChance;
 		const outcome = choice === 'A' ? question.choiceAOutcome : question.choiceBOutcome;
@@ -762,20 +799,21 @@ export async function answerQuestion(
  * - `boost`: quest stat boost points (`stat_boost_points`).
  * - `level`: allocatable level points (`floor(level / 5) - level_stat_points_spent`).
  */
-export type StatPointSource = 'boost' | 'level';
+export type StatPointSource = 'auto' | 'boost' | 'level';
 
 /**
  * Spend stat points to permanently raise a base stat.
  *
- * Both point sources are enforced against the base stat cap of `STAT_MAX`.
- * The check and the update happen inside a single transaction so concurrent
- * spends cannot overspend or exceed the cap.
+ * Enforced against the level-scaled base stat cap (`getBaseStatCap(level)`).
+ * By default (`source = 'auto'`), draws from available level points first and
+ * then quest boost points inside one transaction so players have a single
+ * unified pool. Explicit `'boost'` or `'level'` remains supported for callers.
  */
 export async function spendStatBoostPoints(
 	userId: string,
 	stat: string,
 	points: number,
-	source: StatPointSource = 'boost'
+	source: StatPointSource = 'auto'
 ) {
 	if (!Number.isInteger(points) || points <= 0) {
 		throw new QuestError('Points must be a positive whole number', 400, 'INVALID_POINTS');
@@ -793,7 +831,7 @@ export async function spendStatBoostPoints(
 		throw new QuestError('Invalid stat type', 400, 'INVALID_STAT');
 	}
 
-	if (source !== 'boost' && source !== 'level') {
+	if (source !== 'auto' && source !== 'boost' && source !== 'level') {
 		throw new QuestError('Invalid point source', 400, 'INVALID_SOURCE');
 	}
 
@@ -814,26 +852,49 @@ export async function spendStatBoostPoints(
 		}
 
 		const currentStats = userStats[0].creature_stats;
-		const currentLevel = userStats[0].creature.level as number;
+		const currentLevel = (userStats[0].creature.level as number) || 1;
 		const currentValue = currentStats[statKey] as number;
+		const baseStatCap = getBaseStatCap(currentLevel);
 
-		// A base stat may not be raised above the cap by any point source.
-		if (currentValue + points > STAT_MAX) {
-			throw new QuestError('Stat cannot exceed the maximum', 409, 'STAT_CAP_REACHED');
+		// A base stat may not exceed the creature's level-scaled cap.
+		if (currentValue + points > baseStatCap) {
+			throw new QuestError(
+				`Stat cannot exceed your Level ${currentLevel} maximum of ${baseStatCap}`,
+				409,
+				'STAT_CAP_REACHED'
+			);
 		}
 
 		const updateObj: Record<string, unknown> = {};
 		let remainingPoints: number;
+		let currentBoostPoints = currentStats.statBoostPoints || 0;
 		let levelStatPointsSpent = currentStats.levelStatPointsSpent || 0;
 		let availableLevelPoints = getAvailableLevelPoints(currentLevel, levelStatPointsSpent);
 
-		if (source === 'boost') {
-			const currentBoostPoints = currentStats.statBoostPoints || 0;
+		if (source === 'auto') {
+			const totalAvailable = availableLevelPoints + currentBoostPoints;
+			if (totalAvailable < points) {
+				throw new QuestError('Insufficient stat points', 409, 'INSUFFICIENT_POINTS');
+			}
+			const fromLevel = Math.min(availableLevelPoints, points);
+			const fromBoost = points - fromLevel;
+			if (fromLevel > 0) {
+				updateObj.levelStatPointsSpent = sql`${creatureStats.levelStatPointsSpent} + ${fromLevel}`;
+				levelStatPointsSpent += fromLevel;
+				availableLevelPoints -= fromLevel;
+			}
+			if (fromBoost > 0) {
+				updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${fromBoost}`;
+				currentBoostPoints -= fromBoost;
+			}
+			remainingPoints = availableLevelPoints + currentBoostPoints;
+		} else if (source === 'boost') {
 			if (currentBoostPoints < points) {
 				throw new QuestError('Insufficient stat boost points', 409, 'INSUFFICIENT_POINTS');
 			}
 			updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${points}`;
-			remainingPoints = currentBoostPoints - points;
+			currentBoostPoints -= points;
+			remainingPoints = currentBoostPoints;
 		} else {
 			if (availableLevelPoints < points) {
 				throw new QuestError('Insufficient level points', 409, 'INSUFFICIENT_POINTS');
@@ -854,7 +915,10 @@ export async function spendStatBoostPoints(
 		return {
 			success: true,
 			newStatValue: currentValue + points,
+			baseStatCap,
 			remainingPoints,
+			totalAvailablePoints: availableLevelPoints + currentBoostPoints,
+			statBoostPoints: currentBoostPoints,
 			source,
 			levelStatPointsSpent,
 			availableLevelPoints

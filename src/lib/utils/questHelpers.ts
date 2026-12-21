@@ -179,18 +179,3 @@ export function generateQuestQuestions(count = 5) {
     
     return questions;
 }
-
-/**
- * Calculate success chance based on user stat vs difficulty
- */
-export function calculateSuccessChance(userStatValue: number, difficultyThreshold: number): number {
-    const difference = userStatValue - difficultyThreshold;
-    
-    // Base 50% chance at threshold
-    // +5% per point above, -5% per point below
-    const baseChance = 50;
-    const modifier = difference * 5;
-    const chance = Math.max(10, Math.min(90, baseChance + modifier));
-    
-    return chance;
-}

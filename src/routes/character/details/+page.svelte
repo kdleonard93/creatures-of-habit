@@ -24,10 +24,10 @@
 	import {
 		calculateStatModifier,
 		calculateHealth,
-		applyRacialBonuses,
-		getClassStatModifiers,
-		getLevelStatPoints,
-		getAvailableLevelPoints
+		getEffectiveStats,
+		getBaseStatCap,
+		getAvailableLevelPoints,
+		getTotalAvailableStatPoints
 	} from '$lib/client/xp';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
@@ -36,7 +36,14 @@
 	const { data } = $props<{ data: PageData }>();
 
 	let creature = $derived(data.creature);
-	let baseStats = $derived(data.stats as CreatureStats);
+	let baseStats = $derived<CreatureStats>({
+		strength: data.stats.strength,
+		dexterity: data.stats.dexterity,
+		constitution: data.stats.constitution,
+		intelligence: data.stats.intelligence,
+		wisdom: data.stats.wisdom,
+		charisma: data.stats.charisma
+	});
 	let raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
 	let classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
 
@@ -53,41 +60,17 @@
 		})
 	);
 
-	let statsWithRace = $derived(applyRacialBonuses(baseStats, creature.race as CreatureRaceType));
-	let classModifiers = $derived(getClassStatModifiers(creature.class as CreatureClassType));
-
-	let equipmentBonuses = $derived(
-		characterEquipment.reduce(
-			(bonuses: Partial<CreatureStats>, item: EnhancedEquipment) => {
-				if (item.details?.bonuses) {
-					Object.entries(item.details.bonuses).forEach(([stat, bonus]) => {
-						const statKey = stat as keyof CreatureStats;
-						bonuses[statKey] = (bonuses[statKey] || 0) + (bonus as number);
-					});
-				}
-				return bonuses;
-			},
-			{} as Partial<CreatureStats>
+	let effectiveStats = $derived(
+		getEffectiveStats(
+			baseStats,
+			creature.race as CreatureRaceType,
+			creature.class as CreatureClassType,
+			characterEquipment.map((item) => ({
+				slot: item.slot,
+				bonuses: item.details?.bonuses
+			}))
 		)
 	);
-
-	let effectiveStats = $derived({
-		strength:
-			statsWithRace.strength + (classModifiers.strength || 0) + (equipmentBonuses.strength || 0),
-		dexterity:
-			statsWithRace.dexterity + (classModifiers.dexterity || 0) + (equipmentBonuses.dexterity || 0),
-		constitution:
-			statsWithRace.constitution +
-			(classModifiers.constitution || 0) +
-			(equipmentBonuses.constitution || 0),
-		intelligence:
-			statsWithRace.intelligence +
-			(classModifiers.intelligence || 0) +
-			(equipmentBonuses.intelligence || 0),
-		wisdom: statsWithRace.wisdom + (classModifiers.wisdom || 0) + (equipmentBonuses.wisdom || 0),
-		charisma:
-			statsWithRace.charisma + (classModifiers.charisma || 0) + (equipmentBonuses.charisma || 0)
-	});
 
 	const statModifiers = $derived(
 		Object.entries(effectiveStats).reduce(
@@ -115,10 +98,13 @@
 	);
 	const questBoostPoints = $derived(storedStats.statBoostPoints ?? 0);
 	const levelStatPointsSpent = $derived(storedStats.levelStatPointsSpent ?? 0);
-	const levelStatPointsEarned = $derived(getLevelStatPoints(creature.level));
 	const availableLevelPoints = $derived(
 		getAvailableLevelPoints(creature.level, levelStatPointsSpent)
 	);
+	const totalAvailableStatPoints = $derived(
+		getTotalAvailableStatPoints(questBoostPoints, creature.level, levelStatPointsSpent)
+	);
+	const baseStatCap = $derived(getBaseStatCap(creature.level));
 
 	const statDescriptions = {
 		strength: {
@@ -273,26 +259,27 @@
 					{/each}
 				</div>
 
-				<!-- Stat Point Pools -->
+				<!-- Unified Stat Points Summary -->
 				<div class="space-y-2.5 border-t border-border/70 pt-4">
 					<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
 						Stat Points
 					</h3>
 					<div class="flex items-center justify-between text-sm">
-						<span class="text-muted-foreground">Quest boost points</span>
+						<span class="text-muted-foreground">Available stat points</span>
 						<span class="font-mono font-semibold text-foreground tabular-nums">
-							{questBoostPoints}
+							{totalAvailableStatPoints}
 						</span>
 					</div>
-					{#if levelStatPointsEarned > 0}
-						<div class="flex items-center justify-between text-sm">
-							<span class="text-muted-foreground">Level points (level {creature.level})</span>
-							<span class="font-mono font-semibold text-foreground tabular-nums">
-								{availableLevelPoints} available of {levelStatPointsEarned}
-							</span>
-						</div>
+					<div class="flex items-center justify-between text-xs text-muted-foreground">
+						<span>Base stat cap (Level {creature.level})</span>
+						<span class="font-mono tabular-nums">{baseStatCap}</span>
+					</div>
+					{#if questBoostPoints > 0 && availableLevelPoints > 0}
+						<p class="text-xs text-muted-foreground">
+							{questBoostPoints} from quests, {availableLevelPoints} from leveling
+						</p>
 					{/if}
-					{#if questBoostPoints > 0 || availableLevelPoints > 0}
+					{#if totalAvailableStatPoints > 0}
 						<Button href="/quests" size="sm" class="mt-1 w-full">Spend stat points</Button>
 					{/if}
 				</div>

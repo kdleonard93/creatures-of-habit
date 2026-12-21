@@ -4,11 +4,14 @@ import { classDefinitions } from '$lib/data/classes';
 
 /** Shared stats rules for server and client. See Developer Runbook, "Stats and point pools". */
 
-/** Lowest value a base stat can be allocated to. */
+/** Lowest value a base stat can be allocated to at character creation. */
 export const STAT_MIN = 8;
 
-/** Highest value a base stat can reach, including boost and level points. */
-export const STAT_MAX = 15;
+/** Highest value a base stat can be allocated to during character creation. */
+export const CREATION_STAT_MAX = 15;
+
+/** Backwards-compatible alias for the character creation stat cap. */
+export const STAT_MAX = CREATION_STAT_MAX;
 
 /** Points granted at character creation to spend above the floor. */
 export const INITIAL_STAT_POINTS = 27;
@@ -18,6 +21,30 @@ export const STAT_BOOST_POINT_CAP = 20;
 
 /** Every this many levels a creature earns one allocatable stat point. */
 export const LEVEL_STAT_POINT_INTERVAL = 5;
+
+/** Bounds and per-point slope for linear-clamped stat check probability. */
+export const STAT_CHECK_MIN_CHANCE = 0.15;
+export const STAT_CHECK_MAX_CHANCE = 0.9;
+export const STAT_CHECK_STEP_PER_POINT = 0.05;
+
+export type QuestDifficulty = 'easy' | 'medium' | 'hard';
+
+/** Base difficulty thresholds anchored to quest difficulty rather than player stats. */
+export const QUEST_DIFFICULTY_BASE_THRESHOLDS: Record<QuestDifficulty, number> = {
+	easy: 10,
+	medium: 14,
+	hard: 18
+};
+
+/**
+ * Maximum value a base stat can reach at a given creature level.
+ * Creation starts capped at 15, and each level raises the base cap by +1
+ * (Level 1 = 16, Level 5 = 20, Level 20 = 35).
+ */
+export function getBaseStatCap(level: number): number {
+	const normalizedLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+	return CREATION_STAT_MAX + normalizedLevel;
+}
 
 /**
  * Creates default initial stats, all at the floor. No points are spent.
@@ -34,17 +61,25 @@ export function createInitialStats(): CreatureStats {
 }
 
 /**
- * Cost of raising a stat by one point. Always 1 under the current model.
+ * Pick only the six core creature stats so DB rows carrying metadata fields
+ * (id, creatureId, statBoostPoints, timestamps) never leak into computed objects.
  */
-export function calculateStatCost(_currentValue: number): number {
-	return 1;
+function pickCoreStats(stats: CreatureStats): CreatureStats {
+	return {
+		strength: stats.strength,
+		dexterity: stats.dexterity,
+		constitution: stats.constitution,
+		intelligence: stats.intelligence,
+		wisdom: stats.wisdom,
+		charisma: stats.charisma
+	};
 }
 
 /**
  * Total points spent on allocated stats (each point above the floor counts).
  */
 export function getTotalStatPoints(stats: CreatureStats): number {
-	return Object.values(stats).reduce((total, value) => {
+	return Object.values(pickCoreStats(stats)).reduce((total, value) => {
 		return total + Math.max(0, value - STAT_MIN);
 	}, 0);
 }
@@ -53,9 +88,8 @@ export function getTotalStatPoints(stats: CreatureStats): number {
  * Allocate a single stat point during character creation.
  *
  * Recomputes remaining points from the supplied stats each call, refuses to
- * increment past the cap or when the budget is exhausted, and refuses to
- * decrement below the floor. Returns the (possibly unchanged) stats and the
- * remaining points.
+ * increment past CREATION_STAT_MAX or when the budget is exhausted, and refuses
+ * to decrement below STAT_MIN.
  */
 export function allocateStatPoints(
 	currentStats: CreatureStats,
@@ -65,7 +99,6 @@ export function allocateStatPoints(
 	const newStats = { ...currentStats };
 	let remainingPoints = INITIAL_STAT_POINTS;
 
-	// Calculate current total point cost.
 	for (const value of Object.values(currentStats)) {
 		remainingPoints -= Math.max(0, value - STAT_MIN);
 	}
@@ -73,18 +106,18 @@ export function allocateStatPoints(
 	const currentValue = newStats[statToModify];
 	if (increment) {
 		const newValue = currentValue + 1;
-		if (newValue > STAT_MAX || remainingPoints <= 0) {
+		if (newValue > CREATION_STAT_MAX || remainingPoints <= 0) {
 			return { stats: currentStats, remainingPoints };
 		}
 		newStats[statToModify] = newValue;
-		remainingPoints -= calculateStatCost(currentValue);
+		remainingPoints -= 1;
 	} else {
 		const newValue = currentValue - 1;
 		if (newValue < STAT_MIN) {
 			return { stats: currentStats, remainingPoints };
 		}
 		newStats[statToModify] = newValue;
-		remainingPoints += calculateStatCost(newValue);
+		remainingPoints += 1;
 	}
 
 	return { stats: newStats, remainingPoints };
@@ -101,7 +134,7 @@ export function calculateStatModifier(statValue: number): number {
  * Apply race bonuses at read time. Never persisted.
  */
 export function applyRacialBonuses(stats: CreatureStats, race: CreatureRaceType): CreatureStats {
-	const newStats = { ...stats };
+	const newStats = pickCoreStats(stats);
 	const raceBonuses = raceDefinitions[race]?.statBonuses || {};
 
 	for (const [stat, bonus] of Object.entries(raceBonuses)) {
@@ -129,31 +162,24 @@ export function getClassStatModifiers(classType: CreatureClassType): Partial<Cre
 }
 
 /**
- * Effective stats with race, class, and equipment bonuses applied at read
- * time. Base stats are never written back; the effective value may exceed
- * STAT_MAX for display purposes because of a race or class bonus.
+ * Effective stats with race, class, and equipped gear bonuses applied at read
+ * time. Base stats are never written back; the effective value may exceed the
+ * base stat cap because of race, class, or equipment bonuses.
  */
 export function getEffectiveStats(
 	baseStats: CreatureStats,
 	race: CreatureRaceType,
 	classType: CreatureClassType,
-	_level: number,
 	equipment: Array<{ slot: string; bonuses?: Partial<CreatureStats> }> = []
 ): CreatureStats {
-	// Start with base stats.
-	const effectiveStats = { ...baseStats };
+	const withRace = applyRacialBonuses(pickCoreStats(baseStats), race);
 
-	// Apply racial bonuses.
-	const withRace = applyRacialBonuses(effectiveStats, race);
-
-	// Apply class modifiers.
 	const classModifiers = getClassStatModifiers(classType);
 	for (const [stat, modifier] of Object.entries(classModifiers)) {
 		const statKey = stat as keyof CreatureStats;
 		if (modifier) withRace[statKey] += modifier;
 	}
 
-	// Apply equipment bonuses.
 	for (const item of equipment) {
 		if (item.bonuses) {
 			for (const [stat, bonus] of Object.entries(item.bonuses)) {
@@ -188,10 +214,7 @@ export function calculateHealth(
 			engineer: 8
 		}[classType] || 8;
 
-	// First level gets max health.
 	const firstLevelHealth = baseHealth + constitutionModifier;
-
-	// Additional levels get an average roll plus the constitution modifier.
 	const additionalLevels = level - 1;
 	const levelUpHealth = additionalLevels * (baseHealth / 2 + 1 + constitutionModifier);
 
@@ -213,19 +236,35 @@ export function getAvailableLevelPoints(level: number, spent: number): number {
 	return Math.max(0, getLevelStatPoints(level) - spent);
 }
 
+/**
+ * Unified total spendable stat points across both quest boost points and
+ * leveling points.
+ */
+export function getTotalAvailableStatPoints(
+	boostPoints: number,
+	level: number,
+	levelSpent: number
+): number {
+	return Math.max(0, boostPoints) + getAvailableLevelPoints(level, levelSpent);
+}
+
+/**
+ * Base stat-check difficulty threshold for a quest difficulty tier.
+ */
+export function getQuestDifficultyBaseThreshold(difficulty: QuestDifficulty): number {
+	return QUEST_DIFFICULTY_BASE_THRESHOLDS[difficulty] ?? QUEST_DIFFICULTY_BASE_THRESHOLDS.medium;
+}
+
 function clamp(value: number, min: number, max: number): number {
 	return Math.min(max, Math.max(min, value));
 }
 
 /**
- * Probability that a stat check succeeds: `stat / (stat + threshold)`, clamped
- * to [0.1, 0.9]. A stat equal to the threshold gives 50 percent. The same
- * function is intended to drive boss battles later.
+ * Probability that a stat check succeeds: linear-clamped at 50% when stat
+ * equals threshold, changing by +/-5% per point difference, clamped to
+ * [0.15, 0.90]. Designed for quests and future boss battles.
  */
 export function calculateStatCheckChance(statValue: number, threshold: number): number {
-	const denominator = statValue + threshold;
-	if (denominator <= 0) {
-		return 0.1;
-	}
-	return clamp(statValue / denominator, 0.1, 0.9);
+	const raw = 0.5 + (statValue - threshold) * STAT_CHECK_STEP_PER_POINT;
+	return clamp(raw, STAT_CHECK_MIN_CHANCE, STAT_CHECK_MAX_CHANCE);
 }

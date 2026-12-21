@@ -12,7 +12,7 @@ const userStats = {
 };
 
 describe('QuestQuestion (rendered)', () => {
-	it('renders the capitalized stat label when requiredStat is present', () => {
+	it('renders the capitalized stat label and linear-clamped success chance', () => {
 		render(QuestQuestion, {
 			props: {
 				question: {
@@ -21,7 +21,7 @@ describe('QuestQuestion (rendered)', () => {
 					choiceA: 'Charge it',
 					choiceB: 'Sneak around',
 					requiredStat: 'strength',
-					difficultyThreshold: 20,
+					difficultyThreshold: 14,
 					order: 1
 				},
 				userStats,
@@ -32,30 +32,29 @@ describe('QuestQuestion (rendered)', () => {
 		});
 
 		expect(screen.getByText('Question 1 of 5')).toBeInTheDocument();
-		// "Strength" with a capital S only comes from the derived statLabel badge.
 		expect(screen.getByText(/Strength/)).toBeInTheDocument();
-		// calculateStatCheckChance(10, 20) = 10 / 30 = 33.3% -> ~33%.
+		// calculateStatCheckChance(10, 14) = 0.5 + (-4 * 0.05) = 0.30 -> ~30%.
 		expect(
-			screen.getByText(/Your strength: 10 \| Success chance: ~33%/)
+			screen.getByText(/Your strength: 10 \| Success chance: ~30%/)
 		).toBeInTheDocument();
 	});
 
-	it('displays 50% when stat equals threshold and prefers baseStats to match server rolls', () => {
+	it('uses effective stats (matching server rolls) rather than lower baseStats', () => {
 		render(QuestQuestion, {
 			props: {
 				question: {
-					id: 'q-match',
+					id: 'q-effective',
 					questionText: 'Lift the gate.',
 					choiceA: 'Heave',
 					choiceB: 'Wait',
 					requiredStat: 'strength',
-					difficultyThreshold: 10,
+					difficultyThreshold: 14,
 					order: 1
 				},
 				userStats: {
 					...userStats,
-					strength: 14,
-					baseStats: { ...userStats, strength: 10 }
+					strength: 18,
+					baseStats: { ...userStats, strength: 14 }
 				},
 				questionNumber: 1,
 				totalQuestions: 5,
@@ -63,8 +62,9 @@ describe('QuestQuestion (rendered)', () => {
 			}
 		});
 
+		// Effective strength 18 vs threshold 14 -> 50% + 4 * 5% = 70%.
 		expect(
-			screen.getByText(/Your strength: 10 \| Success chance: ~50%/)
+			screen.getByText(/Your strength: 18 \| Success chance: ~70%/)
 		).toBeInTheDocument();
 	});
 
@@ -77,7 +77,7 @@ describe('QuestQuestion (rendered)', () => {
 						questionText: 'An odd riddle appears.',
 						choiceA: 'Answer',
 						choiceB: 'Ignore',
-						difficultyThreshold: 20,
+						difficultyThreshold: 14,
 						order: 2
 					} as never,
 					userStats,
@@ -102,7 +102,7 @@ describe('QuestQuestion (rendered)', () => {
 					choiceA: 'Left door',
 					choiceB: 'Right door',
 					requiredStat: 'wisdom',
-					difficultyThreshold: 15,
+					difficultyThreshold: 14,
 					order: 1
 				},
 				userStats,
