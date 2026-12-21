@@ -7,7 +7,6 @@ import { contacts } from '$lib/server/db/schema';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { z } from 'zod';
 import { captureServerException } from '$lib/server/observability';
-import { formatSqliteTimestamp } from '$lib/utils/date';
 import { logger } from '$lib/utils/logger';
 
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
@@ -58,12 +57,13 @@ export const actions = {
 
 		try {
 			// Persist to DB first so transient email outages never drop user messages.
+			// Use ISO timestamps to stay chronologically sortable with existing rows.
 			await db.insert(contacts).values({
 				name,
 				email,
 				message,
 				status: 'new',
-				createdAt: formatSqliteTimestamp()
+				createdAt: new Date().toISOString()
 			});
 		} catch (error) {
 			logger.error('Failed to store contact submission', {

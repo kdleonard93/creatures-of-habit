@@ -6,7 +6,7 @@ import { initializeScheduler } from '$lib/server/tasks/scheduler';
 import { logger } from '$lib/utils/logger';
 import { applySecurityHeaders, setSecurityHeaders } from '$lib/server/securityHeaders';
 import { getVerificationGate } from '$lib/server/verification';
-import { captureServerException } from '$lib/server/observability';
+import { captureServerException, sanitizePathname } from '$lib/server/observability';
 import { isPostHogProxyPath, proxyToPostHog } from '$lib/server/posthogProxy';
 import { randomBytes } from 'node:crypto';
 
@@ -101,7 +101,8 @@ export const handleError: HandleServerError = async ({ error, status, event }) =
 
 	logger.error('Unhandled server error', {
 		status,
-		pathname: event.url.pathname,
+		route: event.route?.id ?? undefined,
+		pathname: sanitizePathname(event.url.pathname, event.route?.id),
 		error: error instanceof Error ? error.stack ?? error.message : String(error)
 	});
 	captureServerException(error, { status_code: status, source: 'handleError' }, event);

@@ -89,7 +89,7 @@ export const actions = {
 				return fail(400, { message: 'Invalid or expired token' });
 			}
 
-			if (event.cookies.get(auth.sessionCookieName)) {
+			if (event.locals.user?.id === user.id) {
 				auth.deleteSessionTokenCookie(event);
 			}
 		} catch (err) {

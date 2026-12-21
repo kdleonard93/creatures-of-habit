@@ -3,7 +3,7 @@ import { error } from '@sveltejs/kit';
 import { dev } from '$app/environment';
 import { isIP } from 'node:net';
 import type { Cache } from '$lib/types';
-import { MemoryCache } from './cache/MemoryCache';
+import { CacheFullError, MemoryCache } from './cache/MemoryCache';
 
 interface RateLimitEntry {
 	count: number;
@@ -11,8 +11,9 @@ interface RateLimitEntry {
 }
 
 // Per-process in-memory store; swap via the `Cache` parameter when scaling past one instance.
+// Reject new entries when full of live counters so exhausted security budgets cannot be evicted.
 // See Developer Runbook, "In-memory rate limiter and Cache interface".
-const defaultCache: Cache = new MemoryCache();
+const defaultCache: Cache = new MemoryCache(5 * 60 * 1000, 10_000, { onFull: 'reject' });
 
 // Export for testing purposes
 export function clearRateLimitStore(): void {
@@ -56,9 +57,16 @@ export async function rateLimit(
 
 	if (!entry || now > entry.resetTime) {
 		const resetTime = now + windowMs;
-        entry = { count: 1, resetTime };
-        // Set with TTL equal to the window
-		await cache.set(key, entry, windowMs);
+		entry = { count: 1, resetTime };
+		try {
+			// Set with TTL equal to the window
+			await cache.set(key, entry, windowMs);
+		} catch (err) {
+			if (err instanceof CacheFullError) {
+				throw error(statusCode, message);
+			}
+			throw err;
+		}
 		setRateLimitHeaders(event, maxRequests, maxRequests - 1, resetTime);
 		return;
 	}
@@ -115,17 +123,18 @@ function setRateLimitHeaders(
 export function getClientIP(event: RequestEvent): string {
 	const trustProxy = process.env.TRUST_PROXY === 'true';
 	if (trustProxy) {
-		const forwarded = event.request.headers.get('x-forwarded-for');
-		if (forwarded) {
-			// Read the rightmost valid IP appended by the trusted proxy hop so
-			// attacker-supplied leftmost X-Forwarded-For entries cannot bypass limits.
-			const parts = forwarded.split(',').map((part) => part.trim()).filter(Boolean);
-			for (let i = parts.length - 1; i >= 0; i--) {
-				if (isIP(parts[i])) return parts[i];
-			}
-		}
+		// Prefer the edge-set X-Real-IP header on Railway so visitors sharing an
+		// edge hop do not collapse onto a single rate-limit key.
 		const realIP = event.request.headers.get('x-real-ip')?.trim();
 		if (realIP && isIP(realIP)) return realIP;
+
+		const forwarded = event.request.headers.get('x-forwarded-for');
+		if (forwarded) {
+			const parts = forwarded.split(',').map((part) => part.trim()).filter(Boolean);
+			for (const part of parts) {
+				if (isIP(part)) return part;
+			}
+		}
 	}
 	return event.getClientAddress();
 }
