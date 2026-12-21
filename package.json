@@ -1,6 +1,6 @@
 {
 	"name": "creatures-of-habit",
-	"version": "0.0.1",
+	"version": "0.1.0",
 	"type": "module",
 	"packageManager": "pnpm@10.28.2",
 	"scripts": {
@@ -21,6 +21,7 @@
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
+		"db:migrate:staging": "DB_TARGET=staging drizzle-kit migrate",
 		"db:migrate:remote": "DB_TARGET=remote drizzle-kit migrate",
 		"db:check-drift": "tsx scripts/check-schema-drift.ts",
 		"db:apply-additive": "tsx scripts/apply-additive-schema.ts",
@@ -32,9 +33,11 @@
 		"db:pull": "drizzle-kit pull",
 		"db:seed:quests": "tsx scripts/seed-quests.ts",
 		"db:check": "drizzle-kit check",
+		"db:check:staging": "DB_TARGET=staging drizzle-kit check",
 		"db:check:remote": "DB_TARGET=remote drizzle-kit check",
 		"db:up": "drizzle-kit up",
 		"db:studio": "lsof -ti:4983 | xargs kill -9 2>/dev/null || true && drizzle-kit studio",
+		"db:studio:staging": "lsof -ti:4983 | xargs kill -9 2>/dev/null || true && DB_TARGET=staging drizzle-kit studio",
 		"db:studio:remote": "lsof -ti:4983 | xargs kill -9 2>/dev/null || true && DB_TARGET=remote drizzle-kit studio",
 		"db:local": "turso dev --db-file local.db",
 		"format": "biome format --write .",
@@ -42,7 +45,8 @@
 		"lint": "biome lint .",
 		"lint:fix": "biome lint --write .",
 		"prepare": "husky",
-		"icons:subset": "tsx scripts/build-icon-subset.ts"
+		"icons:subset": "tsx scripts/build-icon-subset.ts",
+		"release:pr": "tsx scripts/open-release-pr.ts"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "1.9.4",

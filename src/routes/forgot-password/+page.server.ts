@@ -9,6 +9,7 @@ import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { buildPasswordResetUrl } from '$lib/utils/url';
 import { escapeHtml } from '$lib/utils/html';
 import { captureServerException } from '$lib/server/observability';
+import { EMAIL_COLORS, renderEmailLayout } from '$lib/server/services/email/emailLayout';
 
 const resendToken = process.env.RESEND_API_KEY;
 const SENDER_EMAIL = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
@@ -45,22 +46,37 @@ export const actions = {
     if (resend) {
       try {
         const safeUsername = escapeHtml(user.username);
-        const safeResetLink = escapeHtml(resetLink);
         const { error } = await resend.emails.send({
           from: `${APP_NAME} <${SENDER_EMAIL}>`,
           to: user.email,
           subject: `Password Reset - ${APP_NAME}`,
-          html: `
-            <h2>Password Reset</h2>
-            <p>Hello ${safeUsername},</p>
-            <p>You requested a password reset for your Creatures of Habit account.</p>
-            <p><strong>Security Notice:</strong> If you did not request this password reset, please ignore this email and consider changing your password immediately.</p>
-            <p>Click the link below to reset your password:</p>
-            <p><a href="${safeResetLink}" style="background-color: #007bff; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block;">Reset Password</a></p>
-            <p>If you didn't request this, you can safely ignore this email.</p>
-            <p><strong>Important:</strong> This link will expire in 1 hour for your security.</p>
-            <p>Link: ${safeResetLink}</p>
-          `
+          html: renderEmailLayout({
+            title: `Password Reset - ${APP_NAME}`,
+            preheader: `Reset your ${APP_NAME} password. This link expires in 1 hour.`,
+            eyebrow: 'Account Recovery',
+            heading: 'Reset your password',
+            bodyHtml: `
+              <p style="margin: 0 0 14px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Hello ${safeUsername}, we received a request to reset the password for your ${APP_NAME} account.
+              </p>
+              <p style="margin: 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+                Use the button below to choose a new password.
+              </p>
+            `,
+            cta: {
+              label: 'Reset Password',
+              url: resetLink,
+              showFallbackLink: true
+            },
+            footnoteHtml: `
+              <p style="margin: 0 0 8px 0;">
+                <strong style="color: ${EMAIL_COLORS.text};">This link expires in 1 hour</strong> for your security.
+              </p>
+              <p style="margin: 0;">
+                If you did not request a password reset, you can safely ignore this email.
+              </p>
+            `
+          })
         });
         if (error) {
           // Resend resolves with an error object instead of throwing. Log and report it,

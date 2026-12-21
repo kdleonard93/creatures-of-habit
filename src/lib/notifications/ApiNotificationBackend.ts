@@ -31,7 +31,11 @@ export class ApiNotificationBackend implements NotificationBackend {
                 })
             });
             if (!res.ok) {
-                throw new Error('Failed to send email notification');
+                const payload = await res.json().catch(() => null) as { reason?: string } | null;
+                if (res.status === 400 && payload?.reason === 'Notification disabled by user preferences') {
+                    return;
+                }
+                throw new Error(payload?.reason || 'Failed to send email notification');
             }
         } catch (error) {
             console.error('Failed to send email notification:', error);

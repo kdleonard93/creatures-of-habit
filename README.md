@@ -105,11 +105,13 @@ pnpm icons:subset        # Rebuild bundled 18-icon subset from scripts/build-ico
    pnpm db:migrate
    pnpm test
    ```
-4. For production (deploys do **not** run migrations automatically), snapshot first, then migrate explicitly:
+4. For production (deploys do **not** run migrations automatically), pull the merged `master` commit locally first so `migrations/` has the release SQL, run the preflight drift check, snapshot, migrate, and confirm no drift:
    ```bash
-   pnpm db:backup --remote
+   git checkout master && git pull --ff-only origin master
    pnpm db:check-drift --remote
+   pnpm db:backup --remote
    pnpm db:migrate:remote
+   pnpm db:check-drift --remote
    ```
 
 Useful admin & DB scripts:

@@ -5,6 +5,7 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
+	import { notificationManager, removeSavedReminder } from '$lib/notifications/NotificationManager';
 
 	const { data } = $props<{ data: PageData }>();
 
@@ -29,6 +30,8 @@
 				throw new Error('Failed to delete habit');
 			}
 
+			notificationManager.clearNotification(`habit-reminder-${target.id}`);
+			removeSavedReminder(target.id);
 			toast.success(`${target.title} permanently deleted`);
 			pendingPermanentDelete = null;
 			await invalidateAll();

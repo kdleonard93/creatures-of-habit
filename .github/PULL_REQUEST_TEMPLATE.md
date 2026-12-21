@@ -1,12 +1,9 @@
 ## Summary
 
-<!-- Describe what changed and why in plain English. -->
-
 Fixes #
 
 ## Release Notes
 
-<!-- Group user-facing or operational changes for SemVer GitHub Releases (delete unused sections). -->
 
 ### Server / API
 -

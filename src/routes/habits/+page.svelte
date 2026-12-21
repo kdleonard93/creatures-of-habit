@@ -7,6 +7,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { CirclePlus, FolderCheck, Search, X } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
+	import { notificationManager } from '$lib/notifications/NotificationManager';
 	import {
 		sortHabitsForDisplay,
 		filterHabits,
@@ -81,6 +82,9 @@
 				throw new Error('Failed to delete habit');
 			}
 
+			// Cancel any active timer while archived, but preserve localStorage so restoring
+			// the habit from Deleted Habits brings its reminder back.
+			notificationManager.clearNotification(`habit-reminder-${target.id}`);
 			toast.success(`${target.title} moved to deleted habits`);
 			pendingDelete = null;
 			await invalidateAll();
