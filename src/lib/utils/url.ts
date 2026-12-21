@@ -1,33 +1,39 @@
 /**
- * Server-side URL utilities for safe canonical URL construction
+ * Server-side URL utilities for safe canonical URL construction.
  */
 
-/**
- * Gets the canonical base URL from environment or falls back to safe default
- * This prevents Host header injection attacks by using a configured canonical URL
- */
-export function getCanonicalBaseUrl(): string {
-	// Try to get from environment first
-	const canonicalUrl = process.env.CANONICAL_BASE_URL;
-	
-	if (canonicalUrl) {
-		// Remove trailing slash to ensure consistent URL construction
-		return canonicalUrl.replace(/\/$/, '');
+function normalizeBaseUrl(rawUrl: string): string {
+	const trimmed = rawUrl.trim().replace(/\/+$/, '');
+	if (/^https?:\/\//i.test(trimmed)) {
+		return trimmed;
 	}
-	
-	// Safe fallback for development/testing
-	// In production, CANONICAL_BASE_URL should always be set
-	const devPort = process.env.VITE_DEV_PORT || '5175';
-	const fallback = process.env.NODE_ENV === 'production' 
-		? 'https://creatures-of-habit-production.up.railway.app'
-		: `http://localhost:${devPort}`;
-	
-	return fallback.replace(/\/$/, '');
+	const isLocalHost = /^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(trimmed);
+	return `${isLocalHost ? 'http' : 'https'}://${trimmed}`;
 }
 
 /**
- * Constructs a password reset URL safely using canonical base URL
- * @param token - The password reset token (will be URL encoded)
+ * Returns the canonical origin from `CANONICAL_BASE_URL` (auto-prepending
+ * `https://` when a bare hostname like a Railway domain is configured), or a
+ * safe environment fallback. Prevents Host header injection.
+ */
+export function getCanonicalBaseUrl(): string {
+	const canonicalUrl = process.env.CANONICAL_BASE_URL?.trim();
+
+	if (canonicalUrl) {
+		return normalizeBaseUrl(canonicalUrl);
+	}
+
+	const devPort = process.env.VITE_DEV_PORT || '5175';
+	const fallback =
+		process.env.NODE_ENV === 'production'
+			? 'https://creatures-of-habit-production.up.railway.app'
+			: `http://localhost:${devPort}`;
+
+	return normalizeBaseUrl(fallback);
+}
+
+/**
+ * Constructs a password reset URL safely using the canonical base URL.
  */
 export function buildPasswordResetUrl(token: string): string {
 	const baseUrl = getCanonicalBaseUrl();
@@ -35,8 +41,7 @@ export function buildPasswordResetUrl(token: string): string {
 }
 
 /**
- * Constructs an email verification URL safely using canonical base URL
- * @param token - The email verification token (will be URL encoded)
+ * Constructs an email verification URL safely using the canonical base URL.
  */
 export function buildEmailVerificationUrl(token: string): string {
 	const baseUrl = getCanonicalBaseUrl();

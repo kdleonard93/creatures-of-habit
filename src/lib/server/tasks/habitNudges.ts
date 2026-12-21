@@ -21,6 +21,7 @@ import {
 	getStaleHabitsForUser
 } from '$lib/server/services/staleHabitService';
 import { ResendEmailProvider } from '$lib/server/services/email/ResendEmailProvider';
+import { EMAIL_COLORS, renderEmailLayout } from '$lib/server/services/email/emailLayout';
 import { sanitizeEmailSubject } from '$lib/server/services/emailVerificationService';
 import type { EmailProvider } from '$lib/types';
 
@@ -68,57 +69,52 @@ export function createHabitNudgeDigestHtml(params: {
 	const safeCreature = escapeHtml(params.creatureName);
 	const baseUrl = getCanonicalBaseUrl();
 	const dashboardUrl = `${baseUrl}/dashboard`;
-	const settingsUrl = `${baseUrl}/settings`;
+	const settingsUrl = escapeHtml(`${baseUrl}/settings`);
 
 	const itemsHtml = params.nudges
 		.map(
 			(nudge) => `
-			<div style="background-color: #1F2937; border: 1px solid #374151; border-radius: 10px; padding: 16px; margin-bottom: 14px;">
-				<p style="color: #F59E0B; font-size: 15px; font-weight: 700; margin: 0 0 6px 0;">
-					${escapeHtml(nudge.title)}
-				</p>
-				<p style="color: #E5E7EB; font-size: 14px; line-height: 1.6; margin: 0;">
-					${escapeHtml(nudge.body)}
-				</p>
-			</div>`
+			<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 12px;">
+				<tr>
+					<td style="background-color: ${EMAIL_COLORS.surfaceBg}; border: 1px solid ${EMAIL_COLORS.border}; border-left: 3px solid ${EMAIL_COLORS.primary}; border-radius: 10px; padding: 14px 16px;">
+						<p style="margin: 0 0 6px 0; color: ${EMAIL_COLORS.primary}; font-size: 14px; font-weight: 700;">
+							${escapeHtml(nudge.title)}
+						</p>
+						<p style="margin: 0; color: ${EMAIL_COLORS.body}; font-size: 14px; line-height: 1.6;">
+							${escapeHtml(nudge.body)}
+						</p>
+					</td>
+				</tr>
+			</table>`
 		)
 		.join('');
 
-	return `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-	<meta charset="UTF-8" />
-	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<title>Habit Check-In - ${APP_NAME}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #0F172A; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-	<div style="max-width: 600px; margin: 0 auto; background-color: #111827;">
-		<div style="background: linear-gradient(135deg, #D97706 0%, #92400E 100%); padding: 32px 24px; text-align: center;">
-			<h1 style="color: #FFFFFF; font-size: 24px; margin: 0;">${APP_NAME}</h1>
-			<p style="color: #FEF3C7; font-size: 14px; margin: 8px 0 0 0;">A friendly nudge from ${safeCreature}</p>
-		</div>
-		<div style="padding: 28px 24px;">
-			<p style="color: #F9FAFB; font-size: 16px; margin: 0 0 16px 0;">
+	return renderEmailLayout({
+		title: `Habit Check-In - ${APP_NAME}`,
+		preheader: `${params.creatureName} noticed a few habits waiting for a comeback.`,
+		eyebrow: 'Daily Check-In',
+		heading: `A friendly nudge from ${params.creatureName}`,
+		bodyHtml: `
+			<p style="margin: 0 0 12px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.6;">
 				Hey ${safeUsername},
 			</p>
-			<p style="color: #D1D5DB; font-size: 14px; line-height: 1.6; margin: 0 0 20px 0;">
+			<p style="margin: 0 0 18px 0; color: ${EMAIL_COLORS.body}; font-size: 14px; line-height: 1.6;">
 				${safeCreature} noticed a few habits waiting for a comeback:
 			</p>
 			${itemsHtml}
-			<div style="text-align: center; margin: 28px 0 16px 0;">
-				<a href="${dashboardUrl}" style="display: inline-block; background-color: #D97706; color: #FFFFFF; text-decoration: none; font-weight: 700; font-size: 15px; padding: 12px 28px; border-radius: 8px;">
-					Open Your Dashboard
-				</a>
-			</div>
-			<p style="color: #9CA3AF; font-size: 12px; line-height: 1.5; text-align: center; margin: 24px 0 0 0;">
+		`,
+		cta: {
+			label: 'Open Your Dashboard',
+			url: dashboardUrl,
+			showFallbackLink: false
+		},
+		footnoteHtml: `
+			<p style="margin: 0;">
 				Manage your email or reminder preferences anytime in
-				<a href="${settingsUrl}" style="color: #F59E0B;">Account Settings</a>.
+				<a href="${settingsUrl}" target="_blank" rel="noopener noreferrer" style="color: ${EMAIL_COLORS.primary}; text-decoration: underline;">Account Settings</a>.
 			</p>
-		</div>
-	</div>
-</body>
-</html>`.trim();
+		`
+	});
 }
 
 /**

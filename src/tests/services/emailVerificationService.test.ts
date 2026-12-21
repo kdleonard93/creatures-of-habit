@@ -214,4 +214,28 @@ describe('HTML Escaping Security - Template Testing', () => {
 		expect(html).toContain('verify-email');
 		expect(html).toContain('abc123def456');
 	});
+
+	it('renders an absolute https logo, clickable CTA, and Guildhall palette colors even with bare CANONICAL_BASE_URL', () => {
+		const prev = process.env.CANONICAL_BASE_URL;
+		process.env.CANONICAL_BASE_URL = 'creatures-of-habit-staging.up.railway.app';
+		try {
+			const html = createVerificationEmailTemplate(
+				'testuser',
+				'https://creatures-of-habit-staging.up.railway.app/verify-email/tok123'
+			);
+			expect(html).toContain(
+				'src="https://creatures-of-habit-staging.up.railway.app/logo.png"'
+			);
+			expect(html).toContain('width="56" height="56"');
+			expect(html).toContain(
+				'href="https://creatures-of-habit-staging.up.railway.app/verify-email/tok123"'
+			);
+			expect(html).toContain('#0A0D14');
+			expect(html).toContain('#E2A84B');
+			expect(html).not.toContain('#1424b8ff');
+		} finally {
+			if (prev === undefined) delete process.env.CANONICAL_BASE_URL;
+			else process.env.CANONICAL_BASE_URL = prev;
+		}
+	});
 });

@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { getCanonicalBaseUrl, buildPasswordResetUrl } from '../../lib/utils/url';
+import {
+	getCanonicalBaseUrl,
+	buildPasswordResetUrl,
+	buildEmailVerificationUrl
+} from '../../lib/utils/url';
 
 describe('URL Utilities', () => {
 	const originalEnv = process.env;
@@ -23,6 +27,19 @@ describe('URL Utilities', () => {
 		it('should remove trailing slash from CANONICAL_BASE_URL', () => {
 			process.env.CANONICAL_BASE_URL = 'https://example.com/';
 			expect(getCanonicalBaseUrl()).toBe('https://example.com');
+		});
+
+		it('should prepend https:// when CANONICAL_BASE_URL omits the scheme (e.g. Railway domain)', () => {
+			process.env.CANONICAL_BASE_URL = '  creatures-of-habit-staging.up.railway.app/  ';
+			expect(getCanonicalBaseUrl()).toBe('https://creatures-of-habit-staging.up.railway.app');
+			expect(buildEmailVerificationUrl('tok123')).toBe(
+				'https://creatures-of-habit-staging.up.railway.app/verify-email/tok123'
+			);
+		});
+
+		it('should prepend http:// when CANONICAL_BASE_URL is bare localhost', () => {
+			process.env.CANONICAL_BASE_URL = 'localhost:5175';
+			expect(getCanonicalBaseUrl()).toBe('http://localhost:5175');
 		});
 
 		it('should return production fallback when NODE_ENV is production and no CANONICAL_BASE_URL', () => {

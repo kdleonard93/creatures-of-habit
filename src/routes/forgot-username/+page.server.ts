@@ -4,6 +4,8 @@ import { db } from '$lib/server/db';
 import * as table from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { ResendEmailProvider } from '$lib/server/services/email/ResendEmailProvider';
+import { EMAIL_COLORS, renderEmailLayout } from '$lib/server/services/email/emailLayout';
+import { getCanonicalBaseUrl } from '$lib/utils/url';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { escapeHtml } from '$lib/utils/html';
 import { captureServerException } from '$lib/server/observability';
@@ -64,18 +66,41 @@ export const actions = {
     // but still return generic success (matching forgot-password) so a Resend
     // outage cannot be used as an account enumeration oracle.
     const safeUsername = escapeHtml(user.username);
+    const loginUrl = `${getCanonicalBaseUrl()}/login`;
     const result = await emailProvider.sendEmail({
       from: `${APP_NAME} <${SENDER_EMAIL}>`,
       to: sanitizedEmail,
       subject: `Your Username - ${APP_NAME}`,
-      html: `
-        <h2>Your Username</h2>
-        <p>Hello,</p>
-        <p>Your username for Creatures of Habit is: <strong>${safeUsername}</strong></p>
-        <p><strong>Security Notice:</strong> If you did not request this information, someone may be trying to access your account. Please secure your account immediately.</p>
-        <p>If you didn't request this information, you can safely ignore this email.</p>
-        <p>Thank you for using Creatures of Habit!</p>
-      `
+      html: renderEmailLayout({
+        title: `Your Username - ${APP_NAME}`,
+        preheader: `Here is your ${APP_NAME} username.`,
+        eyebrow: 'Account Recovery',
+        heading: 'Your username',
+        bodyHtml: `
+          <p style="margin: 0 0 16px 0; color: ${EMAIL_COLORS.body}; font-size: 15px; line-height: 1.65;">
+            You requested a reminder of your ${APP_NAME} username:
+          </p>
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 16px 0;">
+            <tr>
+              <td align="center" style="background-color: ${EMAIL_COLORS.surfaceBg}; border: 1px solid ${EMAIL_COLORS.border}; border-radius: 10px; padding: 16px;">
+                <p style="margin: 0; color: ${EMAIL_COLORS.primary}; font-size: 18px; font-weight: 700; letter-spacing: 0.02em;">
+                  ${safeUsername}
+                </p>
+              </td>
+            </tr>
+          </table>
+        `,
+        cta: {
+          label: 'Sign In',
+          url: loginUrl,
+          showFallbackLink: false
+        },
+        footnoteHtml: `
+          <p style="margin: 0;">
+            If you did not request this email, you can safely ignore it.
+          </p>
+        `
+      })
     });
 
     if (!result.success) {
