@@ -10,7 +10,6 @@
 	import { Badge, type Variant as BadgeVariant } from '$lib/components/ui/badge';
 	import { Progress } from '$lib/components/ui/progress';
 	import { STAT_BOOST_POINT_CAP } from '$lib/shared/stats';
-	import QuestTimer from './QuestTimer.svelte';
 
 	interface QuestData {
 		id: string;
@@ -25,17 +24,18 @@
 		statChecksPassed?: number;
 		expRewardBase: number;
 		expRewardBonus: number;
-		activatedAt?: string;
-		completedAt?: string;
 	}
 
-	const { quest, onActivate, onContinue } = $props<{
+	const { quest, onActivate, onContinue, activating = false } = $props<{
 		quest: QuestData;
 		onActivate?: () => void;
 		onContinue?: () => void;
+		activating?: boolean;
 	}>();
 
-	const progressPercentage = $derived((quest.currentQuestion / quest.totalQuestions) * 100);
+	const progressPercentage = $derived(
+		quest.totalQuestions > 0 ? (quest.currentQuestion / quest.totalQuestions) * 100 : 0
+	);
 	const isCompleted = $derived(quest.status === 'completed');
 	const isActive = $derived(quest.status === 'active');
 	const isAvailable = $derived(quest.status === 'available');
@@ -50,19 +50,15 @@
 					: 'hard'
 	);
 
-	function getDifficultyVariant(difficulty: 'easy' | 'medium' | 'hard'): BadgeVariant {
-		return difficulty;
-	}
-
 	function getDifficultyText(difficulty: 'easy' | 'medium' | 'hard'): string {
 		if (difficulty === 'easy') return 'Easy';
 		if (difficulty === 'medium') return 'Medium';
 		return 'Hard';
 	}
 
+	const statChecksPassed = $derived(quest.statChecksPassed ?? 0);
 	const earnedStatBoostPoints = $derived(
-		(quest.correctAnswers >= 3 ? 1 : 0) +
-			((quest.statChecksPassed ?? 0) >= quest.totalQuestions ? 1 : 0)
+		(quest.correctAnswers >= 3 ? 1 : 0) + (statChecksPassed >= quest.totalQuestions ? 1 : 0)
 	);
 </script>
 
@@ -78,7 +74,7 @@
 					{:else if isCompleted}
 						<Badge variant="success">Completed</Badge>
 					{/if}
-					<Badge variant={getDifficultyVariant(resolvedDifficulty)}>
+					<Badge variant={resolvedDifficulty as BadgeVariant}>
 						{getDifficultyText(resolvedDifficulty)}
 					</Badge>
 				</div>
@@ -95,12 +91,6 @@
 		>
 			{quest.narrative}
 		</div>
-
-		{#if isCompleted}
-			<div class="border-t border-border/70 pt-3">
-				<QuestTimer />
-			</div>
-		{/if}
 
 		<!-- Progress Bar (for active quests) -->
 		{#if isActive}
@@ -123,6 +113,10 @@
 					<Badge variant="success">Completed</Badge>
 					<span class="font-mono text-sm font-medium text-foreground tabular-nums">
 						{quest.correctAnswers}/{quest.totalQuestions} correct
+					</span>
+					<span class="text-muted-foreground">·</span>
+					<span class="font-mono text-sm font-medium text-foreground tabular-nums">
+						{statChecksPassed}/{quest.totalQuestions} stat checks passed
 					</span>
 				</div>
 				<div class="space-y-1 text-sm">
@@ -168,7 +162,9 @@
 		<!-- Action Buttons -->
 		<div class="flex gap-2 pt-1">
 			{#if isAvailable && onActivate}
-				<Button onclick={onActivate} size="lg" class="flex-1">Start Quest</Button>
+				<Button onclick={onActivate} disabled={activating} size="lg" class="flex-1">
+					{activating ? 'Starting...' : 'Start Quest'}
+				</Button>
 			{:else if isActive && onContinue}
 				<Button onclick={onContinue} size="lg" class="flex-1">Continue Quest</Button>
 			{:else if isCompleted}

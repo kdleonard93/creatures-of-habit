@@ -130,6 +130,9 @@
 				} catch {
 					// Keep the default message when the body is not JSON.
 				}
+				if (response.status === 409) {
+					await onBoosted?.();
+				}
 				throw new Error(message);
 			}
 

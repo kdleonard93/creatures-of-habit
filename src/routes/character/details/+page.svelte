@@ -28,15 +28,17 @@
 		getBaseStatCap,
 		getAvailableLevelPoints,
 		getTotalAvailableStatPoints
-	} from '$lib/client/xp';
+	} from '$lib/shared/stats';
+	import { getLevelFromXp } from '$lib/shared/xp/calculations';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
 	import { Swords, Sword, Brain, Heart, Clover, Wand, Target } from '@lucide/svelte';
 
 	const { data } = $props<{ data: PageData }>();
 
-	let creature = $derived(data.creature);
-	let baseStats = $derived<CreatureStats>({
+	const creature = $derived(data.creature);
+	const creatureLevel = $derived(creature.level ?? getLevelFromXp(creature.experience));
+	const baseStats = $derived<CreatureStats>({
 		strength: data.stats.strength,
 		dexterity: data.stats.dexterity,
 		constitution: data.stats.constitution,
@@ -44,12 +46,12 @@
 		wisdom: data.stats.wisdom,
 		charisma: data.stats.charisma
 	});
-	let raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
-	let classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
+	const raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
+	const classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
 
-	let equipmentData = $derived((data.equipment as EquipmentRecord[]) || []);
+	const equipmentData = $derived((data.equipment as EquipmentRecord[]) || []);
 
-	let characterEquipment = $derived(
+	const characterEquipment = $derived(
 		equipmentData.map((item): EnhancedEquipment => {
 			const details = equipmentDefinitions[item.itemId];
 			return {
@@ -60,7 +62,7 @@
 		})
 	);
 
-	let effectiveStats = $derived(
+	const effectiveStats = $derived(
 		getEffectiveStats(
 			baseStats,
 			creature.race as CreatureRaceType,
@@ -85,7 +87,7 @@
 	const health = $derived(
 		calculateHealth(
 			effectiveStats.constitution,
-			creature.level,
+			creatureLevel,
 			creature.class as CreatureClassType
 		)
 	);
@@ -99,12 +101,12 @@
 	const questBoostPoints = $derived(storedStats.statBoostPoints ?? 0);
 	const levelStatPointsSpent = $derived(storedStats.levelStatPointsSpent ?? 0);
 	const availableLevelPoints = $derived(
-		getAvailableLevelPoints(creature.level, levelStatPointsSpent)
+		getAvailableLevelPoints(creatureLevel, levelStatPointsSpent)
 	);
 	const totalAvailableStatPoints = $derived(
-		getTotalAvailableStatPoints(questBoostPoints, creature.level, levelStatPointsSpent)
+		getTotalAvailableStatPoints(questBoostPoints, creatureLevel, levelStatPointsSpent)
 	);
-	const baseStatCap = $derived(getBaseStatCap(creature.level));
+	const baseStatCap = $derived(getBaseStatCap(creatureLevel));
 
 	const statDescriptions = {
 		strength: {
@@ -185,10 +187,10 @@
 		<div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
 			<div class="space-y-3 lg:col-span-7">
 				<div class="flex flex-wrap items-center gap-2.5">
-					<h1 class="font-display text-3xl font-bold capitalize tracking-tight text-foreground sm:text-4xl">
+					<h1 class="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
 						{creature.name}
 					</h1>
-					<Badge variant="default" class="font-mono">Level {creature.level}</Badge>
+					<Badge variant="default" class="font-mono">Level {creatureLevel}</Badge>
 				</div>
 				<div class="flex flex-wrap items-center gap-2">
 					<span
@@ -271,7 +273,7 @@
 						</span>
 					</div>
 					<div class="flex items-center justify-between text-xs text-muted-foreground">
-						<span>Base stat cap (Level {creature.level})</span>
+						<span>Base stat cap (Level {creatureLevel})</span>
 						<span class="font-mono tabular-nums">{baseStatCap}</span>
 					</div>
 					{#if questBoostPoints > 0 && availableLevelPoints > 0}
@@ -329,8 +331,8 @@
 							Class Abilities
 						</h4>
 						<ul class="mt-2 space-y-2">
-							{#each classInfo.abilities as ability}
-								{@const locked = creature.level < ability.levelRequired}
+							{#each classInfo?.abilities ?? [] as ability}
+								{@const locked = creatureLevel < ability.levelRequired}
 								<li
 									class="rounded-xl border p-3 text-sm {locked
 										? 'border-border/60 bg-muted/40'
@@ -353,7 +355,7 @@
 					</div>
 				</div>
 
-				{#if creature.background}
+				{#if creature.background || creature.customBackground}
 					<div class="border-t border-border/70 pt-5">
 						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
 							Background
@@ -365,7 +367,7 @@
 						{:else}
 							<p class="mt-1.5 font-semibold text-foreground">{creature.background}</p>
 							<p class="mt-1 text-xs leading-relaxed text-muted-foreground">
-								{raceInfo.backgroundOptions.find((b) => b.title === creature.background)
+								{raceInfo?.backgroundOptions?.find((b) => b.title === creature.background)
 									?.description}
 							</p>
 						{/if}

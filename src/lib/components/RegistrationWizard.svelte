@@ -15,7 +15,7 @@
     INITIAL_STAT_POINTS,
     STAT_MIN,
     STAT_MAX,
-  } from "$lib/client/xp";
+  } from "$lib/shared/stats";
   import { toast } from "svelte-sonner";
 
   // State management with runes

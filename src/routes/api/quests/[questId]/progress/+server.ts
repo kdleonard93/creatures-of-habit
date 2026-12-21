@@ -1,67 +1,37 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
-import { db } from '$lib/server/db';
-import { questInstances, questQuestions } from '$lib/server/db/schema';
-import { and, asc, eq } from 'drizzle-orm';
+import { getQuestProgress, QuestError } from '$lib/server/services/questService';
 import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
 export const GET: RequestHandler = async (event) => {
-    const { params } = event;
-    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
-    try {
-        const session = await event.locals.auth();
-        if (!session?.user) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
+	const session = await event.locals.auth();
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-        const { questId } = params;
-        if (!questId) {
-            return json({ error: 'Quest ID is required' }, { status: 400 });
-        }
+	await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
 
-        // Get quest instance
-        const [quest] = await db
-            .select()
-            .from(questInstances)
-            .where(
-                and(
-                    eq(questInstances.id, questId),
-                    eq(questInstances.userId, session.user.id)
-                )
-            )
-            .limit(1);
+	const { questId } = event.params;
+	if (!questId) {
+		return json({ error: 'Quest ID is required' }, { status: 400 });
+	}
 
-        if (!quest) {
-            return json({ error: 'Quest not found' }, { status: 404 });
-        }
+	try {
+		const progress = await getQuestProgress(questId, session.user.id);
+		return json(progress);
+	} catch (error) {
+		if (error instanceof QuestError) {
+			return json({ error: error.message }, { status: error.statusCode });
+		}
 
-        // Get all questions for this quest in question order
-        const questions = await db
-            .select()
-            .from(questQuestions)
-            .where(eq(questQuestions.questInstanceId, questId))
-            .orderBy(asc(questQuestions.questionNumber));
-
-        const safeQuestions = questions.map(question => ({
-            id: question.id,
-            questionNumber: question.questionNumber,
-            questionText: question.questionText,
-            choiceA: question.choiceA,
-            choiceB: question.choiceB,
-            requiredStat: question.requiredStat,
-            difficultyThreshold: question.difficultyThreshold
-        }));
-
-        return json({
-            currentQuestion: quest.currentQuestion,
-            totalQuestions: quest.totalQuestions,
-            correctAnswers: quest.correctAnswers,
-            questions: safeQuestions
-        });
-    } catch (error) {
-        console.error('Error getting quest progress:', error);
-        captureServerException(error, { operation: 'quests.progress' });
-        return json({ error: 'Internal server error' }, { status: 500 });
-    }
+		logger.error('Error getting quest progress', {
+			userId: session.user.id,
+			questId,
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'quests.progress' });
+		return json({ error: 'Internal server error' }, { status: 500 });
+	}
 };

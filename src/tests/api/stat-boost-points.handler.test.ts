@@ -82,4 +82,39 @@ describe('GET /api/character/stat-boost-points (real handler)', () => {
 			strength: 13
 		});
 	});
+
+	it('lazily repairs a missing creature_stats row safely under concurrent GET requests', async () => {
+		await seedCreature(testDb.db, owner.id, { level: 5, race: 'human', class: 'warrior' });
+
+		const [res1, res2] = await Promise.all([
+			GET(
+				createRequestEvent({
+					method: 'GET',
+					url: '/api/character/stat-boost-points',
+					cookies
+				})
+			),
+			GET(
+				createRequestEvent({
+					method: 'GET',
+					url: '/api/character/stat-boost-points',
+					cookies
+				})
+			)
+		]);
+
+		expect(res1.status).toBe(200);
+		expect(res2.status).toBe(200);
+		const body = await res1.json();
+		expect(body.baseStats).toEqual({
+			strength: 10,
+			dexterity: 10,
+			constitution: 10,
+			intelligence: 10,
+			wisdom: 10,
+			charisma: 10
+		});
+		expect(body.availableLevelPoints).toBe(1);
+		expect(await testDb.db.select().from(creatureStats)).toHaveLength(1);
+	});
 });

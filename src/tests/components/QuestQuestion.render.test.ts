@@ -22,7 +22,7 @@ describe('QuestQuestion (rendered)', () => {
 					choiceB: 'Sneak around',
 					requiredStat: 'strength',
 					difficultyThreshold: 14,
-					order: 1
+					questionNumber: 1
 				},
 				userStats,
 				questionNumber: 1,
@@ -49,7 +49,7 @@ describe('QuestQuestion (rendered)', () => {
 					choiceB: 'Wait',
 					requiredStat: 'strength',
 					difficultyThreshold: 14,
-					order: 1
+					questionNumber: 1
 				},
 				userStats: {
 					...userStats,
@@ -103,7 +103,7 @@ describe('QuestQuestion (rendered)', () => {
 					choiceB: 'Right door',
 					requiredStat: 'wisdom',
 					difficultyThreshold: 14,
-					order: 1
+					questionNumber: 1
 				},
 				userStats,
 				questionNumber: 1,

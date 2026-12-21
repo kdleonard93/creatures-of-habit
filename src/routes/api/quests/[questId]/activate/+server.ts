@@ -6,32 +6,31 @@ import { logger } from '$lib/utils/logger';
 import { captureServerException } from '$lib/server/observability';
 
 export const POST: RequestHandler = async (event) => {
-    const { params } = event;
-    await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
-    try {
-        const session = await event.locals.auth();
-        if (!session?.user) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
+	const session = await event.locals.auth();
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-        const { questId } = params;
-        if (!questId) {
-            return json({ error: 'Quest ID is required' }, { status: 400 });
-        }
+	await rateLimit(event, RateLimitPresets.QUEST, perUserKey('quests'));
 
-        const result = await activateQuest(questId, session.user.id);
-        
-        return json(result);
-    } catch (error) {
-        if (error instanceof QuestError) {
-            return json({ error: error.message }, { status: error.statusCode });
-        }
+	const { questId } = event.params;
+	if (!questId) {
+		return json({ error: 'Quest ID is required' }, { status: 400 });
+	}
 
-        logger.error('Error activating quest:', {
-            error: error instanceof Error ? error.message : String(error),
-            questId: params.questId
-        });
-        captureServerException(error, { operation: 'quests.activate' });
-        return json({ error: 'Internal server error' }, { status: 500 });
-    }
+	try {
+		const result = await activateQuest(questId, session.user.id);
+		return json(result);
+	} catch (error) {
+		if (error instanceof QuestError) {
+			return json({ error: error.message }, { status: error.statusCode });
+		}
+
+		logger.error('Error activating quest', {
+			error: error instanceof Error ? error.message : String(error),
+			questId
+		});
+		captureServerException(error, { operation: 'quests.activate' });
+		return json({ error: 'Internal server error' }, { status: 500 });
+	}
 };

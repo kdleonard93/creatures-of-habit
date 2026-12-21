@@ -32,12 +32,19 @@ const EXPECTED: Record<string, string[]> = {
 
 const REQUIRED_INDEXES = [
 	'unique_habit_completion_day',
+	'idx_habit_user_archived',
+	'idx_habit_completion_user_date',
+	'idx_session_user',
+	'idx_session_expires',
+	'idx_password_reset_user',
+	'idx_password_reset_expires',
+	'idx_email_verification_user',
+	'idx_email_verification_expires',
+	'idx_contacts_created_at',
 	'unique_user_quest_date',
 	'notification_dedupe_key_unique',
 	'idx_notification_user_read',
 	'idx_notification_user_dismissed',
-	'idx_daily_tracker_user_date',
-	'unique_user_habit_date',
 	'unique_creature_user',
 	'unique_creature_equipment_slot',
 	'unique_habit_category_user_name',
@@ -47,8 +54,11 @@ const REQUIRED_INDEXES = [
 
 const REDUNDANT_INDEXES = [
 	'idx_daily_tracker_user_habit_date',
-	'idx_quest_questions_instance'
+	'idx_quest_questions_instance',
+	'idx_quest_answers_instance'
 ];
+
+const REMOVED_TABLES = ['daily_habit_tracker', 'user_key'];
 
 const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
@@ -112,6 +122,16 @@ async function main() {
 			if (idx.rows.length > 0) {
 				drift = true;
 				console.log(`${indexName}: REDUNDANT (should be dropped)`);
+			}
+		}
+
+		for (const tableName of REMOVED_TABLES) {
+			const tbl = await client.execute(
+				`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${tableName}'`
+			);
+			if (tbl.rows.length > 0) {
+				drift = true;
+				console.log(`${tableName}: LEGACY TABLE STILL PRESENT (should be dropped)`);
 			}
 		}
 

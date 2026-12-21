@@ -96,25 +96,21 @@ export function allocateStatPoints(
 	statToModify: keyof CreatureStats,
 	increment: boolean
 ): { stats: CreatureStats; remainingPoints: number } {
-	const newStats = { ...currentStats };
-	let remainingPoints = INITIAL_STAT_POINTS;
-
-	for (const value of Object.values(currentStats)) {
-		remainingPoints -= Math.max(0, value - STAT_MIN);
-	}
+	const newStats = pickCoreStats(currentStats);
+	let remainingPoints = INITIAL_STAT_POINTS - getTotalStatPoints(newStats);
 
 	const currentValue = newStats[statToModify];
 	if (increment) {
 		const newValue = currentValue + 1;
 		if (newValue > CREATION_STAT_MAX || remainingPoints <= 0) {
-			return { stats: currentStats, remainingPoints };
+			return { stats: newStats, remainingPoints };
 		}
 		newStats[statToModify] = newValue;
 		remainingPoints -= 1;
 	} else {
 		const newValue = currentValue - 1;
 		if (newValue < STAT_MIN) {
-			return { stats: currentStats, remainingPoints };
+			return { stats: newStats, remainingPoints };
 		}
 		newStats[statToModify] = newValue;
 		remainingPoints += 1;
@@ -200,7 +196,9 @@ export function calculateHealth(
 	level: number,
 	classType: CreatureClassType
 ): number {
-	const constitutionModifier = calculateStatModifier(constitution);
+	const safeCon = Number.isFinite(constitution) ? constitution : STAT_MIN;
+	const safeLevel = Number.isFinite(level) ? Math.max(1, Math.floor(level)) : 1;
+	const constitutionModifier = calculateStatModifier(safeCon);
 
 	const baseHealth =
 		{
@@ -215,7 +213,7 @@ export function calculateHealth(
 		}[classType] || 8;
 
 	const firstLevelHealth = baseHealth + constitutionModifier;
-	const additionalLevels = level - 1;
+	const additionalLevels = safeLevel - 1;
 	const levelUpHealth = additionalLevels * (baseHealth / 2 + 1 + constitutionModifier);
 
 	return Math.max(1, Math.floor(firstLevelHealth + levelUpHealth));
@@ -226,14 +224,16 @@ export function calculateHealth(
  * levels. Level 1-4 gives 0, level 5-9 gives 1, and so on.
  */
 export function getLevelStatPoints(level: number): number {
-	return Math.floor(level / LEVEL_STAT_POINT_INTERVAL);
+	const safeLevel = Number.isFinite(level) ? Math.max(0, Math.floor(level)) : 0;
+	return Math.floor(safeLevel / LEVEL_STAT_POINT_INTERVAL);
 }
 
 /**
  * Level points still available to spend, given how many have been spent.
  */
 export function getAvailableLevelPoints(level: number, spent: number): number {
-	return Math.max(0, getLevelStatPoints(level) - spent);
+	const safeSpent = Number.isFinite(spent) ? Math.max(0, Math.floor(spent)) : 0;
+	return Math.max(0, getLevelStatPoints(level) - safeSpent);
 }
 
 /**
@@ -245,7 +245,8 @@ export function getTotalAvailableStatPoints(
 	level: number,
 	levelSpent: number
 ): number {
-	return Math.max(0, boostPoints) + getAvailableLevelPoints(level, levelSpent);
+	const safeBoost = Number.isFinite(boostPoints) ? Math.max(0, Math.floor(boostPoints)) : 0;
+	return safeBoost + getAvailableLevelPoints(level, levelSpent);
 }
 
 /**
@@ -265,6 +266,9 @@ function clamp(value: number, min: number, max: number): number {
  * [0.15, 0.90]. Designed for quests and future boss battles.
  */
 export function calculateStatCheckChance(statValue: number, threshold: number): number {
+	if (!Number.isFinite(statValue) || !Number.isFinite(threshold)) {
+		return 0.5;
+	}
 	const raw = 0.5 + (statValue - threshold) * STAT_CHECK_STEP_PER_POINT;
 	return clamp(raw, STAT_CHECK_MIN_CHANCE, STAT_CHECK_MAX_CHANCE);
 }

@@ -11,7 +11,7 @@ import { isUniqueConstraintError } from '$lib/server/db/errors';
 import type { RegistrationData } from '$lib/types';
 import { CreatureClass as CreatureClassEnum, CreatureRace as CreatureRaceEnum } from '$lib/types';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
-import { INITIAL_STAT_POINTS } from '$lib/server/xp/stats';
+import { INITIAL_STAT_POINTS } from '$lib/shared/stats';
 
 import { z } from 'zod';
 import { passwordSchema } from '$lib/shared/validation/password';
