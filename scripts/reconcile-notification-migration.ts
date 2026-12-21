@@ -153,7 +153,7 @@ async function main() {
 	const apply = process.argv.includes('--apply');
 	const migrationsDir = join(process.cwd(), 'migrations');
 	const canonical = loadCanonicalRecords(migrationsDir);
-	const { client } = createScriptClient();
+	const { client, target } = createScriptClient();
 
 	try {
 		const tableCheck = await client.execute(
@@ -229,8 +229,14 @@ async function main() {
 				await tx.rollback();
 				throw error;
 			}
+			const migrateCmd =
+				target.name === 'staging'
+					? 'pnpm db:migrate:staging'
+					: target.name === 'remote'
+						? 'pnpm db:migrate:remote'
+						: 'pnpm db:migrate';
 			console.log(
-				`\nDone. Run pnpm db:migrate${process.argv.includes('--remote') ? ':remote' : ''}; it will resume after ${CANONICAL_TAGS[CANONICAL_TAGS.length - 1]}.`
+				`\nDone. Run ${migrateCmd}; it will resume after ${CANONICAL_TAGS[CANONICAL_TAGS.length - 1]}.`
 			);
 		}
 	} finally {

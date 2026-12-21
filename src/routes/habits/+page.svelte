@@ -7,6 +7,7 @@
 	import { Input } from '$lib/components/ui/input';
 	import { CirclePlus, FolderCheck, Search, X } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
+	import { notificationManager, removeSavedReminder } from '$lib/notifications/NotificationManager';
 	import {
 		sortHabitsForDisplay,
 		filterHabits,
@@ -81,6 +82,8 @@
 				throw new Error('Failed to delete habit');
 			}
 
+			notificationManager.clearNotification(`habit-reminder-${target.id}`);
+			removeSavedReminder(target.id);
 			toast.success(`${target.title} moved to deleted habits`);
 			pendingDelete = null;
 			await invalidateAll();

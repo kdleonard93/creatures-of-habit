@@ -9,9 +9,29 @@ export interface NotificationPlugin {
     send(notification: Notifications): void;
 }
 
+export interface NotificationPreferences {
+    reminderNotifications: boolean;
+    emailNotifications: boolean;
+    pushNotifications: boolean;
+    inAppNotifications: boolean;
+}
+
+export interface SavedReminderRecord {
+    time: string;
+    habitTitle: string;
+    ownerId?: string;
+}
+
+const REMINDER_TIME_RE = /^(\d{1,2}):(\d{2})$/;
+
 export function computeNextReminderDelayMs(time: string, now: Date = new Date()): number {
-    const [hours, minutes] = time.split(':').map(Number);
-    if (Number.isNaN(hours) || Number.isNaN(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+    const match = REMINDER_TIME_RE.exec(time.trim());
+    if (!match) {
+        throw new Error('Invalid reminder time');
+    }
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
         throw new Error('Invalid reminder time');
     }
     const reminderDate = new Date(now);
@@ -22,17 +42,32 @@ export function computeNextReminderDelayMs(time: string, now: Date = new Date())
     return reminderDate.getTime() - now.getTime();
 }
 
+export function getReminderStorageKey(habitId: string): string {
+    return `reminder_${habitId}`;
+}
+
+export function removeSavedReminder(habitId: string): void {
+    if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(getReminderStorageKey(habitId));
+    }
+}
+
 export class NotificationManager {
     private timeouts: Map<string, ReturnType<typeof setTimeout>> = new Map();
     private plugins: NotificationPlugin[] = [];
     private permission: NotificationPermission = 'default';
     private backend: NotificationBackend;
+    private preferences: NotificationPreferences | null = null;
 
     constructor(backend: NotificationBackend = new ApiNotificationBackend()) {
         this.backend = backend;
         if (typeof window !== 'undefined' && 'Notification' in window) {
             this.permission = Notification.permission;
         }
+    }
+
+    public setPreferences(preferences: NotificationPreferences | null): void {
+        this.preferences = preferences;
     }
 
     /** Request browser notification permission on an explicit user gesture. */
@@ -59,13 +94,16 @@ export class NotificationManager {
     }
 
     /**
-     * Restore and schedule all saved `reminder_<habitId>` entries from localStorage
-     * so reminders fire on any authenticated page, not only when HabitReminder mounts.
+     * Restore only saved reminders explicitly owned by `userId` (ignoring legacy
+     * unowned entries and other accounts). When `activeHabitIds` is supplied, stale
+     * reminders for deleted/archived habits owned by this user are removed.
      */
-    public restoreSavedReminders(): number {
-        if (typeof localStorage === 'undefined') return 0;
+    public restoreSavedReminders(userId: string, activeHabitIds?: Set<string>): number {
+        if (typeof localStorage === 'undefined' || !userId) return 0;
 
         let scheduled = 0;
+        const staleKeysToRemove: string[] = [];
+
         for (let i = 0; i < localStorage.length; i++) {
             const key = localStorage.key(i);
             if (!key || !key.startsWith('reminder_')) continue;
@@ -77,8 +115,16 @@ export class NotificationManager {
             if (!raw) continue;
 
             try {
-                const parsed = JSON.parse(raw) as { time?: unknown; habitTitle?: unknown };
-                if (typeof parsed?.time !== 'string' || !parsed.time) continue;
+                const parsed = JSON.parse(raw) as Partial<SavedReminderRecord>;
+                // Never adopt unowned legacy entries or another account's reminders.
+                if (parsed?.ownerId !== userId) continue;
+
+                if (activeHabitIds && !activeHabitIds.has(habitId)) {
+                    staleKeysToRemove.push(key);
+                    continue;
+                }
+
+                if (typeof parsed.time !== 'string' || !parsed.time) continue;
                 const habitTitle =
                     typeof parsed.habitTitle === 'string' && parsed.habitTitle.trim()
                         ? parsed.habitTitle.trim()
@@ -94,9 +140,14 @@ export class NotificationManager {
                 );
                 scheduled++;
             } catch {
-                // Ignore corrupt localStorage entries.
+                // Ignore corrupt or malformed localStorage entries.
             }
         }
+
+        for (const key of staleKeysToRemove) {
+            localStorage.removeItem(key);
+        }
+
         return scheduled;
     }
 
@@ -135,6 +186,15 @@ export class NotificationManager {
         subject: string,
         category?: NotificationCategory
     ): Promise<void> {
+        const prefs = this.preferences;
+        if (category === 'reminder' && prefs && !prefs.reminderNotifications) {
+            return;
+        }
+
+        const allowInApp = prefs ? prefs.inAppNotifications : true;
+        const allowPush = prefs ? prefs.pushNotifications : true;
+        const allowEmail = prefs ? prefs.emailNotifications : true;
+
         const notification: Notifications = {
             id,
             message,
@@ -144,19 +204,33 @@ export class NotificationManager {
             category
         };
 
-        // Add to the in-app notification store immediately so a disabled or failing
-        // email preference can never block in-app or browser delivery.
-        notifications.update(n => [...n.filter(existing => existing.id !== id), notification]);
-
-        if (typeof window !== 'undefined') {
-            toast.info(subject, {
-                description: message,
-                duration: 8000
+        // Close any previous OS notification with the same ID before replacing it.
+        if (allowInApp) {
+            notifications.update((list) => {
+                for (const existing of list) {
+                    if (existing.id === id && existing.browserNotification) {
+                        existing.browserNotification.close();
+                    }
+                }
+                return [...list.filter((existing) => existing.id !== id), notification];
             });
+
+            if (typeof window !== 'undefined') {
+                toast.info(subject, {
+                    description: message,
+                    duration: 8000
+                });
+            }
         }
 
-        // Show browser notification if permission granted
-        if (this.isPermissionGranted() && channel !== 'in-app' && typeof window !== 'undefined' && 'Notification' in window) {
+        // Show OS browser notification only when both browser permission and app push preference allow it.
+        if (
+            allowPush &&
+            this.isPermissionGranted() &&
+            channel !== 'in-app' &&
+            typeof window !== 'undefined' &&
+            'Notification' in window
+        ) {
             const browserNotification = new Notification(subject, {
                 body: message,
                 icon: '/logo.png'
@@ -174,7 +248,7 @@ export class NotificationManager {
         }
 
         // Best-effort email delivery (users have email notifications off by default).
-        if (channel === 'email') {
+        if (channel === 'email' && allowEmail) {
             try {
                 await this.backend.sendEmail(subject, message, category);
             } catch (error) {
