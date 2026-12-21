@@ -1,9 +1,9 @@
 /**
  * Email verification gate.
  *
- * Unverified accounts may only use the verification flow, logout, the
- * verification status check, and public pages. Protected pages redirect to the
- * pending screen; protected APIs return 403. See docs/audit-backlog.md A-6.
+ * Unverified accounts may only use the verification flow, logout, timezone sync,
+ * the verification status check, and public pages. Protected pages redirect to
+ * the pending screen; protected APIs return 403.
  */
 
 const EXEMPT_PREFIXES = [
@@ -11,7 +11,8 @@ const EXEMPT_PREFIXES = [
 	'/verify-email-pending',
 	'/logout',
 	'/api/resend-verification',
-	'/api/check-verification-status'
+	'/api/check-verification-status',
+	'/api/user/timezone'
 ];
 
 const PROTECTED_API_PREFIXES = [
@@ -28,26 +29,29 @@ const PROTECTED_PAGE_PREFIXES = [
 	'/quests',
 	'/character',
 	'/settings',
-	'/notifications',
 	'/admin'
 ];
 
 export type VerificationGate = 'allow' | 'api' | 'redirect';
+
+function matchesPrefix(pathname: string, prefix: string): boolean {
+	return pathname === prefix || pathname.startsWith(`${prefix}/`);
+}
 
 export function getVerificationGate(pathname: string, emailVerified: boolean): VerificationGate {
 	if (emailVerified) {
 		return 'allow';
 	}
 
-	if (EXEMPT_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+	if (EXEMPT_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) {
 		return 'allow';
 	}
 
-	if (PROTECTED_API_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+	if (PROTECTED_API_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) {
 		return 'api';
 	}
 
-	if (PROTECTED_PAGE_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
+	if (PROTECTED_PAGE_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix))) {
 		return 'redirect';
 	}
 

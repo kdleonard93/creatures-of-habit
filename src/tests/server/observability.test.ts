@@ -104,6 +104,31 @@ describe('server observability', () => {
 		expect(message.properties).toMatchObject({ environment: 'staging' });
 	});
 
+	it('redacts bearer tokens from reset-password and verify-email paths', async () => {
+		const { captureServerException, sanitizePathname } = await loadModule();
+
+		expect(sanitizePathname('/reset-password/secret-token-123', '/reset-password/[token]')).toBe(
+			'/reset-password/[redacted]'
+		);
+		expect(sanitizePathname('/verify-email/secret-token-456')).toBe('/verify-email/[redacted]');
+		expect(sanitizePathname('/dashboard', '/dashboard')).toBe('/dashboard');
+
+		captureServerException(
+			new Error('boom'),
+			{ operation: 'auth.verify_email.validate' },
+			{
+				locals: { user: null },
+				route: { id: '/verify-email/[token]' },
+				request: new Request('http://localhost/verify-email/secret-token-456'),
+				url: new URL('http://localhost/verify-email/secret-token-456')
+			} as never
+		);
+
+		const [, , properties] = captureException.mock.calls[0];
+		expect(properties.path).toBe('/verify-email/[redacted]');
+		expect(JSON.stringify(properties)).not.toContain('secret-token-456');
+	});
+
 	it('is a no-op under the test runner guard', async () => {
 		vi.stubEnv('VITEST', 'true');
 		const { captureServerException, getPostHogServer } = await loadModule();

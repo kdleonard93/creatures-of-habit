@@ -349,7 +349,7 @@
 					</dl>
 
 					<Button
-						href="/settings/password"
+						href="/settings#password"
 						variant="outline"
 						size="sm"
 						class="flex w-full items-center justify-center gap-2"

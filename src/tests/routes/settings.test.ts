@@ -76,7 +76,11 @@ describe('settings/+page.server.ts', () => {
 				method: 'POST',
 				url: '/settings',
 				user,
-				fields: { currentPassword: 'not-the-password', newPassword: 'new-password-123' }
+				fields: {
+					currentPassword: 'not-the-password',
+					newPassword: 'new-password-123',
+					confirmPassword: 'new-password-123'
+				}
 			}) as never
 		);
 
@@ -85,6 +89,32 @@ describe('settings/+page.server.ts', () => {
 			expect(result.status).toBe(400);
 			const data = result.data as { message?: string } | undefined;
 			expect(data?.message).toMatch(/invalid current password/i);
+		}
+	});
+
+	it('updatePassword rejects mismatched confirmPassword on the server', async () => {
+		const user = await seedUser(testDb.db, {
+			passwordHash: await hashPassword('old-password')
+		});
+
+		const result: unknown = await actions.updatePassword(
+			createFormRequestEvent({
+				method: 'POST',
+				url: '/settings',
+				user,
+				fields: {
+					currentPassword: 'old-password',
+					newPassword: 'new-password-123',
+					confirmPassword: 'different-password-123'
+				}
+			}) as never
+		);
+
+		expect(isActionFailure(result)).toBe(true);
+		if (isActionFailure(result)) {
+			expect(result.status).toBe(400);
+			const data = result.data as { message?: string } | undefined;
+			expect(data?.message).toMatch(/do not match/i);
 		}
 	});
 
@@ -105,7 +135,11 @@ describe('settings/+page.server.ts', () => {
 			user,
 			session: currentSession,
 			cookies: { 'auth-session': 'current-raw-token' },
-			fields: { currentPassword: 'old-password', newPassword: 'new-password-123' }
+			fields: {
+				currentPassword: 'old-password',
+				newPassword: 'new-password-123',
+				confirmPassword: 'new-password-123'
+			}
 		});
 
 		const result = await actions.updatePassword(event as never);
@@ -148,7 +182,11 @@ describe('settings/+page.server.ts', () => {
 				url: '/settings',
 				user,
 				session: null,
-				fields: { currentPassword: 'old-password', newPassword: 'new-password-123' }
+				fields: {
+					currentPassword: 'old-password',
+					newPassword: 'new-password-123',
+					confirmPassword: 'new-password-123'
+				}
 			}) as never
 		);
 

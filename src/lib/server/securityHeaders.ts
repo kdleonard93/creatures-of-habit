@@ -35,11 +35,17 @@ export interface SecurityHeadersConfig {
 const defaultConfig: SecurityHeadersConfig = {
 	csp: {
 		defaultSrc: ["'self'"],
-		scriptSrc: ["'self'", "https://us-assets.i.posthog.com", "https://assets.posthog.com"],
-		styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-		imgSrc: ["'self'", "data:", "https:"],
-		fontSrc: ["'self'", "https://fonts.gstatic.com"],
-		connectSrc: ["'self'", "https://us.i.posthog.com", "https://api.posthog.com", "https://us-assets.i.posthog.com", "https://assets.posthog.com"],
+		scriptSrc: ["'self'", 'https://us-assets.i.posthog.com', 'https://assets.posthog.com'],
+		styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+		imgSrc: ["'self'", 'data:', 'https:'],
+		fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+		connectSrc: [
+			"'self'",
+			'https://us.i.posthog.com',
+			'https://api.posthog.com',
+			'https://us-assets.i.posthog.com',
+			'https://assets.posthog.com'
+		],
 		frameSrc: ["'none'"],
 		objectSrc: ["'none'"],
 		mediaSrc: ["'self'"],
@@ -72,9 +78,23 @@ const defaultConfig: SecurityHeadersConfig = {
 };
 
 const devCSPAdjustments = {
-	scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://us-assets.i.posthog.com", "https://assets.posthog.com"],
-	connectSrc: ["'self'", "ws:", "wss:", "https://us.i.posthog.com", "https://api.posthog.com", "https://us-assets.i.posthog.com", "https://assets.posthog.com"],
-	styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"]
+	scriptSrc: [
+		"'self'",
+		"'unsafe-inline'",
+		"'unsafe-eval'",
+		'https://us-assets.i.posthog.com',
+		'https://assets.posthog.com'
+	],
+	connectSrc: [
+		"'self'",
+		'ws:',
+		'wss:',
+		'https://us.i.posthog.com',
+		'https://api.posthog.com',
+		'https://us-assets.i.posthog.com',
+		'https://assets.posthog.com'
+	],
+	styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com']
 };
 
 function buildCSPHeader(csp: NonNullable<SecurityHeadersConfig['csp']>): string {
@@ -89,7 +109,6 @@ function buildCSPHeader(csp: NonNullable<SecurityHeadersConfig['csp']>): string 
 
 	return directives.join('; ');
 }
-
 
 function buildPermissionsPolicyHeader(policy: Record<string, string[]>): string {
 	const directives: string[] = [];
@@ -111,17 +130,16 @@ function buildPermissionsPolicyHeader(policy: Record<string, string[]>): string 
 	return directives.join(', ');
 }
 
-export function setSecurityHeaders(
+export function buildSecurityHeaders(
 	event: RequestEvent,
 	config: SecurityHeadersConfig = {}
-): void {
+): Record<string, string> {
 	const finalConfig = { ...defaultConfig, ...config };
-
 	let cspConfig = { ...defaultConfig.csp, ...config.csp };
 
-
 	const nonce = event.locals.nonce;
-	if (nonce && cspConfig?.scriptSrc) {
+	// Only attach a script nonce outside dev so dev's 'unsafe-inline' is not ignored by CSP Level 2/3.
+	if (nonce && !dev && cspConfig?.scriptSrc) {
 		cspConfig = {
 			...cspConfig,
 			scriptSrc: [...(cspConfig.scriptSrc || []), `'nonce-${nonce}'`]
@@ -131,17 +149,22 @@ export function setSecurityHeaders(
 	if (dev && cspConfig) {
 		cspConfig = {
 			...cspConfig,
-			scriptSrc: [...(cspConfig.scriptSrc || []), ...devCSPAdjustments.scriptSrc].filter((v, i, a) => a.indexOf(v) === i),
-			connectSrc: [...(cspConfig.connectSrc || []), ...devCSPAdjustments.connectSrc].filter((v, i, a) => a.indexOf(v) === i),
-			styleSrc: [...(cspConfig.styleSrc || []), ...devCSPAdjustments.styleSrc].filter((v, i, a) => a.indexOf(v) === i)
+			scriptSrc: Array.from(new Set([...(cspConfig.scriptSrc || []), ...devCSPAdjustments.scriptSrc])),
+			connectSrc: Array.from(
+				new Set([...(cspConfig.connectSrc || []), ...devCSPAdjustments.connectSrc])
+			),
+			styleSrc: Array.from(new Set([...(cspConfig.styleSrc || []), ...devCSPAdjustments.styleSrc]))
 		};
 	}
 
+	const headers: Record<string, string> = {
+		'X-DNS-Prefetch-Control': 'off',
+		'X-Download-Options': 'noopen',
+		'X-Permitted-Cross-Domain-Policies': 'none'
+	};
+
 	if (cspConfig) {
-		const cspHeader = buildCSPHeader(cspConfig);
-		event.setHeaders({
-			'Content-Security-Policy': cspHeader
-		});
+		headers['Content-Security-Policy'] = buildCSPHeader(cspConfig);
 	}
 
 	if (finalConfig.hsts && !dev && isSecureRequest(event)) {
@@ -152,53 +175,55 @@ export function setSecurityHeaders(
 		if (finalConfig.hstsPreload) {
 			hstsValue += '; preload';
 		}
-		event.setHeaders({
-			'Strict-Transport-Security': hstsValue
-		});
+		headers['Strict-Transport-Security'] = hstsValue;
 	}
 
 	if (finalConfig.frameOptions) {
-		event.setHeaders({
-			'X-Frame-Options': finalConfig.frameOptions
-		});
+		headers['X-Frame-Options'] = finalConfig.frameOptions;
 	}
 
 	if (finalConfig.contentTypeOptions) {
-		event.setHeaders({
-			'X-Content-Type-Options': 'nosniff'
-		});
+		headers['X-Content-Type-Options'] = 'nosniff';
 	}
 
 	// COOP and CORP are safe unconditionally; COEP stays off so PostHog and Google Fonts keep loading.
-	// See Developer Runbook, "Why Cross-Origin-Embedder-Policy is omitted".
 	if (finalConfig.crossOriginOpenerPolicy) {
-		event.setHeaders({
-			'Cross-Origin-Opener-Policy': finalConfig.crossOriginOpenerPolicy
-		});
+		headers['Cross-Origin-Opener-Policy'] = finalConfig.crossOriginOpenerPolicy;
 	}
 
 	if (finalConfig.crossOriginResourcePolicy) {
-		event.setHeaders({
-			'Cross-Origin-Resource-Policy': finalConfig.crossOriginResourcePolicy
-		});
+		headers['Cross-Origin-Resource-Policy'] = finalConfig.crossOriginResourcePolicy;
 	}
 
 	if (finalConfig.referrerPolicy) {
-		event.setHeaders({
-			'Referrer-Policy': finalConfig.referrerPolicy
-		});
+		headers['Referrer-Policy'] = finalConfig.referrerPolicy;
 	}
 
 	if (finalConfig.permissionsPolicy) {
-		const permissionsPolicyHeader = buildPermissionsPolicyHeader(finalConfig.permissionsPolicy);
-		event.setHeaders({
-			'Permissions-Policy': permissionsPolicyHeader
-		});
+		headers['Permissions-Policy'] = buildPermissionsPolicyHeader(finalConfig.permissionsPolicy);
 	}
 
-	event.setHeaders({
-		'X-DNS-Prefetch-Control': 'off',
-		'X-Download-Options': 'noopen',
-		'X-Permitted-Cross-Domain-Policies': 'none'
-	});
+	return headers;
+}
+
+export function setSecurityHeaders(
+	event: RequestEvent,
+	config: SecurityHeadersConfig = {}
+): void {
+	event.setHeaders(buildSecurityHeaders(event, config));
+}
+
+/** Attach security headers directly to a Response returned early from hooks.server.ts. */
+export function applySecurityHeaders(
+	response: Response,
+	event: RequestEvent,
+	config: SecurityHeadersConfig = {}
+): Response {
+	const headers = buildSecurityHeaders(event, config);
+	for (const [name, value] of Object.entries(headers)) {
+		if (!response.headers.has(name)) {
+			response.headers.set(name, value);
+		}
+	}
+	return response;
 }

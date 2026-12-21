@@ -1,27 +1,46 @@
 <script lang="ts">
+	import { PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH } from '$lib/shared/validation/password';
+
 	const props = $props<{ password: string }>();
 
-	interface Requirement {
-		regex: RegExp;
-		text: string;
-	}
+	type StrengthLevel = 'empty' | 'weak' | 'fair' | 'good' | 'strong';
 
-	const requirements: Requirement[] = [
-		{ regex: /.{8,}/, text: 'At least 8 characters long' },
-		{ regex: /[A-Z]/, text: 'Contains uppercase letter' },
-		{ regex: /[a-z]/, text: 'Contains lowercase letter' },
-		{ regex: /[0-9]/, text: 'Contains number' },
-		{ regex: /[^A-Za-z0-9]/, text: 'Contains special character' }
-	];
+	const utf8Bytes = $derived(new TextEncoder().encode(props.password).length);
+	const meetsMinLength = $derived(props.password.length >= PASSWORD_MIN_LENGTH);
+	const withinMaxBytes = $derived(utf8Bytes <= PASSWORD_MAX_BYTES);
 
-	type StrengthLevel = 'weak' | 'fair' | 'good' | 'strong';
-	const strengthLevels: StrengthLevel[] = ['weak', 'fair', 'good', 'strong'];
+	const checks = $derived([
+		{
+			met: meetsMinLength,
+			text: `At least ${PASSWORD_MIN_LENGTH} characters (required)`
+		},
+		{
+			met: props.password.length > 0 && withinMaxBytes,
+			text: `Up to ${PASSWORD_MAX_BYTES} bytes (required)`
+		},
+		{
+			met: /[A-Z]/.test(props.password) && /[a-z]/.test(props.password),
+			text: 'Mix of uppercase and lowercase letters (recommended)'
+		},
+		{
+			met: /[0-9]/.test(props.password) || /[^A-Za-z0-9]/.test(props.password),
+			text: 'Includes a number or symbol (recommended)'
+		}
+	]);
 
-	let passwordStrength = $state<StrengthLevel>('weak');
+	const passwordStrength = $derived.by<StrengthLevel>(() => {
+		if (!props.password) return 'empty';
+		if (!meetsMinLength || !withinMaxBytes) return 'weak';
 
-	$effect(() => {
-		const passedRequirements = requirements.filter((req) => req.regex.test(props.password)).length;
-		passwordStrength = strengthLevels[Math.floor((passedRequirements / requirements.length) * 3)];
+		let bonus = 0;
+		if (props.password.length >= 12) bonus += 1;
+		if (/[A-Z]/.test(props.password) && /[a-z]/.test(props.password)) bonus += 1;
+		if (/[0-9]/.test(props.password)) bonus += 1;
+		if (/[^A-Za-z0-9]/.test(props.password)) bonus += 1;
+
+		if (bonus >= 3) return 'strong';
+		if (bonus >= 2) return 'good';
+		return 'fair';
 	});
 </script>
 
@@ -34,21 +53,21 @@
 				class:bg-medium={passwordStrength === 'fair' && i <= 1}
 				class:bg-accent={passwordStrength === 'good' && i <= 2}
 				class:bg-success={passwordStrength === 'strong' && i <= 3}
-				class:bg-muted={(passwordStrength === 'weak' && i > 0) ||
+				class:bg-muted={passwordStrength === 'empty' ||
+					(passwordStrength === 'weak' && i > 0) ||
 					(passwordStrength === 'fair' && i > 1) ||
 					(passwordStrength === 'good' && i > 2)}
 			></div>
 		{/each}
 	</div>
 	<div class="space-y-1 text-xs">
-		{#each requirements as req}
-			{@const met = req.regex.test(props.password)}
+		{#each checks as req}
 			<div
-				class="flex items-center gap-1.5 transition-colors {met
+				class="flex items-center gap-1.5 transition-colors {req.met
 					? 'text-success'
 					: 'text-muted-foreground'}"
 			>
-				{#if met}
+				{#if req.met}
 					<svg
 						xmlns="http://www.w3.org/2000/svg"
 						class="h-3.5 w-3.5 shrink-0"

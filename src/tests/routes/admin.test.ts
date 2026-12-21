@@ -115,6 +115,50 @@ describe('admin/+page.server.ts', () => {
 		expect(data.contacts[0].flagged).toBe(false);
 	});
 
+	it('load surfaces older unreviewed contacts ahead of newer reviewed ones', async () => {
+		await testDb.db.insert(contacts).values([
+			{
+				name: 'PendingOld',
+				email: 'pending@example.com',
+				message: 'Needs review',
+				status: 'new',
+				createdAt: '2026-01-01T00:00:00.000Z'
+			},
+			{
+				name: 'ReviewedNew',
+				email: 'reviewed@example.com',
+				message: 'Already handled',
+				status: 'reviewed',
+				createdAt: '2026-03-01T00:00:00.000Z'
+			}
+		]);
+		const admin = await seedUser(testDb.db, {
+			email: 'admin@example.com',
+			username: 'adminuser',
+			isAdmin: true
+		});
+
+		const event = createRequestEvent({
+			url: '/admin',
+			user: {
+				id: admin.id,
+				username: admin.username,
+				email: admin.email,
+				emailVerified: true,
+				isAdmin: true
+			}
+		});
+
+		const data = (await load(event as never)) as {
+			contacts: Array<{ email: string; status: string }>;
+		};
+
+		expect(data.contacts.map((row) => row.email)).toEqual([
+			'pending@example.com',
+			'reviewed@example.com'
+		]);
+	});
+
 	it('action marks a contact submission reviewed and unflags it', async () => {
 		await testDb.db
 			.insert(contacts)

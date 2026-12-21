@@ -150,32 +150,31 @@ describe('contact/+page.server.ts', () => {
 		expect(rows).toHaveLength(0);
 	});
 
-	it('returns a failure and stores nothing when the email send fails', async () => {
+	it('still saves the submission to DB for /admin review when the email send throws', async () => {
 		mockSend.mockRejectedValueOnce(new Error('resend unavailable'));
 
 		const result = await actions.default(
 			submit({ name: 'Ada', email: 'ada@example.com', message: 'Hi' }) as never
 		);
 
-		expect(isActionFailure(result)).toBe(true);
-		if (isActionFailure(result)) expect(result.status).toBe(500);
+		expect(result).toMatchObject({ success: true });
 
 		const rows = await testDb.db.select().from(contacts);
-		expect(rows).toHaveLength(0);
+		expect(rows).toHaveLength(1);
+		expect(rows[0].email).toBe('ada@example.com');
 	});
 
-	it('returns a failure and stores nothing when Resend resolves with an API error', async () => {
+	it('still saves the submission to DB when Resend resolves with an API error', async () => {
 		mockSend.mockResolvedValueOnce({ data: null, error: { message: 'quota exceeded' } });
 
 		const result = await actions.default(
 			submit({ name: 'Ada', email: 'ada@example.com', message: 'Hi' }) as never
 		);
 
-		expect(isActionFailure(result)).toBe(true);
-		if (isActionFailure(result)) expect(result.status).toBe(500);
+		expect(result).toMatchObject({ success: true });
 
 		const rows = await testDb.db.select().from(contacts);
-		expect(rows).toHaveLength(0);
+		expect(rows).toHaveLength(1);
 	});
 
 	it('rate limits after the shared CONTACT preset allows 3 per hour', async () => {

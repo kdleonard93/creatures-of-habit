@@ -17,7 +17,7 @@
 			Privacy Policy
 		</h1>
 		<p class="mx-auto max-w-2xl text-base text-muted-foreground">
-			Last Updated: December 20, 2026
+			Last Updated: December 21, 2026
 		</p>
 	</div>
 
@@ -41,7 +41,7 @@
 						<li>Account details: email address, username, age, and a bcrypt-hashed password (we never store plaintext passwords).</li>
 						<li>Gameplay data: your creature profile, stats, habits, completions, streaks, daily progress, and daily quest answers.</li>
 						<li>Preferences and timezone: your notification settings and browser IANA timezone so daily schedules match your local day.</li>
-						<li>Contact and waitlist submissions: the name, email, and message you submit on our public forms.</li>
+						<li>Contact and waitlist submissions: the name, email, and message you submit on our public forms. Waitlist signups also record the client IP address, browser user agent, and referral source for anti-abuse and attribution.</li>
 					</ul>
 				</section>
 
@@ -65,7 +65,7 @@
 				<section>
 					<h2 class="text-xl font-semibold mb-3 text-primary">4. Data Sharing and Retention</h2>
 					<p class="text-muted-foreground">
-						We do not sell your personal information. Daily progress tracker rows older than 30 days are automatically pruned. Account and habit records are retained while your account remains active.
+						We do not sell your personal information. Expired sessions, password reset tokens, and email verification tokens are automatically pruned. Account and habit records are retained while your account remains active.
 					</p>
 				</section>
 

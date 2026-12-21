@@ -41,27 +41,56 @@ describe('setSecurityHeaders', () => {
 		expect(event.capturedHeaders.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
 	});
 
-	it('treats x-forwarded-proto: https as secure and emits HSTS behind a proxy', () => {
-		// The proxy terminates TLS and forwards plain HTTP, so event.url.protocol
-		// is http. The x-forwarded-proto header is the trusted signal.
-		const event = createRequestEvent({
-			url: 'http://example.com/dashboard',
-			headers: { 'x-forwarded-proto': 'https' }
-		});
+	it('treats x-forwarded-proto: https as secure and emits HSTS behind a trusted proxy', () => {
+		const prev = process.env.TRUST_PROXY;
+		process.env.TRUST_PROXY = 'true';
+		try {
+			const event = createRequestEvent({
+				url: 'http://example.com/dashboard',
+				headers: { 'x-forwarded-proto': 'https' }
+			});
 
-		setSecurityHeaders(event);
+			setSecurityHeaders(event);
 
-		expect(event.capturedHeaders.get('Strict-Transport-Security')).toContain('max-age=');
+			expect(event.capturedHeaders.get('Strict-Transport-Security')).toContain('max-age=');
+		} finally {
+			if (prev === undefined) delete process.env.TRUST_PROXY;
+			else process.env.TRUST_PROXY = prev;
+		}
 	});
 
-	it('does not emit HSTS when x-forwarded-proto reports http', () => {
-		const event = createRequestEvent({
-			url: 'https://example.com/dashboard',
-			headers: { 'x-forwarded-proto': 'http' }
-		});
+	it('does not emit HSTS when x-forwarded-proto reports http behind a trusted proxy', () => {
+		const prev = process.env.TRUST_PROXY;
+		process.env.TRUST_PROXY = 'true';
+		try {
+			const event = createRequestEvent({
+				url: 'https://example.com/dashboard',
+				headers: { 'x-forwarded-proto': 'http' }
+			});
 
-		setSecurityHeaders(event);
+			setSecurityHeaders(event);
 
-		expect(event.capturedHeaders.get('Strict-Transport-Security')).toBeNull();
+			expect(event.capturedHeaders.get('Strict-Transport-Security')).toBeNull();
+		} finally {
+			if (prev === undefined) delete process.env.TRUST_PROXY;
+			else process.env.TRUST_PROXY = prev;
+		}
+	});
+
+	it('ignores spoofed x-forwarded-proto when TRUST_PROXY is not enabled', () => {
+		const prev = process.env.TRUST_PROXY;
+		delete process.env.TRUST_PROXY;
+		try {
+			const event = createRequestEvent({
+				url: 'https://example.com/dashboard',
+				headers: { 'x-forwarded-proto': 'http' }
+			});
+
+			setSecurityHeaders(event);
+
+			expect(event.capturedHeaders.get('Strict-Transport-Security')).toContain('max-age=');
+		} finally {
+			if (prev !== undefined) process.env.TRUST_PROXY = prev;
+		}
 	});
 });

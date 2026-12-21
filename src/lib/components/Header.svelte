@@ -167,7 +167,16 @@
 										{/each}
 									</div>
 								{:else}
-									<form action="/logout" method="POST" use:enhance>
+									<form
+										action="/logout"
+										method="POST"
+										use:enhance={() => {
+											closeMenu();
+											return async ({ update }) => {
+												await update();
+											};
+										}}
+									>
 										<Button
 											type="submit"
 											variant="outline"

@@ -1,4 +1,3 @@
-<!-- src/lib/components/Footer.svelte -->
 <script lang="ts">
 	const currentYear = new Date().getFullYear();
 
@@ -67,31 +66,9 @@
 		</div>
 
 		<div class="mt-10 border-t border-border/70 pt-6">
-			<div class="flex flex-col items-center justify-between gap-4 sm:flex-row">
-				<p class="text-xs text-muted-foreground">
-					© {currentYear} Creatures of Habit. All rights reserved.
-				</p>
-				<div class="flex items-center gap-5">
-					<a
-						href="/privacy"
-						class="text-xs text-muted-foreground transition-colors hover:text-foreground"
-					>
-						Privacy
-					</a>
-					<a
-						href="/terms"
-						class="text-xs text-muted-foreground transition-colors hover:text-foreground"
-					>
-						Terms
-					</a>
-					<a
-						href="/contact"
-						class="text-xs text-muted-foreground transition-colors hover:text-foreground"
-					>
-						Contact
-					</a>
-				</div>
-			</div>
+			<p class="text-xs text-muted-foreground">
+				© {currentYear} Creatures of Habit. All rights reserved.
+			</p>
 		</div>
 	</div>
 </footer>
