@@ -100,8 +100,13 @@ export async function invalidateOtherSessionsAndReissueCookie(
 }
 
 export function isSecureRequest(event: RequestEvent): boolean {
-	const xfProto = event.request.headers.get('x-forwarded-proto');
-	if (xfProto) return xfProto.split(',')[0].trim().toLowerCase() === 'https';
+	if (process.env.TRUST_PROXY === 'true') {
+		const xfProto = event.request.headers.get('x-forwarded-proto');
+		if (xfProto) {
+			const clientProto = xfProto.split(',')[0]?.trim().toLowerCase();
+			if (clientProto) return clientProto === 'https';
+		}
+	}
 	return event.url.protocol === 'https:';
 }
 
@@ -129,44 +134,55 @@ export function deleteSessionTokenCookie(event: RequestEvent): void {
 const HOUR_IN_MS = 1000 * 60 * 60;
 
 export async function createPasswordResetToken(userId: string, dbInstance = db) {
-	// Delete any existing tokens for this user
-	await dbInstance.delete(table.passwordResetToken).where(eq(table.passwordResetToken.userId, userId));
-	
-	// Create new token
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
 	const token = encodeHexLowerCase(tokenBytes);
 	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
-	
 	const expiresAt = new Date(Date.now() + HOUR_IN_MS);
-	
-	await dbInstance.insert(table.passwordResetToken).values({
-		id: tokenId,
-		userId,
-		expiresAt
-	});
-	
+
+	const write = async (target: typeof db) => {
+		await target
+			.delete(table.passwordResetToken)
+			.where(eq(table.passwordResetToken.userId, userId));
+		await target.insert(table.passwordResetToken).values({
+			id: tokenId,
+			userId,
+			expiresAt
+		});
+	};
+
+	if (dbInstance === db) {
+		await db.transaction(async (tx) => write(tx as unknown as typeof db));
+	} else {
+		await write(dbInstance);
+	}
+
 	return token;
 }
 
 export async function createEmailVerificationToken(userId: string, email: string, dbInstance = db) {
-	// Delete any existing tokens for this user
-	await dbInstance.delete(table.emailVerificationToken).where(eq(table.emailVerificationToken.userId, userId));
-
-	// Create new token
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
 	const token = encodeHexLowerCase(tokenBytes);
 	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
-	
-	const DAYS_IN_MS = 1000 * 60 * 60 * 24;
-	const expiresAt = new Date(Date.now() + DAYS_IN_MS);
+	const expiresAt = new Date(Date.now() + DAY_IN_MS);
 
-	await dbInstance.insert(table.emailVerificationToken).values({
-		id: tokenId,
-		userId,
-		expiresAt,
-		email,
-	});
-	
+	const write = async (target: typeof db) => {
+		await target
+			.delete(table.emailVerificationToken)
+			.where(eq(table.emailVerificationToken.userId, userId));
+		await target.insert(table.emailVerificationToken).values({
+			id: tokenId,
+			userId,
+			expiresAt,
+			email
+		});
+	};
+
+	if (dbInstance === db) {
+		await db.transaction(async (tx) => write(tx as unknown as typeof db));
+	} else {
+		await write(dbInstance);
+	}
+
 	return token;
 }
 
@@ -224,10 +240,13 @@ export async function validateEmailVerificationToken(token: string, dbInstance =
 
 	const { user, token: verificationToken } = result;
 
-	// Check if token is expired
+	// Check if token is expired or belongs to a previous email address
 	const tokenExpired = Date.now() >= verificationToken.expiresAt.getTime();
-	if (tokenExpired) {
-		await dbInstance.delete(table.emailVerificationToken).where(eq(table.emailVerificationToken.id, verificationToken.id));
+	const emailMismatch = verificationToken.email.toLowerCase() !== user.email.toLowerCase();
+	if (tokenExpired || emailMismatch) {
+		await dbInstance
+			.delete(table.emailVerificationToken)
+			.where(eq(table.emailVerificationToken.id, verificationToken.id));
 		return null;
 	}
 

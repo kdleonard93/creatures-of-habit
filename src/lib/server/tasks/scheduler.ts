@@ -1,3 +1,4 @@
+import { building } from '$app/environment';
 import { runAuthCleanup } from './authCleanup';
 import { runHabitNudgesTask } from './habitNudges';
 import { logger } from '$lib/utils/logger';
@@ -129,7 +130,8 @@ taskScheduler.registerTask(
 	async () => {
 		await runAuthCleanup();
 	},
-	24 * 60 * 60 * 1000
+	24 * 60 * 60 * 1000,
+	{ runOnStart: true }
 );
 
 // Hourly AI habit nudges for users whose local hour matches HABIT_NUDGE_HOUR
@@ -149,7 +151,7 @@ taskScheduler.registerTask(
  */
 export function initializeScheduler(): void {
 	// Never start background intervals during builds or unit tests.
-	if (process.env.VITEST) {
+	if (building || process.env.VITEST) {
 		return;
 	}
 	// Explicit opt-out (for example staging builds running under NODE_ENV=production).

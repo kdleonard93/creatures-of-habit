@@ -1,8 +1,11 @@
 <script lang="ts">
-    import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
+	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Handshake } from '@lucide/svelte';
-	import { cn } from '$lib/utils';
 </script>
+
+<svelte:head>
+	<title>Terms of Service | Creatures of Habit</title>
+</svelte:head>
 
 <div class="mx-auto max-w-4xl space-y-8 py-4">
 	<!-- Hero Section -->
@@ -15,7 +18,7 @@
 			Terms of Service
 		</h1>
 		<p class="mx-auto max-w-2xl text-base text-muted-foreground">
-			Last Updated: August 5, 2025
+			Last Updated: December 21, 2026
 		</p>
 	</div>
 
@@ -51,9 +54,9 @@
 						<ul class="list-disc list-inside space-y-2 text-muted-foreground ml-4">
 							<li>Create and track daily habits</li>
 							<li>Monitor progress through visual indicators and streak tracking</li>
-							<li>Earn experience points and level up virtual creatures</li>
+							<li>Earn experience points, level up virtual creatures, and play daily narrative quests</li>
 							<li>Organize habits by categories and difficulty levels</li>
-							<li>Receive notifications and reminders for habit completion</li>
+							<li>Receive notifications, reminders, and companion nudges for habit completion</li>
 						</ul>
 					</section>
 
@@ -85,7 +88,7 @@
 							<span class="h-1.5 w-1.5 rounded-full bg-primary"></span>
 							5. User Data and Privacy
 						</h2>
-						<p class="text-muted-foreground mb-3">We collect and process personal information as described in our Privacy Policy, which is incorporated by reference into these Terms. By using the Application, you consent to our collection, use, and disclosure of your information as described in our Privacy Policy.</p>
+						<p class="text-muted-foreground mb-3">We collect and process personal information as described in our <a href="/privacy" class="text-primary hover:underline">Privacy Policy</a>, which is incorporated by reference into these Terms. By using the Application, you consent to our collection, use, and disclosure of your information as described in our Privacy Policy.</p>
 						<p class="text-muted-foreground mb-3">The information we collect includes but is not limited to:</p>
 						<ul class="list-disc list-inside space-y-2 text-muted-foreground ml-4">
 							<li>Account information (username, email address, age)</li>

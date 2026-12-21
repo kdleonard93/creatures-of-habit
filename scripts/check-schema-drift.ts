@@ -187,6 +187,9 @@ async function main() {
 		}
 
 		console.log(drift ? '\nDRIFT DETECTED' : '\nNo drift');
+		if (drift) {
+			process.exitCode = 1;
+		}
 	} finally {
 		client.close();
 	}

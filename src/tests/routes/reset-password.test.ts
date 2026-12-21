@@ -49,7 +49,7 @@ describe('reset-password/[token]/+page.server.ts', () => {
 			params: { token }
 		});
 
-		await expect(load(event as never)).resolves.toEqual({ token });
+		await expect(load(event as never)).resolves.toEqual({ tokenValid: true });
 	});
 
 	it('action updates the password, deletes sessions, and consumes the token', async () => {

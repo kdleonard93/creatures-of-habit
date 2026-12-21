@@ -7,16 +7,15 @@
     import { toast } from "svelte-sonner";
     import { onMount } from "svelte";
     import type { WaitlistData } from "$lib/types";
-	import { type PostHog, type CaptureResult, posthog } from 'posthog-js';
+    import { captureClientEvent } from "$lib/client/analytics";
 
 
     const { data } = $props<{ data: WaitlistData }>();
     
     let email = $state('');
     let isSubmitting = $state(false);
-    let redirectTo = $state('');
     // Optional time-to-submit signal. Set once on mount so a bot that posts
-    // instantly can be told apart from a human. See docs/reports/06-abuse.md P-6.
+    // instantly can be told apart from a human.
     let renderedAt = $state('');
     onMount(() => {
         renderedAt = String(Date.now());
@@ -26,15 +25,18 @@
         general: ""
     });
 
+    function extractEmailDomain(rawEmail: string): string | undefined {
+        const at = rawEmail.lastIndexOf('@');
+        if (at === -1) return undefined;
+        const domain = rawEmail.slice(at + 1).trim().toLowerCase();
+        return domain || undefined;
+    }
+
     async function handleSubmit(event: Event) {
         event.preventDefault();
         const formData = new FormData(event.target as HTMLFormElement);
         const data = Object.fromEntries(formData.entries());
-
-        async function anonymizeEmail(email: string): Promise<string> {
-            const emailHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(email));
-            return Array.from(new Uint8Array(emailHash)).map(b => b.toString(16).padStart(2, '0')).join('');
-        }
+        const emailDomain = extractEmailDomain(String(data.email ?? ''));
 
         try {
             isSubmitting = true;
@@ -47,54 +49,44 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(data)
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => ({}));
             if (!response.ok) {
+                const errMsg = result?.error || result?.message || "Failed to join waitlist";
                 if (response.status === 400 && result?.error) {
                     errors.email = result.error;
                     toast.error(result.error, { duration: 4000 });
                 } else {
-                    errors.general = result?.error || "Failed to join waitlist";
-                    toast.error(errors.general, { duration: 4000 });
+                    errors.general = errMsg;
+                    toast.error(errMsg, { duration: 4000 });
                 }
                 return;
             }
             if (result.success) {
-                const emailHash = await anonymizeEmail(data.email as string);
-                
-
                 if (result.alreadySignedUp) {
-                    posthog.capture('waitlist_submission', {
-                        email_hash: emailHash,
+                    captureClientEvent('waitlist_submission', {
+                        ...(emailDomain ? { email_domain: emailDomain } : {}),
                         success: true,
-                        alreadySignedUp: true,
-                        redirectTo: null,
-                        error: null
+                        alreadySignedUp: true
                     });
-                    toast.warning('You\'re already on the waitlist! We\'ll notify you when we launch.', { 
-                        duration: 5000 
+                    toast.warning('You\'re already on the waitlist! We\'ll notify you when we launch.', {
+                        duration: 5000
                     });
-
                     return;
                 }
-                
-                posthog.capture('waitlist_submission', {
-                        email_hash: emailHash,
-                        success: true,
-                        alreadySignedUp: false,
-                        redirectTo: result.redirectTo || null,
-                        error: null
+
+                captureClientEvent('waitlist_submission', {
+                    ...(emailDomain ? { email_domain: emailDomain } : {}),
+                    success: true,
+                    alreadySignedUp: false
                 });
                 toast.success('Successfully joined waitlist!', { duration: 4000 });
                 setTimeout(() => {
                     window.location.href = result.redirectTo || '/waitlist/thank-you';
                 }, 1000);
             } else {
-                const emailHash = await anonymizeEmail(data.email as string);
-                posthog.capture('waitlist_submission', {
-                        email_hash: emailHash,
-                        success: false,
-                        redirectTo: result.redirectTo || null,
-                        error: result.error || "Failed to join waitlist"
+                captureClientEvent('waitlist_submission', {
+                    ...(emailDomain ? { email_domain: emailDomain } : {}),
+                    success: false
                 });
                 errors.general = result.error || "Failed to join waitlist";
                 toast.error(errors.general, { duration: 4000 });
@@ -103,12 +95,9 @@
             errors.general = "An unexpected error occurred. Please try again.";
             toast.error('An unexpected error occurred. Please try again.', { duration: 4000 });
             console.error('Waitlist submission error:', error);
-            const emailHash = await anonymizeEmail(data.email as string);
-            posthog.capture('waitlist_submission', {
-                    email_hash: emailHash,
-                    success: false,
-                    redirectTo: null,
-                    error: "An unexpected error occurred. Please try again."
+            captureClientEvent('waitlist_submission', {
+                ...(emailDomain ? { email_domain: emailDomain } : {}),
+                success: false
             });
         } finally {
             isSubmitting = false;
@@ -247,8 +236,6 @@
                             {/if}
                         </Button>
 
-                        <!-- Hidden redirect input for client-side navigation -->
-                        <input type="hidden" name="redirectTo" bind:value={redirectTo} />
                         <input type="hidden" name="renderedAt" value={renderedAt} />
 
                         <!-- Honeypot: off-screen, out of the tab order, must stay empty. -->

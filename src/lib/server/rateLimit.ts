@@ -117,10 +117,14 @@ export function getClientIP(event: RequestEvent): string {
 	if (trustProxy) {
 		const forwarded = event.request.headers.get('x-forwarded-for');
 		if (forwarded) {
-			const firstIP = forwarded.split(',')[0]?.trim();
-			if (firstIP && isIP(firstIP)) return firstIP;
+			// Read the rightmost valid IP appended by the trusted proxy hop so
+			// attacker-supplied leftmost X-Forwarded-For entries cannot bypass limits.
+			const parts = forwarded.split(',').map((part) => part.trim()).filter(Boolean);
+			for (let i = parts.length - 1; i >= 0; i--) {
+				if (isIP(parts[i])) return parts[i];
+			}
 		}
-		const realIP = event.request.headers.get('x-real-ip');
+		const realIP = event.request.headers.get('x-real-ip')?.trim();
 		if (realIP && isIP(realIP)) return realIP;
 	}
 	return event.getClientAddress();

@@ -1,56 +1,76 @@
 import type { Cache } from '$lib/types';
 
 interface CacheEntry<T> {
-    value: T;
-    expiry: number;
+	value: T;
+	expiry: number;
 }
 
+const DEFAULT_MAX_ENTRIES = 10_000;
+
 export class MemoryCache implements Cache {
-    private store = new Map<string, CacheEntry<unknown>>();
+	private store = new Map<string, CacheEntry<unknown>>();
+	private maxEntries: number;
 
-    constructor(cleanupIntervalMs: number = 5 * 60 * 1000) {
-        // Run cleanup periodically to remove expired entries
-        // This prevents memory leaks from keys that are never accessed again
-        if (typeof setInterval !== 'undefined') {
-            setInterval(() => {
-                this.prune();
-            }, cleanupIntervalMs).unref?.(); // unref if available (Node.js) to not hold process open
-        }
-    }
+	constructor(cleanupIntervalMs: number = 5 * 60 * 1000, maxEntries: number = DEFAULT_MAX_ENTRIES) {
+		this.maxEntries = maxEntries;
+		if (typeof setInterval !== 'undefined') {
+			setInterval(() => {
+				this.prune();
+			}, cleanupIntervalMs).unref?.();
+		}
+	}
 
-    private prune(): void {
-        const now = Date.now();
-        for (const [key, entry] of this.store.entries()) {
-            if (now > entry.expiry) {
-                this.store.delete(key);
-            }
-        }
-    }
+	private prune(): void {
+		const now = Date.now();
+		for (const [key, entry] of this.store.entries()) {
+			if (now > entry.expiry) {
+				this.store.delete(key);
+			}
+		}
+	}
 
-    async get<T>(key: string): Promise<T | null> {
-        const entry = this.store.get(key);
-        if (!entry) return null;
+	async get<T>(key: string): Promise<T | null> {
+		const entry = this.store.get(key);
+		if (!entry) return null;
 
-        if (Date.now() > entry.expiry) {
-            this.store.delete(key);
-            return null;
-        }
+		if (Date.now() > entry.expiry) {
+			this.store.delete(key);
+			return null;
+		}
 
-        return entry.value as T;
-    }
+		return entry.value as T;
+	}
 
-    async set(key: string, value: unknown, ttlMs: number): Promise<void> {
-        this.store.set(key, {
-            value,
-            expiry: Date.now() + ttlMs
-        });
-    }
+	async set(key: string, value: unknown, ttlMs: number): Promise<void> {
+		if (!this.store.has(key) && this.store.size >= this.maxEntries) {
+			this.prune();
+			if (this.store.size >= this.maxEntries) {
+				// Evict the entry closest to expiring rather than a freshly active counter.
+				let soonestKey: string | undefined;
+				let soonestExpiry = Number.POSITIVE_INFINITY;
+				for (const [entryKey, entry] of this.store.entries()) {
+					if (entry.expiry < soonestExpiry) {
+						soonestExpiry = entry.expiry;
+						soonestKey = entryKey;
+					}
+				}
+				if (soonestKey !== undefined) {
+					this.store.delete(soonestKey);
+				}
+			}
+		}
 
-    async delete(key: string): Promise<void> {
-        this.store.delete(key);
-    }
+		this.store.set(key, {
+			value,
+			expiry: Date.now() + ttlMs
+		});
+	}
 
-    async clear(): Promise<void> {
-        this.store.clear();
-    }
+	async delete(key: string): Promise<void> {
+		this.store.delete(key);
+	}
+
+	async clear(): Promise<void> {
+		this.store.clear();
+	}
 }

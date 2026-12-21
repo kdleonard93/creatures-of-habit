@@ -187,7 +187,7 @@
 	</Card>
 
 	<!-- Password Change Section -->
-	<Card>
+	<Card id="password">
 		<CardHeader class="border-b border-border/70 pb-4">
 			<CardTitle class="text-xl">Change Password</CardTitle>
 			<CardDescription>Update your account password</CardDescription>
@@ -221,6 +221,7 @@
 						id="currentPassword"
 						name="currentPassword"
 						type="password"
+						autocomplete="current-password"
 						bind:value={currentPassword}
 						required
 					/>
@@ -232,6 +233,7 @@
 						id="newPassword"
 						name="newPassword"
 						type="password"
+						autocomplete="new-password"
 						bind:value={newPassword}
 						required
 					/>
@@ -243,6 +245,7 @@
 						id="confirmPassword"
 						name="confirmPassword"
 						type="password"
+						autocomplete="new-password"
 						bind:value={confirmPassword}
 						required
 					/>

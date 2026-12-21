@@ -131,26 +131,30 @@ describe('Rate Limiting Middleware', () => {
 	});
 
 	describe('getClientIP function', () => {
-		it('should extract IP from x-forwarded-for header when TRUST_PROXY is true', async () => {
-			// Mock environment variable
+		it('should extract the rightmost trusted IP from x-forwarded-for when TRUST_PROXY is true', async () => {
 			const originalEnv = process.env.TRUST_PROXY;
 			process.env.TRUST_PROXY = 'true';
+			try {
+				const event1 = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '10.0.0.1, 192.168.1.100'
+				});
+				const event2 = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '10.0.0.1, 192.168.1.200'
+				});
+				// Attacker rotating the leftmost spoofed entry still hits the same bucket for 192.168.1.100.
+				const spoofed = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '203.0.113.99, 192.168.1.100'
+				});
 
-			const event1 = createMockEvent('/test', '127.0.0.1', {
-				'x-forwarded-for': '192.168.1.100, 10.0.0.1'
-			});
-			const event2 = createMockEvent('/test', '127.0.0.1', {
-				'x-forwarded-for': '192.168.1.200, 10.0.0.1'
-			});
-			
-			const config = { maxRequests: 1, windowMs: 60000 };
+				const config = { maxRequests: 1, windowMs: 60000 };
 
-			await expect(rateLimit(event1, config)).resolves.not.toThrow();
-			// Different forwarded IP should be treated as different client
-			await expect(rateLimit(event2, config)).resolves.not.toThrow();
-
-			// Restore environment
-			process.env.TRUST_PROXY = originalEnv;
+				await expect(rateLimit(event1, config)).resolves.not.toThrow();
+				await expect(rateLimit(event2, config)).resolves.not.toThrow();
+				await expect(rateLimit(spoofed, config)).rejects.toThrow();
+			} finally {
+				if (originalEnv === undefined) delete process.env.TRUST_PROXY;
+				else process.env.TRUST_PROXY = originalEnv;
+			}
 		});
 
 		it('should use x-real-ip header when x-forwarded-for is not available', async () => {
