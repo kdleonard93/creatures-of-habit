@@ -18,7 +18,16 @@ const EXPECTED: Record<string, string[]> = {
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
 	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
-	notification: ['user_id', 'type', 'habit_id', 'dedupe_key', 'title', 'body', 'read_at']
+	notification: [
+		'user_id',
+		'type',
+		'habit_id',
+		'dedupe_key',
+		'title',
+		'body',
+		'read_at',
+		'dismissed_at'
+	]
 };
 
 const REQUIRED_INDEXES = [
@@ -26,6 +35,7 @@ const REQUIRED_INDEXES = [
 	'unique_user_quest_date',
 	'notification_dedupe_key_unique',
 	'idx_notification_user_read',
+	'idx_notification_user_dismissed',
 	'idx_daily_tracker_user_date',
 	'unique_user_habit_date',
 	'unique_creature_user',

@@ -1,7 +1,8 @@
 import { db } from '$lib/server/db';
 import { creature, notification, user, userPreferences } from '$lib/server/db/schema';
-import { and, desc, eq, inArray } from 'drizzle-orm';
-import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { addDays, getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import { resolveNotificationPreferences } from '$lib/shared/notifications';
 import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { escapeHtml } from '$lib/utils/html';
 import { getCanonicalBaseUrl } from '$lib/utils/url';
@@ -26,12 +27,16 @@ import { sanitizeEmailSubject } from '$lib/server/services/emailVerificationServ
 import type { EmailProvider } from '$lib/types';
 
 export const DEFAULT_HABIT_NUDGE_HOUR = 18; // 6:00 PM user-local time
+export const DEFAULT_HABIT_NUDGE_COOLDOWN_DAYS = 3; // Wait 3 local days between nudges
+const MAX_HABIT_NUDGE_COOLDOWN_DAYS = 30;
 const MAX_STALE_HABITS_PER_USER = 3;
 const APP_NAME = 'Creatures of Habit';
+const DEDUPE_DATE_RE = /^habit_nudge(?:_email)?:[^:]+:(\d{4}-\d{2}-\d{2})(?::|$)/;
 
 export interface HabitNudgesRunOptions {
 	now?: Date;
 	nudgeHour?: number;
+	cooldownDays?: number;
 	ignoreLocalHour?: boolean;
 	userId?: string;
 	aiOptions?: HabitNudgeGenerationOptions;
@@ -59,6 +64,25 @@ export function resolveHabitNudgeHour(override?: number): number {
 		}
 	}
 	return DEFAULT_HABIT_NUDGE_HOUR;
+}
+
+export function resolveHabitNudgeCooldownDays(override?: number): number {
+	if (
+		typeof override === 'number' &&
+		Number.isInteger(override) &&
+		override >= 1 &&
+		override <= MAX_HABIT_NUDGE_COOLDOWN_DAYS
+	) {
+		return override;
+	}
+	const raw = process.env.HABIT_NUDGE_COOLDOWN_DAYS;
+	if (raw !== undefined && raw.trim() !== '') {
+		const parsed = Number.parseInt(raw.trim(), 10);
+		if (Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_HABIT_NUDGE_COOLDOWN_DAYS) {
+			return parsed;
+		}
+	}
+	return DEFAULT_HABIT_NUDGE_COOLDOWN_DAYS;
 }
 
 export function createHabitNudgeDigestHtml(params: {
@@ -189,15 +213,37 @@ function parseEmailDeliveryMarker(body: string): { status?: string; habitIds: st
 	}
 }
 
-async function getTodayDeliveryState(
+function resolveRowLocalDay(
+	row: { dedupeKey: string | null; createdAt: string },
+	timeZone: string
+): string | null {
+	if (row.dedupeKey) {
+		const match = DEDUPE_DATE_RE.exec(row.dedupeKey);
+		if (match?.[1]) {
+			return match[1];
+		}
+	}
+	const created = parseSqliteUtcTimestamp(row.createdAt);
+	return created ? getDateOnlyInTimeZone(created, timeZone) : null;
+}
+
+async function getNudgeDeliveryState(
 	userId: string,
 	today: string,
-	timeZone: string
+	timeZone: string,
+	now: Date,
+	cooldownDays: number
 ): Promise<{
 	inAppDelivered: boolean;
 	emailDelivered: boolean;
 	emailPending: boolean;
 }> {
+	// Pad the SQL timestamp cutoff by 2 days to cover all IANA timezone offsets (UTC-12..UTC+14).
+	const sqlCutoff = formatSqliteTimestamp(
+		new Date(now.getTime() - (cooldownDays + 2) * 24 * 60 * 60 * 1000)
+	);
+	const cooldownWindowStart = addDays(today, -(cooldownDays - 1));
+
 	const recent = await db
 		.select({
 			type: notification.type,
@@ -209,52 +255,47 @@ async function getTodayDeliveryState(
 		.where(
 			and(
 				eq(notification.userId, userId),
-				inArray(notification.type, ['habit_nudge', 'habit_nudge_email'])
+				inArray(notification.type, ['habit_nudge', 'habit_nudge_email']),
+				gte(notification.createdAt, sqlCutoff)
 			)
 		)
-		.orderBy(desc(notification.createdAt))
-		.limit(15);
-
-	const emailKey = makeEmailDedupeKey(userId, today);
-	const inAppPrefix = `habit_nudge:${userId}:${today}:`;
+		.orderBy(desc(notification.createdAt));
 
 	let inAppDelivered = false;
 	let emailDelivered = false;
 	let emailPending = false;
 
 	for (const row of recent) {
+		const rowDay = resolveRowLocalDay(row, timeZone);
+		if (!rowDay || rowDay < cooldownWindowStart || rowDay > today) {
+			continue;
+		}
+
 		if (row.type === 'habit_nudge_email') {
-			if (row.dedupeKey === emailKey) {
-				const marker = parseEmailDeliveryMarker(row.body);
-				if (marker.status === 'pending') {
-					// A pending claim proves a send was attempted, not that the provider
-					// accepted it. Keep it indeterminate: no resend and no false 'sent' state.
-					emailPending = true;
-				} else {
-					emailDelivered = true;
-				}
+			const marker = parseEmailDeliveryMarker(row.body);
+			if (marker.status === 'pending') {
+				// A pending claim proves a send was attempted, not that the provider
+				// accepted it. Keep it indeterminate: no resend and no false 'sent' state.
+				emailPending = true;
+			} else {
+				emailDelivered = true;
 			}
 			continue;
 		}
-		if (row.dedupeKey?.startsWith(inAppPrefix)) {
-			inAppDelivered = true;
-			continue;
-		}
-		const created = parseSqliteUtcTimestamp(row.createdAt);
-		if (created && getDateOnlyInTimeZone(created, timeZone) === today) {
-			inAppDelivered = true;
-		}
+
+		inAppDelivered = true;
 	}
 
 	return { inAppDelivered, emailDelivered, emailPending };
 }
 
-/** Hourly job generating and delivering stale-habit nudges with DB dedupe keys. See Developer Runbook, "Habit nudge email claim lifecycle". */
+/** Hourly job generating and delivering stale-habit nudges with DB dedupe keys and multi-day spacing. */
 export async function runHabitNudgesTask(
 	options: HabitNudgesRunOptions = {}
 ): Promise<HabitNudgesRunSummary> {
 	const now = options.now ?? new Date();
 	const targetHour = resolveHabitNudgeHour(options.nudgeHour);
+	const cooldownDays = resolveHabitNudgeCooldownDays(options.cooldownDays);
 	const emailProvider =
 		options.emailProvider ?? new ResendEmailProvider(process.env.RESEND_API_KEY);
 	const senderEmail = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
@@ -305,17 +346,10 @@ export async function runHabitNudgesTask(
 			continue;
 		}
 
-		// Reminders and in-app default on when no preferences row exists;
-		// email digests are opt-in (require explicit emailNotifications === 1).
-		const remindersEnabled =
-			candidate.reminderNotifications === null || candidate.reminderNotifications === undefined
-				? true
-				: candidate.reminderNotifications === 1;
-		const inAppEnabled =
-			candidate.inAppNotifications === null || candidate.inAppNotifications === undefined
-				? true
-				: candidate.inAppNotifications === 1;
-		const emailEnabled = candidate.emailNotifications === 1 && Boolean(candidate.email);
+		const prefs = resolveNotificationPreferences(candidate);
+		const remindersEnabled = prefs.reminderNotifications;
+		const inAppEnabled = prefs.inAppNotifications;
+		const emailEnabled = prefs.emailNotifications && Boolean(candidate.email);
 
 		if (!remindersEnabled || (!inAppEnabled && !emailEnabled)) {
 			continue;
@@ -323,7 +357,13 @@ export async function runHabitNudgesTask(
 
 		try {
 			const today = getDateOnlyInTimeZone(now, timeZone);
-			const deliveryState = await getTodayDeliveryState(candidate.userId, today, timeZone);
+			const deliveryState = await getNudgeDeliveryState(
+				candidate.userId,
+				today,
+				timeZone,
+				now,
+				cooldownDays
+			);
 
 			const needsInApp = inAppEnabled && !deliveryState.inAppDelivered;
 			// A pending claim is not proof of delivery and must not be promoted from

@@ -376,10 +376,12 @@ export const notification = sqliteTable('notification', {
     title: text('title').notNull(),
     body: text('body').notNull(),
     readAt: text('read_at'),
+    dismissedAt: text('dismissed_at'),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
         userReadIdx: index('idx_notification_user_read').on(table.userId, table.readAt),
+        userDismissedIdx: index('idx_notification_user_dismissed').on(table.userId, table.dismissedAt),
         userTypeCreatedIdx: index('idx_notification_user_type_created').on(
             table.userId,
             table.type,

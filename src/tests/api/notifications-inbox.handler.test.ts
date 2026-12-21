@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { GET, PATCH } from '../../routes/api/notifications/inbox/+server';
+import { DELETE, GET, PATCH } from '../../routes/api/notifications/inbox/+server';
 import { POST as completeHabitPost } from '../../routes/api/habits/[id]/complete/+server';
 import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
@@ -42,6 +42,16 @@ describe('/api/notifications/inbox (real handlers)', () => {
 			})
 		);
 		expect(patchRes.status).toBe(401);
+
+		const deleteRes = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: null,
+				body: { clearAll: true }
+			})
+		);
+		expect(deleteRes.status).toBe(401);
 	});
 
 	it('returns unread-first notifications scoped to the caller and hides inbox when in-app is disabled', async () => {
@@ -190,6 +200,121 @@ describe('/api/notifications/inbox (real handlers)', () => {
 			.from(notification)
 			.where(eq(notification.id, otherNotification.id));
 		expect(stillUnreadOther.readAt).toBeNull();
+	});
+
+	it('soft-dismisses individual or all inbox notifications while keeping rows in DB for dedupe', async () => {
+		const [nRead, nUnread] = await testDb.db
+			.insert(notification)
+			.values([
+				{
+					userId: owner.id,
+					type: 'habit_nudge',
+					dedupeKey: `habit_nudge:${owner.id}:2026-06-15:h1`,
+					title: 'Read nudge',
+					body: 'Already read',
+					readAt: '2026-06-15T18:05:00.000Z'
+				},
+				{
+					userId: owner.id,
+					type: 'habit_nudge',
+					dedupeKey: `habit_nudge:${owner.id}:2026-06-15:h2`,
+					title: 'Unread nudge',
+					body: 'Fresh nudge',
+					readAt: null
+				}
+			])
+			.returning();
+		const [otherRow] = await testDb.db
+			.insert(notification)
+			.values([{ userId: other.id, type: 'habit_nudge', title: 'Other', body: 'Body' }])
+			.returning();
+
+		// Invalid body -> 400
+		const badRes = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: owner,
+				body: {}
+			})
+		);
+		expect(badRes.status).toBe(400);
+
+		// Another user's row -> 404
+		const foreignRes = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: owner,
+				body: { id: otherRow.id }
+			})
+		);
+		expect(foreignRes.status).toBe(404);
+
+		// Dismiss single read notification -> hidden from GET, preserved in DB
+		const dismissSingle = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: owner,
+				body: { id: nRead.id }
+			})
+		);
+		expect(dismissSingle.status).toBe(200);
+		expect(await dismissSingle.json()).toEqual({ dismissed: 1, unreadCount: 1 });
+
+		// Idempotent repeat dismiss -> dismissed: 0
+		const repeatDismiss = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: owner,
+				body: { id: nRead.id }
+			})
+		);
+		expect(repeatDismiss.status).toBe(200);
+		expect(await repeatDismiss.json()).toEqual({ dismissed: 0, unreadCount: 1 });
+
+		const afterSingle = await (
+			await GET(createRequestEvent({ url: '/api/notifications/inbox', user: owner }))
+		).json();
+		expect(afterSingle.notifications.map((row: { id: string }) => row.id)).toEqual([nUnread.id]);
+		expect(afterSingle.unreadCount).toBe(1);
+
+		// Clear all -> dismisses remaining unread item, marks it read, leaves other user intact
+		const clearAllRes = await DELETE(
+			createRequestEvent({
+				method: 'DELETE',
+				url: '/api/notifications/inbox',
+				user: owner,
+				body: { clearAll: true }
+			})
+		);
+		expect(clearAllRes.status).toBe(200);
+		expect(await clearAllRes.json()).toEqual({ dismissed: 1, unreadCount: 0 });
+
+		const afterClear = await (
+			await GET(createRequestEvent({ url: '/api/notifications/inbox', user: owner }))
+		).json();
+		expect(afterClear.notifications).toEqual([]);
+		expect(afterClear.unreadCount).toBe(0);
+
+		// Rows still exist in DB with dismissedAt and readAt populated so cooldown/dedupe persists
+		const persistedOwnerRows = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.userId, owner.id));
+		expect(persistedOwnerRows).toHaveLength(2);
+		for (const row of persistedOwnerRows) {
+			expect(row.dismissedAt).toBeTruthy();
+			expect(row.readAt).toBeTruthy();
+		}
+
+		const [untouchedOther] = await testDb.db
+			.select()
+			.from(notification)
+			.where(eq(notification.id, otherRow.id));
+		expect(untouchedOther.dismissedAt).toBeNull();
 	});
 
 	it('completes a recently nudged habit cleanly while evaluating 24h nudge funnel tracking', async () => {

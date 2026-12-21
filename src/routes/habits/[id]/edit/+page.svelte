@@ -3,6 +3,7 @@
     import type { PageData } from './$types';
     import { goto } from '$app/navigation';
     import type { HabitData } from '$lib/types';
+    import { updateSavedReminderTitle } from '$lib/notifications/NotificationManager';
 
 
     import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -46,6 +47,7 @@
             throw new Error(errorData.error);
         }
 
+        updateSavedReminderTitle(data.habit.id, formData.title, data.user?.id);
         await goto('/habits');
     }
 </script>

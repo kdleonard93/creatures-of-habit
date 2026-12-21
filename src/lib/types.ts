@@ -171,7 +171,12 @@ export interface Notifications {
 }
 
 export interface NotificationBackend {
-    sendEmail(subject: string, message: string, category?: NotificationCategory): Promise<void>;
+    sendEmail(
+        subject: string,
+        message: string,
+        category?: NotificationCategory,
+        habitTitle?: string
+    ): Promise<void>;
 }
 
 export type NotificationChannel = 'email' | 'push' | 'in-app';

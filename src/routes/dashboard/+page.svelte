@@ -28,6 +28,7 @@
 	import { toast } from 'svelte-sonner';
 	import DailyProgressSummary from '$lib/components/dashboard/DailyProgressSummary.svelte';
 	import HabitCard from '$lib/components/habits/HabitCard.svelte';
+	import { notificationManager } from '$lib/notifications/NotificationManager';
 	import { sortHabitsForDisplay } from '$lib/utils/habitSorting';
 
 	const props = $props<{ data: PageData }>();
@@ -126,6 +127,7 @@
 				throw new Error('Failed to delete habit');
 			}
 
+			notificationManager.clearNotification(`habit-reminder-${target.id}`);
 			toast.success(`${target.title} moved to deleted habits`);
 			pendingDelete = null;
 			await invalidateAll();

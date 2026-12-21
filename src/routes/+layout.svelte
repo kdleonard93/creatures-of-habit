@@ -46,9 +46,9 @@
 		if (!browser) return;
 
 		const user = data.user;
-		if (!user) {
+		if (!user || !user.emailVerified) {
 			// Cancel pending reminder timers and clear displayed notifications on sign-out
-			// (SPA logout via use:enhance keeps the NotificationManager singleton alive).
+			// or while an account awaits email verification.
 			if (restoredForUserId !== null) {
 				notificationManager.clearAllNotifications();
 				notificationManager.setPreferences(null);

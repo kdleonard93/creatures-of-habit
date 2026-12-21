@@ -637,7 +637,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			expect(dedupedRes.status).toBe(200);
 			expect((await dedupedRes.json()).summary.notificationsCreated).toBe(0);
 
-			// Third run with force: true clears today's dedupe and re-delivers.
+			// Third run with force: true clears cooldown dedupe and re-delivers.
 			const forcedRes = await postTriggerNudges(
 				createRequestEvent({
 					method: 'POST',
@@ -650,6 +650,26 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			const forcedBody = await forcedRes.json();
 			expect(forcedBody.summary.notificationsCreated).toBe(1);
 			expect(forcedBody.message).toContain('1 in-app nudge(s)');
+
+			// Also verify force: true clears legacy rows without dedupeKey from yesterday.
+			await testDb.db.delete(notification);
+			await testDb.db.insert(notification).values({
+				userId: userA.id,
+				type: 'habit_nudge',
+				dedupeKey: null,
+				title: 'Yesterday legacy nudge',
+				body: 'Should be cleared by force'
+			});
+			const forcedLegacyRes = await postTriggerNudges(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/trigger-nudges',
+					user: userA,
+					body: { force: true }
+				})
+			);
+			expect(forcedLegacyRes.status).toBe(200);
+			expect((await forcedLegacyRes.json()).summary.notificationsCreated).toBe(1);
 		});
 
 		it('reports email delivery in the message when only email notifications are enabled', async () => {

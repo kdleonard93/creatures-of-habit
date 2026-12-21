@@ -5,6 +5,8 @@ import {
 	buildHabitNudgeOpenedEvent,
 	buildHabitNudgeSentEvent,
 	createHabitNudgeDigestHtml,
+	DEFAULT_HABIT_NUDGE_COOLDOWN_DAYS,
+	resolveHabitNudgeCooldownDays,
 	runHabitNudgesTask
 } from '$lib/server/tasks/habitNudges';
 import { TaskScheduler } from '$lib/server/tasks/scheduler';
@@ -532,6 +534,65 @@ describe('habitNudges scheduler task (real DB)', () => {
 		expect(whitespaceSummary.notificationsCreated).toBe(0);
 		expect(sent).toHaveLength(0);
 		expect(await testDb.db.select().from(notification)).toHaveLength(0);
+	});
+
+	it('spaces nudges out across the multi-day cooldown even after the user dismisses them', async () => {
+		const day0 = new Date('2026-06-15T18:00:00Z');
+		const day1 = new Date('2026-06-16T18:00:00Z');
+		const day2 = new Date('2026-06-17T18:00:00Z');
+		const day3 = new Date('2026-06-18T18:00:00Z');
+
+		const owner = await seedUser(testDb.db, {
+			email: 'spacing@example.com',
+			username: 'spacinguser',
+			emailVerified: true,
+			timezone: 'UTC'
+		});
+		await seedHabit(testDb.db, owner.id, { title: 'Evening Walk', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: owner.id,
+			emailNotifications: 1,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+
+		const { provider, sent } = createMockEmailProvider();
+
+		// Default cooldown is 3 days.
+		expect(DEFAULT_HABIT_NUDGE_COOLDOWN_DAYS).toBe(3);
+		expect(resolveHabitNudgeCooldownDays(5)).toBe(5);
+		expect(resolveHabitNudgeCooldownDays(0)).toBe(3);
+
+		// Day 0: user receives both in-app and email nudge.
+		const runDay0 = await runHabitNudgesTask({ now: day0, nudgeHour: 18, emailProvider: provider });
+		expect(runDay0.usersNudged).toBe(1);
+		expect(runDay0.notificationsCreated).toBe(1);
+		expect(runDay0.emailsSent).toBe(1);
+
+		// User clears the notification from the bell panel on Day 0.
+		await testDb.db
+			.update(notification)
+			.set({ dismissedAt: day0.toISOString(), readAt: day0.toISOString() })
+			.where(eq(notification.userId, owner.id));
+
+		// Day +1 and Day +2: still inside the 3-day cooldown window -> skipped.
+		const runDay1 = await runHabitNudgesTask({ now: day1, nudgeHour: 18, emailProvider: provider });
+		expect(runDay1.usersNudged).toBe(0);
+		expect(runDay1.notificationsCreated).toBe(0);
+		expect(runDay1.emailsSent).toBe(0);
+
+		const runDay2 = await runHabitNudgesTask({ now: day2, nudgeHour: 18, emailProvider: provider });
+		expect(runDay2.usersNudged).toBe(0);
+		expect(runDay2.notificationsCreated).toBe(0);
+		expect(runDay2.emailsSent).toBe(0);
+		expect(sent).toHaveLength(1);
+
+		// Day +3: cooldown elapsed -> eligible again!
+		const runDay3 = await runHabitNudgesTask({ now: day3, nudgeHour: 18, emailProvider: provider });
+		expect(runDay3.usersNudged).toBe(1);
+		expect(runDay3.notificationsCreated).toBe(1);
+		expect(runDay3.emailsSent).toBe(1);
+		expect(sent).toHaveLength(2);
 	});
 
 	it('TaskScheduler supports runOnStart and runTaskNow', async () => {
