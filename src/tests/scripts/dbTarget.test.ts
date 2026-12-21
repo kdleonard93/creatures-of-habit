@@ -3,6 +3,7 @@ import { resolveDbTarget } from '../../../scripts/lib/dbTarget';
 
 describe('scripts/lib/dbTarget resolveDbTarget', () => {
 	beforeEach(() => {
+		vi.stubEnv('DB_TARGET', '');
 		vi.stubEnv('LOCAL_DATABASE_URL', 'file:test-local.db');
 		vi.stubEnv('TURSO_DATABASE_URL', 'libsql://prod.turso.io');
 		vi.stubEnv('TURSO_AUTH_TOKEN', 'prod-token');
@@ -15,7 +16,7 @@ describe('scripts/lib/dbTarget resolveDbTarget', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('defaults to the local database when no target flag is passed', () => {
+	it('defaults to the local database when no target flag or DB_TARGET is set', () => {
 		const target = resolveDbTarget(['node', 'script.ts']);
 		expect(target).toEqual({
 			name: 'local',
@@ -30,6 +31,28 @@ describe('scripts/lib/dbTarget resolveDbTarget', () => {
 			name: 'staging',
 			url: 'libsql://staging.turso.io',
 			authToken: 'staging-token',
+			remote: true
+		});
+	});
+
+	it('honors DB_TARGET=staging when no CLI flag is passed', () => {
+		vi.stubEnv('DB_TARGET', 'staging');
+		const target = resolveDbTarget(['node', 'script.ts']);
+		expect(target).toEqual({
+			name: 'staging',
+			url: 'libsql://staging.turso.io',
+			authToken: 'staging-token',
+			remote: true
+		});
+	});
+
+	it('honors DB_TARGET=remote when no CLI flag is passed', () => {
+		vi.stubEnv('DB_TARGET', 'remote');
+		const target = resolveDbTarget(['node', 'script.ts']);
+		expect(target).toEqual({
+			name: 'remote',
+			url: 'libsql://prod.turso.io',
+			authToken: 'prod-token',
 			remote: true
 		});
 	});
@@ -50,6 +73,26 @@ describe('scripts/lib/dbTarget resolveDbTarget', () => {
 		});
 
 		expect(() => resolveDbTarget(['node', 'script.ts', '--staging', '--remote'])).toThrow('exit:1');
+		expect(exitSpy).toHaveBeenCalledWith(1);
+	});
+
+	it('exits with code 1 when CLI flag conflicts with DB_TARGET', () => {
+		vi.stubEnv('DB_TARGET', 'remote');
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
+			throw new Error(`exit:${code}`);
+		});
+
+		expect(() => resolveDbTarget(['node', 'script.ts', '--staging'])).toThrow('exit:1');
+		expect(exitSpy).toHaveBeenCalledWith(1);
+	});
+
+	it('exits with code 1 when DB_TARGET is invalid', () => {
+		vi.stubEnv('DB_TARGET', 'production');
+		const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
+			throw new Error(`exit:${code}`);
+		});
+
+		expect(() => resolveDbTarget(['node', 'script.ts'])).toThrow('exit:1');
 		expect(exitSpy).toHaveBeenCalledWith(1);
 	});
 
