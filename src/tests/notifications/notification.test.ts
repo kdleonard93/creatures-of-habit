@@ -167,4 +167,46 @@ describe('NotificationManager', () => {
             type: 'in-app'
         }));
     });
+
+    it('still shows in-app and browser notifications when email delivery fails or is disabled', async () => {
+        const failingBackend: NotificationBackend = {
+            sendEmail: vi.fn().mockRejectedValue(new Error('Notification disabled by user preferences'))
+        };
+        const manager = new NotificationManager(failingBackend);
+
+        await manager.showNotification(
+            'habit-reminder-1',
+            'Time to complete your habit: Read 20 pages',
+            'email',
+            'Habit Reminder',
+            'reminder'
+        );
+
+        const displayed = getStoreNotifications();
+        expect(displayed).toHaveLength(1);
+        expect(displayed[0].id).toBe('habit-reminder-1');
+        expect(displayed[0].message).toBe('Time to complete your habit: Read 20 pages');
+        expect(displayed[0].browserNotification).toBeDefined();
+        expect(failingBackend.sendEmail).toHaveBeenCalledOnce();
+    });
+
+    it('restores saved localStorage reminders and fires them when scheduled time arrives', () => {
+        vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
+        localStorage.clear();
+        localStorage.setItem(
+            'reminder_h-42',
+            JSON.stringify({ time: '18:05', habitTitle: 'Stretch' })
+        );
+
+        const count = notificationManager.restoreSavedReminders();
+        expect(count).toBe(1);
+        expect(getStoreNotifications()).toHaveLength(0);
+
+        vi.advanceTimersByTime(5 * 60 * 1000);
+        const displayed = getStoreNotifications();
+        expect(displayed).toHaveLength(1);
+        expect(displayed[0].id).toBe('habit-reminder-h-42');
+        expect(displayed[0].message).toContain('Stretch');
+        localStorage.clear();
+    });
 });

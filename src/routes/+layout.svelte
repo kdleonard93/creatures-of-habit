@@ -9,11 +9,13 @@
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
 	import { syncBrowserTimeZone } from '$lib/client/timezone';
+	import { notificationManager } from '$lib/notifications/NotificationManager';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
 	let timezoneSyncAttempted = false;
 	let themeInitialized = false;
+	let remindersRestored = false;
 
 	$effect(() => {
 		if (!browser || themeInitialized) return;
@@ -37,6 +39,12 @@
 
 		timezoneSyncAttempted = true;
 		void syncBrowserTimeZone(user.timezone);
+	});
+
+	$effect(() => {
+		if (!browser || remindersRestored || !data.user) return;
+		remindersRestored = true;
+		notificationManager.restoreSavedReminders();
 	});
 </script>
 

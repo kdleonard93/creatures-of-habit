@@ -1,4 +1,5 @@
 import { get } from 'svelte/store';
+import { toast } from 'svelte-sonner';
 import type { Notifications, NotificationChannel, NotificationCategory, NotificationBackend } from '$lib/types';
 import { notifications } from './NotificationStore';
 import { ApiNotificationBackend } from './ApiNotificationBackend';
@@ -8,8 +9,21 @@ export interface NotificationPlugin {
     send(notification: Notifications): void;
 }
 
+export function computeNextReminderDelayMs(time: string, now: Date = new Date()): number {
+    const [hours, minutes] = time.split(':').map(Number);
+    if (Number.isNaN(hours) || Number.isNaN(minutes) || hours < 0 || hours > 23 || minutes < 0 || minutes > 59) {
+        throw new Error('Invalid reminder time');
+    }
+    const reminderDate = new Date(now);
+    reminderDate.setHours(hours, minutes, 0, 0);
+    if (reminderDate <= now) {
+        reminderDate.setDate(reminderDate.getDate() + 1);
+    }
+    return reminderDate.getTime() - now.getTime();
+}
+
 export class NotificationManager {
-    private timeouts: Map<string, number> = new Map();
+    private timeouts: Map<string, ReturnType<typeof setTimeout>> = new Map();
     private plugins: NotificationPlugin[] = [];
     private permission: NotificationPermission = 'default';
     private backend: NotificationBackend;
@@ -44,6 +58,48 @@ export class NotificationManager {
         this.plugins.push(plugin);
     }
 
+    /**
+     * Restore and schedule all saved `reminder_<habitId>` entries from localStorage
+     * so reminders fire on any authenticated page, not only when HabitReminder mounts.
+     */
+    public restoreSavedReminders(): number {
+        if (typeof localStorage === 'undefined') return 0;
+
+        let scheduled = 0;
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || !key.startsWith('reminder_')) continue;
+
+            const habitId = key.slice('reminder_'.length);
+            if (!habitId) continue;
+
+            const raw = localStorage.getItem(key);
+            if (!raw) continue;
+
+            try {
+                const parsed = JSON.parse(raw) as { time?: unknown; habitTitle?: unknown };
+                if (typeof parsed?.time !== 'string' || !parsed.time) continue;
+                const habitTitle =
+                    typeof parsed.habitTitle === 'string' && parsed.habitTitle.trim()
+                        ? parsed.habitTitle.trim()
+                        : 'Your Habit';
+                const delay = computeNextReminderDelayMs(parsed.time);
+                void this.scheduleNotification(
+                    `habit-reminder-${habitId}`,
+                    `Time to complete your habit: ${habitTitle}`,
+                    'email',
+                    'Habit Reminder',
+                    delay,
+                    'reminder'
+                );
+                scheduled++;
+            } catch {
+                // Ignore corrupt localStorage entries.
+            }
+        }
+        return scheduled;
+    }
+
     public async scheduleNotification(
         id: string, 
         message: string, 
@@ -52,18 +108,24 @@ export class NotificationManager {
         delay: number,
         category?: NotificationCategory
     ): Promise<void> {
-        // Clear existing timeout for this ID if it exists
-        this.clearNotification(id);
+        // Replace any existing pending timer for this ID without dismissing an
+        // already-delivered notification in the bell inbox.
+        const existingTimeout = this.timeouts.get(id);
+        if (existingTimeout) {
+            clearTimeout(existingTimeout);
+            this.timeouts.delete(id);
+        }
 
         // Schedule the notification
         const timeoutId = setTimeout(() => {
+            this.timeouts.delete(id);
             void this.showNotification(id, message, channel, subject, category).catch((error) => {
                 console.error('Scheduled notification failed:', error);
             });
         }, delay);
 
         // Store the timeout ID
-        this.timeouts.set(id, Number(timeoutId));
+        this.timeouts.set(id, timeoutId);
     }
 
     public async showNotification(
@@ -82,15 +144,22 @@ export class NotificationManager {
             category
         };
 
-        // Send email notification via backend if channel is email
-        if (channel === 'email') {
-            await this.backend.sendEmail(subject, message, category);
+        // Add to the in-app notification store immediately so a disabled or failing
+        // email preference can never block in-app or browser delivery.
+        notifications.update(n => [...n.filter(existing => existing.id !== id), notification]);
+
+        if (typeof window !== 'undefined') {
+            toast.info(subject, {
+                description: message,
+                duration: 8000
+            });
         }
 
         // Show browser notification if permission granted
         if (this.isPermissionGranted() && channel !== 'in-app' && typeof window !== 'undefined' && 'Notification' in window) {
-            const browserNotification = new Notification(message, {
-                icon: '/favicon.png'
+            const browserNotification = new Notification(subject, {
+                body: message,
+                icon: '/logo.png'
             });
             browserNotification.onclick = () => {
                 window.focus();
@@ -99,12 +168,18 @@ export class NotificationManager {
             notification.browserNotification = browserNotification;
         }
 
-        // Add to the notifications store
-        notifications.update(n => [...n, notification]);
-
         // Send to plugins
         for (const plugin of this.plugins) {
             plugin.send(notification);
+        }
+
+        // Best-effort email delivery (users have email notifications off by default).
+        if (channel === 'email') {
+            try {
+                await this.backend.sendEmail(subject, message, category);
+            } catch (error) {
+                console.warn('Email notification skipped or failed:', error);
+            }
         }
     }
 
