@@ -35,15 +35,15 @@ export const POST: RequestHandler = async (event) => {
             return json({ error: 'Points must be a positive whole number' }, { status: 400 });
         }
 
-        if (source !== undefined && source !== 'boost' && source !== 'level') {
-            return json({ error: 'Source must be "boost" or "level"' }, { status: 400 });
+        if (source !== undefined && source !== 'auto' && source !== 'boost' && source !== 'level') {
+            return json({ error: 'Source must be "auto", "boost", or "level"' }, { status: 400 });
         }
 
         const result = await spendStatBoostPoints(
             session.user.id,
             stat as string,
             points,
-            (source as 'boost' | 'level' | undefined) ?? 'boost'
+            (source as 'auto' | 'boost' | 'level' | undefined) ?? 'auto'
         );
         
         return json(result);

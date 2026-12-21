@@ -1,11 +1,15 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { creatureStats, creature } from '$lib/server/db/schema';
-import { eq } from 'drizzle-orm';
-import { creatureEquipment } from '$lib/server/db/schema';
+import { creatureStats, creature, creatureEquipment } from '$lib/server/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { getEffectiveStats } from '$lib/server/xp';
-import { getAvailableLevelPoints, getLevelStatPoints } from '$lib/shared/stats';
+import {
+	getAvailableLevelPoints,
+	getBaseStatCap,
+	getLevelStatPoints,
+	getTotalAvailableStatPoints
+} from '$lib/shared/stats';
 import { equipmentDefinitions } from '$lib/data/equipment';
 import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
 import { captureServerException } from '$lib/server/observability';
@@ -39,11 +43,16 @@ export const GET: RequestHandler = async (event) => {
             .where(eq(creatureStats.creatureId, userCreature[0].id))
             .limit(1);
         
-        // Get creature equipment
+        // Get equipped creature equipment only so unequipped inventory never inflates stats.
         const equipment = await db
             .select()
             .from(creatureEquipment)
-            .where(eq(creatureEquipment.creatureId, userCreature[0].id));
+            .where(
+                and(
+                    eq(creatureEquipment.creatureId, userCreature[0].id),
+                    eq(creatureEquipment.equipped, 1)
+                )
+            );
 
         if (stats.length === 0) {
             // Create default stats for existing users
@@ -84,22 +93,31 @@ export const GET: RequestHandler = async (event) => {
             baseStats,
             userCreature[0].race as CreatureRaceType,
             userCreature[0].class as CreatureClassType,
-            userCreature[0].level as number,
             equipmentWithBonuses
         );
 
-        const level = userCreature[0].level as number;
+        const level = (userCreature[0].level as number) || 1;
+        const statBoostPoints = statData.statBoostPoints || 0;
         const levelStatPointsSpent = statData.levelStatPointsSpent || 0;
+        const availableLevelPoints = getAvailableLevelPoints(level, levelStatPointsSpent);
+        const totalAvailablePoints = getTotalAvailableStatPoints(
+            statBoostPoints,
+            level,
+            levelStatPointsSpent
+        );
+        const baseStatCap = getBaseStatCap(level);
 
         return json({
-            statBoostPoints: statData.statBoostPoints || 0,
+            statBoostPoints,
             level,
+            baseStatCap,
             levelStatPointsEarned: getLevelStatPoints(level),
             levelStatPointsSpent,
-            availableLevelPoints: getAvailableLevelPoints(level, levelStatPointsSpent),
-            // Base (pre-bonus) stats are returned so the UI can disable a spend
-            // once a base stat reaches the cap of 15. The top-level fields below
-            // stay effective (race, class, equipment applied) for display.
+            availableLevelPoints,
+            totalAvailablePoints,
+            // Base (pre-bonus) stats are returned so the UI can show progress toward
+            // the level-scaled base cap. Top-level fields stay effective (race, class,
+            // and equipped gear applied) for display and quest stat checks.
             baseStats,
             strength: effectiveStats.strength,
             dexterity: effectiveStats.dexterity,

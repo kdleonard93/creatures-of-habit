@@ -94,8 +94,9 @@ describe('POST /api/character/boost-stat (real handler)', () => {
 		expect(body.error).toMatch(/insufficient/i);
 	});
 
-	it('spends points and returns the updated stat and balance', async () => {
-		const created = await seedCreature(testDb.db, owner.id);
+	it('spends points via unified auto source and returns the updated stat and balance', async () => {
+		const created = await seedCreature(testDb.db, owner.id, { level: 5 });
+		// Level 5 gives 1 level point + 3 quest boost points = 4 total available.
 		await seedStats(created.id, 3, 10);
 
 		const response = await POST(boostEvent({ stat: 'strength', points: 2 }, cookies));
@@ -105,27 +106,55 @@ describe('POST /api/character/boost-stat (real handler)', () => {
 		expect(body).toMatchObject({
 			success: true,
 			newStatValue: 12,
-			remainingPoints: 1,
-			source: 'boost'
+			baseStatCap: 20,
+			remainingPoints: 2,
+			totalAvailablePoints: 2,
+			source: 'auto',
+			levelStatPointsSpent: 1,
+			availableLevelPoints: 0,
+			statBoostPoints: 2
 		});
 
 		const [row] = await testDb.db.select().from(creatureStats);
 		expect(row.strength).toBe(12);
-		expect(row.statBoostPoints).toBe(1);
+		expect(row.levelStatPointsSpent).toBe(1);
+		expect(row.statBoostPoints).toBe(2);
 	});
 
-	it('rejects a spend that would raise a base stat above the cap', async () => {
-		const created = await seedCreature(testDb.db, owner.id);
-		await seedStats(created.id, 5, 14);
+	it('allows raising base stats past 15 up to the level-scaled cap (15 + level) and rejects beyond it', async () => {
+		const created = await seedCreature(testDb.db, owner.id, { level: 1 });
+		// Level 1 base cap is 16: raising 15 -> 16 succeeds, raising 16 -> 17 fails.
+		await seedStats(created.id, 5, 15);
 
-		const response = await POST(boostEvent({ stat: 'strength', points: 2 }, cookies));
-		expect(response.status).toBe(409);
-		const body = await response.json();
-		expect(body.error).toMatch(/maximum/i);
+		const allowed = await POST(boostEvent({ stat: 'strength', points: 1 }, cookies));
+		expect(allowed.status).toBe(200);
+		expect((await allowed.json()).newStatValue).toBe(16);
+
+		const rejected = await POST(boostEvent({ stat: 'strength', points: 1 }, cookies));
+		expect(rejected.status).toBe(409);
+		const body = await rejected.json();
+		expect(body.error).toMatch(/maximum of 16/i);
 
 		const [row] = await testDb.db.select().from(creatureStats);
-		expect(row.strength).toBe(14);
-		expect(row.statBoostPoints).toBe(5);
+		expect(row.strength).toBe(16);
+		expect(row.statBoostPoints).toBe(4);
+	});
+
+	it('allows a level 20 creature to raise base stats all the way up to 35', async () => {
+		const created = await seedCreature(testDb.db, owner.id, { level: 20 });
+		await seedStats(created.id, 4, 15);
+
+		const response = await POST(boostEvent({ stat: 'strength', points: 6 }, cookies));
+		expect(response.status).toBe(200);
+		const body = await response.json();
+		expect(body).toMatchObject({
+			success: true,
+			newStatValue: 21,
+			baseStatCap: 35,
+			totalAvailablePoints: 2,
+			levelStatPointsSpent: 4,
+			statBoostPoints: 2
+		});
 	});
 
 	it('rejects an unknown point source with 400', async () => {

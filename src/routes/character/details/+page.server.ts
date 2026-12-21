@@ -2,7 +2,7 @@ import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { creature, creatureStats, creatureEquipment } from '$lib/server/db/schema';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 export const load = (async ({ locals }) => {
     const session = await locals.auth();
@@ -23,7 +23,15 @@ export const load = (async ({ locals }) => {
         }
 
         const stats = await db.select().from(creatureStats).where(eq(creatureStats.creatureId, userCreature.id)).then(rows => rows[0]);
-        const equipment = await db.select().from(creatureEquipment).where(eq(creatureEquipment.creatureId, userCreature.id));
+        const equipment = await db
+            .select()
+            .from(creatureEquipment)
+            .where(
+                and(
+                    eq(creatureEquipment.creatureId, userCreature.id),
+                    eq(creatureEquipment.equipped, 1)
+                )
+            );
 
 
         return {
