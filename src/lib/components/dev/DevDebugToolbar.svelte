@@ -38,6 +38,11 @@
 			lastResult = okMsg;
 			toast.success(okMsg);
 			await invalidateAll();
+			if (typeof window !== 'undefined') {
+				window.dispatchEvent(
+					new CustomEvent('dev:toolbar-action', { detail: { actionKey, endpoint } })
+				);
+			}
 		} catch (error) {
 			const errMsg = error instanceof Error ? error.message : 'Dev action failed';
 			lastResult = errMsg;

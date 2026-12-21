@@ -54,8 +54,29 @@
 		return fallback;
 	}
 
-	onMount(async () => {
-		await loadQuestData();
+	onMount(() => {
+		void loadQuestData();
+
+		if (!dev) return;
+
+		const handleDevToolbarAction = (event: Event) => {
+			const detail = (event as CustomEvent<{ endpoint?: string }>).detail;
+			if (detail?.endpoint === '/api/dev/reset-quest') {
+				dailyQuest = null;
+				currentQuestion = null;
+				lastAnswerFeedback = null;
+				showQuestion = false;
+				showStatBoost = false;
+				void loadQuestData();
+			} else if (detail?.endpoint === '/api/dev/add-xp') {
+				void reloadUserStats();
+			}
+		};
+
+		window.addEventListener('dev:toolbar-action', handleDevToolbarAction);
+		return () => {
+			window.removeEventListener('dev:toolbar-action', handleDevToolbarAction);
+		};
 	});
 
 	async function loadQuestData(options: { silent?: boolean } = {}) {

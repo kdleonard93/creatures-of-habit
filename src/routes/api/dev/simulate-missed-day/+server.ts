@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
@@ -11,13 +11,53 @@ import {
 	habitStreak
 } from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
-import { addDays, getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import {
+	addDays,
+	getDateOnlyInTimeZone,
+	getPreviousScheduledDate,
+	type HabitFrequencyName,
+	type HabitSchedule
+} from '$lib/shared/streaks/schedule';
 import { logger } from '$lib/utils/logger';
 
 const simulateMissedDaySchema = z.object({
 	days: z.number().int().min(1).max(14).default(2),
 	habitId: z.string().min(1).optional()
 });
+
+function parseCustomDays(raw: string | null): number[] | null {
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed.filter((d): d is number => typeof d === 'number') : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Shift a YYYY-MM-DD date backwards by `occurrences` scheduled slots so daily,
+ * weekly, and custom-weekday habits all remain aligned with their schedule.
+ */
+function shiftDateByScheduledOccurrences(
+	dateStr: string,
+	schedule: HabitSchedule,
+	occurrences: number
+): string | null {
+	if (schedule.frequency === 'daily') {
+		return addDays(dateStr, -occurrences);
+	}
+	if (schedule.frequency === 'weekly') {
+		return addDays(dateStr, -7 * occurrences);
+	}
+	let cursor = dateStr;
+	for (let step = 0; step < occurrences; step++) {
+		const prev = getPreviousScheduledDate(cursor, schedule);
+		if (!prev) return null;
+		cursor = prev;
+	}
+	return cursor;
+}
 
 export const POST: RequestHandler = async (event) => {
 	const guard = await requireDevUser(event);
@@ -41,7 +81,6 @@ export const POST: RequestHandler = async (event) => {
 	const { days, habitId } = parsed.data;
 	const timeZone = guard.user.timezone ?? 'UTC';
 	const today = getDateOnlyInTimeZone(new Date(), timeZone);
-	const minStartTarget = addDays(today, -days);
 
 	try {
 		const result = await db.transaction(async (tx) => {
@@ -58,7 +97,8 @@ export const POST: RequestHandler = async (event) => {
 				.select({
 					id: habit.id,
 					startDate: habit.startDate,
-					frequencyName: habitFrequency.name
+					frequencyName: habitFrequency.name,
+					frequencyDays: habitFrequency.days
 				})
 				.from(habit)
 				.leftJoin(habitFrequency, eq(habit.frequencyId, habitFrequency.id))
@@ -68,95 +108,139 @@ export const POST: RequestHandler = async (event) => {
 				return { habitsUpdated: 0, completionsShifted: 0, trackersShifted: 0 };
 			}
 
-			const targetHabitIds = targetHabits.map((row) => row.id);
+			let habitsUpdated = 0;
+			let completionsShifted = 0;
+			let trackersShifted = 0;
 
-			// 1. Shift startDate back when needed so the simulated missed occurrence falls on or after startDate.
-			// For weekly habits, shift by multiples of 7 days so the assigned weekday never changes.
 			for (const row of targetHabits) {
+				const frequency = (row.frequencyName as HabitFrequencyName | null) ?? 'daily';
+				const schedule: HabitSchedule = {
+					frequency,
+					days: frequency === 'custom' ? parseCustomDays(row.frequencyDays) : null,
+					startDate: row.startDate.slice(0, 10)
+				};
+
+				const minStartTarget = shiftDateByScheduledOccurrences(today, schedule, days);
+				if (!minStartTarget) {
+					// Skip custom habits with no configured weekdays.
+					continue;
+				}
+				habitsUpdated++;
+
+				// 1. Shift startDate back when needed while preserving weekly assigned weekday.
 				const currentStart = row.startDate.slice(0, 10);
 				if (currentStart > minStartTarget) {
-					const shiftBy =
-						row.frequencyName === 'weekly' ? Math.ceil(days / 7) * 7 : days;
+					const nextStart =
+						frequency === 'weekly'
+							? shiftDateByScheduledOccurrences(currentStart, schedule, days)
+							: minStartTarget;
+					if (nextStart) {
+						await tx
+							.update(habit)
+							.set({ startDate: nextStart })
+							.where(and(eq(habit.id, row.id), eq(habit.userId, guard.user.id)));
+					}
+				}
+
+				// 2. Shift habit_completion rows back in ascending date order along the habit's schedule.
+				const completions = await tx
+					.select({
+						id: habitCompletion.id,
+						completedAt: habitCompletion.completedAt
+					})
+					.from(habitCompletion)
+					.where(
+						and(
+							eq(habitCompletion.userId, guard.user.id),
+							eq(habitCompletion.habitId, row.id)
+						)
+					)
+					.orderBy(asc(habitCompletion.completedAt));
+
+				const usedCompletionDates = new Set<string>();
+				for (const item of completions) {
+					const shiftedDate = shiftDateByScheduledOccurrences(
+						item.completedAt.slice(0, 10),
+						schedule,
+						days
+					);
+					if (!shiftedDate) continue;
+					if (usedCompletionDates.has(shiftedDate)) {
+						// Avoid unique collision if legacy unscheduled completion collapses onto an earlier slot.
+						await tx.delete(habitCompletion).where(eq(habitCompletion.id, item.id));
+						continue;
+					}
+					usedCompletionDates.add(shiftedDate);
 					await tx
-						.update(habit)
-						.set({ startDate: addDays(currentStart, -shiftBy) })
-						.where(and(eq(habit.id, row.id), eq(habit.userId, guard.user.id)));
+						.update(habitCompletion)
+						.set({ completedAt: shiftedDate })
+						.where(eq(habitCompletion.id, item.id));
+					completionsShifted++;
+				}
+
+				// 3. Shift habit_streak.lastCompletedAt back along the habit's schedule.
+				const streaks = await tx
+					.select({
+						id: habitStreak.id,
+						lastCompletedAt: habitStreak.lastCompletedAt
+					})
+					.from(habitStreak)
+					.where(and(eq(habitStreak.userId, guard.user.id), eq(habitStreak.habitId, row.id)));
+
+				for (const item of streaks) {
+					if (!item.lastCompletedAt) continue;
+					const shiftedDate = shiftDateByScheduledOccurrences(
+						item.lastCompletedAt.slice(0, 10),
+						schedule,
+						days
+					);
+					if (!shiftedDate) continue;
+					await tx
+						.update(habitStreak)
+						.set({ lastCompletedAt: shiftedDate })
+						.where(eq(habitStreak.id, item.id));
+				}
+
+				// 4. Shift daily_habit_tracker rows back in ascending date order along the habit's schedule.
+				const trackers = await tx
+					.select({
+						id: dailyHabitTracker.id,
+						date: dailyHabitTracker.date
+					})
+					.from(dailyHabitTracker)
+					.where(
+						and(
+							eq(dailyHabitTracker.userId, guard.user.id),
+							eq(dailyHabitTracker.habitId, row.id)
+						)
+					)
+					.orderBy(asc(dailyHabitTracker.date));
+
+				const usedTrackerDates = new Set<string>();
+				for (const item of trackers) {
+					const shiftedDate = shiftDateByScheduledOccurrences(
+						item.date.slice(0, 10),
+						schedule,
+						days
+					);
+					if (!shiftedDate) continue;
+					if (usedTrackerDates.has(shiftedDate)) {
+						await tx.delete(dailyHabitTracker).where(eq(dailyHabitTracker.id, item.id));
+						continue;
+					}
+					usedTrackerDates.add(shiftedDate);
+					await tx
+						.update(dailyHabitTracker)
+						.set({ date: shiftedDate })
+						.where(eq(dailyHabitTracker.id, item.id));
+					trackersShifted++;
 				}
 			}
 
-			// 2. Shift habit_completion rows back in ascending date order to avoid unique(habit_id, completed_at) collisions.
-			const completions = await tx
-				.select({
-					id: habitCompletion.id,
-					completedAt: habitCompletion.completedAt
-				})
-				.from(habitCompletion)
-				.where(
-					and(
-						eq(habitCompletion.userId, guard.user.id),
-						inArray(habitCompletion.habitId, targetHabitIds)
-					)
-				)
-				.orderBy(asc(habitCompletion.completedAt));
-
-			for (const row of completions) {
-				const shiftedDate = addDays(row.completedAt.slice(0, 10), -days);
-				await tx
-					.update(habitCompletion)
-					.set({ completedAt: shiftedDate })
-					.where(eq(habitCompletion.id, row.id));
-			}
-
-			// 3. Shift habit_streak.lastCompletedAt back by `days`.
-			const streaks = await tx
-				.select({
-					id: habitStreak.id,
-					lastCompletedAt: habitStreak.lastCompletedAt
-				})
-				.from(habitStreak)
-				.where(
-					and(
-						eq(habitStreak.userId, guard.user.id),
-						inArray(habitStreak.habitId, targetHabitIds)
-					)
-				);
-
-			for (const row of streaks) {
-				if (!row.lastCompletedAt) continue;
-				const shiftedDate = addDays(row.lastCompletedAt.slice(0, 10), -days);
-				await tx
-					.update(habitStreak)
-					.set({ lastCompletedAt: shiftedDate })
-					.where(eq(habitStreak.id, row.id));
-			}
-
-			// 4. Shift daily_habit_tracker rows back in ascending date order to avoid unique(user_id, habit_id, date) collisions.
-			const trackers = await tx
-				.select({
-					id: dailyHabitTracker.id,
-					date: dailyHabitTracker.date
-				})
-				.from(dailyHabitTracker)
-				.where(
-					and(
-						eq(dailyHabitTracker.userId, guard.user.id),
-						inArray(dailyHabitTracker.habitId, targetHabitIds)
-					)
-				)
-				.orderBy(asc(dailyHabitTracker.date));
-
-			for (const row of trackers) {
-				const shiftedDate = addDays(row.date.slice(0, 10), -days);
-				await tx
-					.update(dailyHabitTracker)
-					.set({ date: shiftedDate })
-					.where(eq(dailyHabitTracker.id, row.id));
-			}
-
 			return {
-				habitsUpdated: targetHabits.length,
-				completionsShifted: completions.length,
-				trackersShifted: trackers.length
+				habitsUpdated,
+				completionsShifted,
+				trackersShifted
 			};
 		});
 
@@ -170,7 +254,8 @@ export const POST: RequestHandler = async (event) => {
 			);
 		}
 
-		const actionLabel = days === 1 ? 'Advanced 1 day' : `Simulated missed day (shifted -${days}d)`;
+		const actionLabel =
+			days === 1 ? 'Advanced 1 scheduled occurrence' : `Simulated missed day (-${days} occurrences)`;
 		return json({
 			ok: true,
 			days,

@@ -57,9 +57,17 @@ export const POST: RequestHandler = async (event) => {
 			ignoreLocalHour: true
 		});
 
+		const deliveryParts: string[] = [];
+		if (summary.notificationsCreated > 0) {
+			deliveryParts.push(`${summary.notificationsCreated} in-app nudge(s)`);
+		}
+		if (summary.emailsSent > 0) {
+			deliveryParts.push(`${summary.emailsSent} email digest(s)`);
+		}
+
 		const message =
-			summary.notificationsCreated > 0
-				? `Created ${summary.notificationsCreated} nudge(s) (${summary.aiSuccessCount > 0 ? 'AI' : 'fallback'})`
+			summary.usersNudged > 0 && deliveryParts.length > 0
+				? `Sent ${deliveryParts.join(' and ')} (${summary.aiSuccessCount > 0 ? 'AI' : 'fallback'})`
 				: 'No stale habits eligible for nudges right now (try Simulate Missed Day or Force Nudges)';
 
 		return json({

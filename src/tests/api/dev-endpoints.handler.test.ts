@@ -32,11 +32,18 @@ import {
 	habitStreak,
 	notification,
 	questInstances,
-	questTemplates
+	questTemplates,
+	userPreferences
 } from '$lib/server/db/schema';
-import { addDays, getDateOnlyInTimeZone, getWeekday } from '$lib/shared/streaks/schedule';
+import {
+	addDays,
+	getDateOnlyInTimeZone,
+	getEffectiveCurrentStreak,
+	getWeekday
+} from '$lib/shared/streaks/schedule';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { getStaleHabitsForUser } from '$lib/server/services/staleHabitService';
+import { ResendEmailProvider } from '$lib/server/services/email/ResendEmailProvider';
 
 describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 	let testDb: TestDb;
@@ -156,7 +163,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				.where(eq(creatureStats.creatureId, seededCreature.id));
 			expect(updatedStats.statBoostPoints).toBe(3);
 
-			// Clamps negative XP at 0 and boostPoints at 20.
+			// Clamps negative XP at 0 and boostPoints at 20, reporting actual applied deltas.
 			const clampRes = await postAddXp(
 				createRequestEvent({
 					method: 'POST',
@@ -170,6 +177,48 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			expect(clamped.experience).toBe(0);
 			expect(clamped.level).toBe(1);
 			expect(clamped.statBoostPoints).toBe(20);
+			expect(clamped.message).toContain('-260 XP');
+			expect(clamped.message).toContain('+17 Boost Pt');
+
+			// Requesting more when already clamped reports unchanged rather than the requested delta.
+			const unchangedRes = await postAddXp(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/add-xp',
+					user,
+					body: { amount: -50, boostPoints: 1 }
+				})
+			);
+			expect(unchangedRes.status).toBe(200);
+			const unchanged = await unchangedRes.json();
+			expect(unchanged.message).toContain('XP unchanged at 0');
+			expect(unchanged.message).toContain('Boost Pts unchanged (total 20/20)');
+		});
+
+		it('lazily initializes missing creatureStats when adding boost points', async () => {
+			envState.dev = true;
+			const user = await seedUser(testDb.db, { emailVerified: true });
+			const seededCreature = await seedCreature(testDb.db, user.id);
+
+			const res = await postAddXp(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/add-xp',
+					user,
+					body: { boostPoints: 2 }
+				})
+			);
+			expect(res.status).toBe(200);
+			const payload = await res.json();
+			expect(payload.statBoostPoints).toBe(2);
+			expect(payload.message).toBe('+2 Boost Pt (total 2)');
+
+			const [createdStats] = await testDb.db
+				.select()
+				.from(creatureStats)
+				.where(eq(creatureStats.creatureId, seededCreature.id));
+			expect(createdStats).toBeDefined();
+			expect(createdStats.statBoostPoints).toBe(2);
 		});
 
 		it('rejects empty or zero delta payloads with 400', async () => {
@@ -366,6 +415,126 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			const stale = await getStaleHabitsForUser(user.id, { timeZone: 'UTC' });
 			expect(stale.some((item) => item.habitId === dailyHabit.id)).toBe(true);
 		});
+
+		it('keeps weekly and custom habit completions and streaks schedule-aligned on Next Day (-1)', async () => {
+			envState.dev = true;
+			const user = await seedUser(testDb.db, {
+				email: 'sched@example.com',
+				username: 'scheduser',
+				emailVerified: true,
+				timezone: 'UTC'
+			});
+			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
+			const todayWeekday = getWeekday(today);
+			const altWeekday = (todayWeekday + 3) % 7;
+
+			const [weeklyFreq] = await testDb.db
+				.insert(habitFrequency)
+				.values({ name: 'weekly' })
+				.returning();
+			const weeklyHabit = await seedHabit(testDb.db, user.id, {
+				title: 'Weekly Sync',
+				startDate: today,
+				frequencyId: weeklyFreq.id
+			});
+
+			const [customFreq] = await testDb.db
+				.insert(habitFrequency)
+				.values({ name: 'custom', days: JSON.stringify([todayWeekday, altWeekday]) })
+				.returning();
+			const customHabit = await seedHabit(testDb.db, user.id, {
+				title: 'Twice Weekly Gym',
+				startDate: today,
+				frequencyId: customFreq.id
+			});
+
+			await testDb.db.insert(habitCompletion).values([
+				{
+					habitId: weeklyHabit.id,
+					userId: user.id,
+					completedAt: today,
+					value: 100,
+					experienceEarned: 20
+				},
+				{
+					habitId: customHabit.id,
+					userId: user.id,
+					completedAt: today,
+					value: 100,
+					experienceEarned: 20
+				}
+			]);
+			await testDb.db.insert(habitStreak).values([
+				{
+					habitId: weeklyHabit.id,
+					userId: user.id,
+					currentStreak: 3,
+					longestStreak: 3,
+					lastCompletedAt: today
+				},
+				{
+					habitId: customHabit.id,
+					userId: user.id,
+					currentStreak: 4,
+					longestStreak: 4,
+					lastCompletedAt: today
+				}
+			]);
+			await testDb.db.insert(dailyHabitTracker).values([
+				{ userId: user.id, habitId: weeklyHabit.id, date: today, completed: true },
+				{ userId: user.id, habitId: customHabit.id, date: today, completed: true }
+			]);
+
+			const res = await postSimulateMissedDay(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/simulate-missed-day',
+					user,
+					body: { days: 1 }
+				})
+			);
+			expect(res.status).toBe(200);
+
+			// Weekly habit moved back 7 days -> still on same weekday, effective streak stays 3!
+			const [weeklyCompletion] = await testDb.db
+				.select()
+				.from(habitCompletion)
+				.where(eq(habitCompletion.habitId, weeklyHabit.id));
+			expect(weeklyCompletion.completedAt).toBe(addDays(today, -7));
+
+			const [weeklyStreak] = await testDb.db
+				.select()
+				.from(habitStreak)
+				.where(eq(habitStreak.habitId, weeklyHabit.id));
+			expect(weeklyStreak.lastCompletedAt).toBe(addDays(today, -7));
+			expect(
+				getEffectiveCurrentStreak(
+					weeklyStreak.currentStreak,
+					weeklyStreak.lastCompletedAt,
+					{ frequency: 'weekly', startDate: addDays(today, -7) },
+					today
+				)
+			).toBe(3);
+
+			// Custom habit moved to its previous scheduled weekday -> effective streak stays 4!
+			const [customStreak] = await testDb.db
+				.select()
+				.from(habitStreak)
+				.where(eq(habitStreak.habitId, customHabit.id));
+			expect([todayWeekday, altWeekday]).toContain(getWeekday(customStreak.lastCompletedAt!));
+			expect(
+				getEffectiveCurrentStreak(
+					customStreak.currentStreak,
+					customStreak.lastCompletedAt,
+					{
+						frequency: 'custom',
+						days: [todayWeekday, altWeekday],
+						startDate: customStreak.lastCompletedAt!
+					},
+					today
+				)
+			).toBe(4);
+		});
 	});
 
 	describe('POST /api/dev/trigger-nudges', () => {
@@ -433,7 +602,49 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				})
 			);
 			expect(forcedRes.status).toBe(200);
-			expect((await forcedRes.json()).summary.notificationsCreated).toBe(1);
+			const forcedBody = await forcedRes.json();
+			expect(forcedBody.summary.notificationsCreated).toBe(1);
+			expect(forcedBody.message).toContain('1 in-app nudge(s)');
+		});
+
+		it('reports email delivery in the message when only email notifications are enabled', async () => {
+			envState.dev = true;
+			vi.stubEnv('OPENROUTER_API_KEY', '');
+			const sendEmailSpy = vi
+				.spyOn(ResendEmailProvider.prototype, 'sendEmail')
+				.mockResolvedValue({ success: true });
+
+			const user = await seedUser(testDb.db, {
+				email: 'emailonly@example.com',
+				username: 'emailonlyuser',
+				emailVerified: true,
+				timezone: 'UTC'
+			});
+			await seedCreature(testDb.db, user.id);
+			await testDb.db.insert(userPreferences).values({
+				userId: user.id,
+				emailNotifications: 1,
+				inAppNotifications: 0,
+				reminderNotifications: 1
+			});
+			const threeDaysAgo = addDays(getDateOnlyInTimeZone(new Date(), 'UTC'), -3);
+			await seedHabit(testDb.db, user.id, { title: 'Evening Read', startDate: threeDaysAgo });
+
+			const res = await postTriggerNudges(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/trigger-nudges',
+					user,
+					body: { force: false }
+				})
+			);
+			expect(res.status).toBe(200);
+			const body = await res.json();
+			expect(sendEmailSpy).toHaveBeenCalledOnce();
+			expect(body.summary.notificationsCreated).toBe(0);
+			expect(body.summary.emailsSent).toBe(1);
+			expect(body.message).toContain('1 email digest(s)');
+			expect(body.message).not.toContain('No stale habits');
 		});
 	});
 });

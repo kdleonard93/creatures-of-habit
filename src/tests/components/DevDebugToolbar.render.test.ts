@@ -56,6 +56,12 @@ describe('DevDebugToolbar (rendered)', () => {
 		);
 		globalThis.fetch = fetchSpy as unknown as typeof fetch;
 
+		const dispatched: Array<{ actionKey?: string; endpoint?: string }> = [];
+		const onToolbarAction = (e: Event) => {
+			dispatched.push((e as CustomEvent<{ actionKey?: string; endpoint?: string }>).detail);
+		};
+		window.addEventListener('dev:toolbar-action', onToolbarAction);
+
 		render(DevDebugToolbar);
 		await fireEvent.click(screen.getByRole('button', { name: 'Toggle developer debug toolbar' }));
 		await fireEvent.click(screen.getByRole('button', { name: '+50 XP' }));
@@ -63,6 +69,7 @@ describe('DevDebugToolbar (rendered)', () => {
 		await waitFor(() => {
 			expect(mocks.toastSuccess).toHaveBeenCalledWith('+50 XP (Lvl 1 -> Lvl 2)');
 		});
+		window.removeEventListener('dev:toolbar-action', onToolbarAction);
 		expect(fetchSpy).toHaveBeenCalledWith(
 			'/api/dev/add-xp',
 			expect.objectContaining({
@@ -71,6 +78,7 @@ describe('DevDebugToolbar (rendered)', () => {
 			})
 		);
 		expect(mocks.invalidateAll).toHaveBeenCalledOnce();
+		expect(dispatched).toEqual([{ actionKey: 'xp-50', endpoint: '/api/dev/add-xp' }]);
 		expect(screen.getByText('+50 XP (Lvl 1 -> Lvl 2)')).toBeInTheDocument();
 	});
 

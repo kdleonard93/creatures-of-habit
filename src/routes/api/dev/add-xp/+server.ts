@@ -61,6 +61,7 @@ export const POST: RequestHandler = async (event) => {
 					.where(eq(creature.id, userCreature.id));
 			}
 
+			let previousBoostPoints: number | null = null;
 			let nextBoostPoints: number | null = null;
 			if (parsed.data.boostPoints !== 0) {
 				const [statsRow] = await tx
@@ -70,14 +71,29 @@ export const POST: RequestHandler = async (event) => {
 					.limit(1);
 
 				if (statsRow) {
+					previousBoostPoints = statsRow.statBoostPoints;
 					nextBoostPoints = Math.max(
 						0,
-						Math.min(STAT_BOOST_POINT_CAP, statsRow.statBoostPoints + parsed.data.boostPoints)
+						Math.min(STAT_BOOST_POINT_CAP, previousBoostPoints + parsed.data.boostPoints)
 					);
 					await tx
 						.update(creatureStats)
 						.set({ statBoostPoints: nextBoostPoints })
 						.where(eq(creatureStats.id, statsRow.id));
+				} else {
+					// Match /api/character/stat-boost-points: lazily initialize missing stats rows for existing users.
+					previousBoostPoints = 0;
+					nextBoostPoints = Math.max(0, Math.min(STAT_BOOST_POINT_CAP, parsed.data.boostPoints));
+					await tx.insert(creatureStats).values({
+						creatureId: userCreature.id,
+						strength: 10,
+						dexterity: 10,
+						constitution: 10,
+						intelligence: 10,
+						wisdom: 10,
+						charisma: 10,
+						statBoostPoints: nextBoostPoints
+					});
 				}
 			}
 
@@ -86,6 +102,7 @@ export const POST: RequestHandler = async (event) => {
 				experience: nextExperience,
 				previousLevel,
 				level: nextLevel,
+				previousBoostPoints,
 				statBoostPoints: nextBoostPoints
 			};
 		});
@@ -96,16 +113,30 @@ export const POST: RequestHandler = async (event) => {
 
 		const parts: string[] = [];
 		if (parsed.data.amount !== 0) {
-			const sign = parsed.data.amount > 0 ? '+' : '';
-			const levelNote =
-				outcome.level !== outcome.previousLevel
-					? ` (Lvl ${outcome.previousLevel} -> Lvl ${outcome.level})`
-					: ` (Lvl ${outcome.level})`;
-			parts.push(`${sign}${parsed.data.amount} XP${levelNote}`);
+			const appliedXp = outcome.experience - outcome.previousExperience;
+			if (appliedXp === 0) {
+				parts.push(`XP unchanged at ${outcome.experience} (Lvl ${outcome.level})`);
+			} else {
+				const sign = appliedXp > 0 ? '+' : '';
+				const levelNote =
+					outcome.level !== outcome.previousLevel
+						? ` (Lvl ${outcome.previousLevel} -> Lvl ${outcome.level})`
+						: ` (Lvl ${outcome.level})`;
+				parts.push(`${sign}${appliedXp} XP${levelNote}`);
+			}
 		}
-		if (parsed.data.boostPoints !== 0 && outcome.statBoostPoints !== null) {
-			const sign = parsed.data.boostPoints > 0 ? '+' : '';
-			parts.push(`${sign}${parsed.data.boostPoints} Boost Pt (total ${outcome.statBoostPoints})`);
+		if (
+			parsed.data.boostPoints !== 0 &&
+			outcome.statBoostPoints !== null &&
+			outcome.previousBoostPoints !== null
+		) {
+			const appliedBoost = outcome.statBoostPoints - outcome.previousBoostPoints;
+			if (appliedBoost === 0) {
+				parts.push(`Boost Pts unchanged (total ${outcome.statBoostPoints}/${STAT_BOOST_POINT_CAP})`);
+			} else {
+				const sign = appliedBoost > 0 ? '+' : '';
+				parts.push(`${sign}${appliedBoost} Boost Pt (total ${outcome.statBoostPoints})`);
+			}
 		}
 
 		return json({
