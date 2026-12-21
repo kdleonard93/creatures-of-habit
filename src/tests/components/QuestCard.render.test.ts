@@ -72,6 +72,7 @@ describe('QuestCard (rendered)', () => {
 			}
 		});
 
+		expect(screen.getByText('5/5 stat checks passed')).toBeInTheDocument();
 		expect(screen.getByText(/Up to 2 Stat Boost Points \(capped at 20 banked\)/)).toBeInTheDocument();
 	});
 

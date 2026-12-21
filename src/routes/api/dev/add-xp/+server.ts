@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { creature, creatureStats } from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
-import { getLevelFromXp } from '$lib/server/xp';
+import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { STAT_BOOST_POINT_CAP } from '$lib/shared/stats';
 import { logger } from '$lib/utils/logger';
 

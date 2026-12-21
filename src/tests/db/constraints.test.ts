@@ -40,9 +40,17 @@ describe('database uniqueness constraints and indexes (D-2, D-6)', () => {
 
 		expect(names.has('idx_daily_tracker_user_habit_date')).toBe(false);
 		expect(names.has('idx_quest_questions_instance')).toBe(false);
+		expect(names.has('idx_quest_answers_instance')).toBe(false);
 
-		expect(names.has('idx_daily_tracker_user_date')).toBe(true);
-		expect(names.has('unique_user_habit_date')).toBe(true);
+		expect(names.has('idx_habit_user_archived')).toBe(true);
+		expect(names.has('idx_habit_completion_user_date')).toBe(true);
+		expect(names.has('idx_session_user')).toBe(true);
+		expect(names.has('idx_session_expires')).toBe(true);
+		expect(names.has('idx_password_reset_user')).toBe(true);
+		expect(names.has('idx_password_reset_expires')).toBe(true);
+		expect(names.has('idx_email_verification_user')).toBe(true);
+		expect(names.has('idx_email_verification_expires')).toBe(true);
+		expect(names.has('idx_contacts_created_at')).toBe(true);
 		expect(names.has('unique_creature_user')).toBe(true);
 		expect(names.has('unique_creature_equipment_slot')).toBe(true);
 		expect(names.has('unique_habit_category_user_name')).toBe(true);

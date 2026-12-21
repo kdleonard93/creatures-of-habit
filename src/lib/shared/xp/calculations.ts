@@ -7,62 +7,67 @@ const BASE_XP = 25;
 const GROWTH_EXPONENT = 1.8;
 
 export function getXpRequiredForLevel(level: number): number {
-  if (level <= 1) return 0;
-  return Math.floor(BASE_XP * (level - 1) ** GROWTH_EXPONENT);
+	if (!Number.isFinite(level) || level <= 1) return 0;
+	return Math.floor(BASE_XP * (level - 1) ** GROWTH_EXPONENT);
 }
 
 export function getXpForLevelUp(level: number): number {
-  return getXpRequiredForLevel(level + 1) - getXpRequiredForLevel(level);
+	return getXpRequiredForLevel(level + 1) - getXpRequiredForLevel(level);
 }
 
 export function getLevelFromXp(xp: number): number {
-  if (xp < 0) return 1;
+	if (!Number.isFinite(xp) || xp <= 0) return 1;
 
-  let level = 1;
-  while (getXpRequiredForLevel(level + 1) <= xp) {
-    level++;
-  }
+	// O(1) inverse estimate followed by exact floor-boundary adjustment.
+	let level = Math.max(1, Math.floor((xp / BASE_XP) ** (1 / GROWTH_EXPONENT)) + 1);
+	while (level > 1 && getXpRequiredForLevel(level) > xp) {
+		level--;
+	}
+	while (getXpRequiredForLevel(level + 1) <= xp) {
+		level++;
+	}
 
-  return level;
+	return level;
 }
 
 export function getLevelProgress(xp: number): {
-  currentLevel: number;
-  currentLevelXp: number;
-  nextLevelXp: number;
-  xpProgress: number;
-  progressPercentage: number;
+	currentLevel: number;
+	currentLevelXp: number;
+	nextLevelXp: number;
+	xpProgress: number;
+	progressPercentage: number;
 } {
-  const currentLevel = getLevelFromXp(xp);
-  const currentLevelXp = getXpRequiredForLevel(currentLevel);
-  const nextLevelXp = getXpRequiredForLevel(currentLevel + 1);
-  const xpProgress = xp - currentLevelXp;
-  const progressPercentage = Math.min(
-    100,
-    Math.floor((xpProgress / (nextLevelXp - currentLevelXp)) * 100)
-  );
+	const safeXp = Number.isFinite(xp) ? Math.max(0, xp) : 0;
+	const currentLevel = getLevelFromXp(safeXp);
+	const currentLevelXp = getXpRequiredForLevel(currentLevel);
+	const nextLevelXp = getXpRequiredForLevel(currentLevel + 1);
+	const xpProgress = Math.max(0, safeXp - currentLevelXp);
+	const span = Math.max(1, nextLevelXp - currentLevelXp);
+	const progressPercentage = Math.min(100, Math.max(0, Math.floor((xpProgress / span) * 100)));
 
-  return {
-    currentLevel,
-    currentLevelXp,
-    nextLevelXp,
-    xpProgress,
-    progressPercentage,
-  };
+	return {
+		currentLevel,
+		currentLevelXp,
+		nextLevelXp,
+		xpProgress,
+		progressPercentage
+	};
 }
 
 export function calculateHabitXp(
-  difficulty: 'easy' | 'medium' | 'hard',
-  streak = 0,
-  bonusMultiplier = 1.0
+	difficulty: 'easy' | 'medium' | 'hard',
+	streak = 0,
+	bonusMultiplier = 1.0
 ): number {
-  const baseXp = {
-    easy: 10,
-    medium: 20,
-    hard: 40,
-  };
+	const baseXp = {
+		easy: 10,
+		medium: 20,
+		hard: 40
+	};
 
-  const streakMultiplier = Math.min(1 + streak * 0.05, 1.5);
+	const safeStreak = Number.isFinite(streak) ? Math.max(0, streak) : 0;
+	const safeBonus = Number.isFinite(bonusMultiplier) ? Math.max(0, bonusMultiplier) : 1.0;
+	const streakMultiplier = Math.min(1 + safeStreak * 0.05, 1.5);
 
-  return Math.floor(baseXp[difficulty] * streakMultiplier * bonusMultiplier);
+	return Math.floor(baseXp[difficulty] * streakMultiplier * safeBonus);
 }

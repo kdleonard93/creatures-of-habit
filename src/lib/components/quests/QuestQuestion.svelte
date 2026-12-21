@@ -18,7 +18,7 @@
 		choiceB: string;
 		requiredStat: string;
 		difficultyThreshold: number;
-		order: number;
+		questionNumber?: number;
 	}
 
 	type QuestUserStats = CreatureStats & { baseStats?: CreatureStats };

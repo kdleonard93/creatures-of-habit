@@ -246,6 +246,12 @@ describe('modifiers, racial bonuses, and effective stats', () => {
 		]);
 		expect(effective).not.toHaveProperty('statBoostPoints');
 		expect(effective).not.toHaveProperty('id');
+
+		const allocated = allocateStatPoints(fullDbRow, 'strength', true);
+		expect(allocated.stats.strength).toBe(11);
+		expect(allocated.remainingPoints).toBe(14);
+		expect(calculateStatCheckChance(Number.NaN, 10)).toBe(0.5);
+		expect(getLevelStatPoints(-5)).toBe(0);
 	});
 });
 

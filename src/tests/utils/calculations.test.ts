@@ -5,7 +5,7 @@ import {
   getLevelProgress, 
   calculateHabitXp,
   getXpForLevelUp
-} from '$lib/server/xp/calculations';
+} from '$lib/shared/xp/calculations';
 
 describe('XP Calculations', () => {
   describe('getXpRequiredForLevel', () => {
@@ -109,6 +109,18 @@ describe('XP Calculations', () => {
       // Verify the Math.min(100, ...) safeguard exists
       const progress = getLevelProgress(25);
       expect(progress.progressPercentage).toBeLessThanOrEqual(100);
+    });
+
+    it('guards non-finite and negative XP values safely without looping or returning negative progress', () => {
+      expect(getLevelFromXp(Number.POSITIVE_INFINITY)).toBe(1);
+      expect(getLevelFromXp(Number.NaN)).toBe(1);
+      expect(getLevelProgress(-50)).toEqual({
+        currentLevel: 1,
+        currentLevelXp: 0,
+        nextLevelXp: 25,
+        xpProgress: 0,
+        progressPercentage: 0
+      });
     });
   });
 

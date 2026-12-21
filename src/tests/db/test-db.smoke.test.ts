@@ -34,7 +34,6 @@ describe('createTestDb', () => {
 			'quest_instances',
 			'quest_questions',
 			'quest_answers',
-			'daily_habit_tracker',
 			'user_waitlist',
 			'contacts',
 			'user_preferences',
@@ -42,6 +41,8 @@ describe('createTestDb', () => {
 		]) {
 			expect(names).toContain(expected);
 		}
+		expect(names).not.toContain('daily_habit_tracker');
+		expect(names).not.toContain('user_key');
 	});
 
 	it('enforces the real unique and cascade behavior', async () => {
