@@ -1,4 +1,5 @@
 import * as auth from '$lib/server/auth.js';
+import { dev } from '$app/environment';
 import { json, redirect } from '@sveltejs/kit';
 import type { Handle, HandleServerError } from '@sveltejs/kit';
 import { initializeScheduler } from '$lib/server/tasks/scheduler';
@@ -32,6 +33,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 
     // Apply security headers to all responses (includes nonce in CSP)
     setSecurityHeaders(event);
+
+    // Defense-in-depth: block all /api/dev/* routes outside local development before auth/routing.
+    if (!dev && (event.url.pathname === '/api/dev' || event.url.pathname.startsWith('/api/dev/'))) {
+        return json({ error: 'Not found' }, { status: 404 });
+    }
 
     // Resolve session once per request so layout and route loads reuse it.
     const sessionToken = event.cookies.get(auth.sessionCookieName);
