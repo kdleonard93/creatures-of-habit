@@ -1,12 +1,16 @@
 import { json } from '@sveltejs/kit';
-import { and, eq, inArray, like, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, like, or } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
 import { notification } from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
-import { runHabitNudgesTask } from '$lib/server/tasks/habitNudges';
+import {
+	resolveHabitNudgeCooldownDays,
+	runHabitNudgesTask
+} from '$lib/server/tasks/habitNudges';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import { formatSqliteTimestamp } from '$lib/utils/date';
 import { logger } from '$lib/utils/logger';
 
 const triggerNudgesSchema = z.object({
@@ -33,11 +37,16 @@ export const POST: RequestHandler = async (event) => {
 	}
 
 	try {
+		const now = new Date();
 		const timeZone = guard.user.timezone ?? 'UTC';
-		const today = getDateOnlyInTimeZone(new Date(), timeZone);
+		const today = getDateOnlyInTimeZone(now, timeZone);
 
 		if (parsed.data.force) {
-			// Clear only today's dedupe records for the signed-in dev user so nudges can re-fire.
+			const cooldownDays = resolveHabitNudgeCooldownDays();
+			const sqlCutoff = formatSqliteTimestamp(
+				new Date(now.getTime() - (cooldownDays + 2) * 24 * 60 * 60 * 1000)
+			);
+			// Clear dedupe/cooldown records (including legacy rows without dedupeKey) so nudges can re-fire.
 			await db
 				.delete(notification)
 				.where(
@@ -45,6 +54,7 @@ export const POST: RequestHandler = async (event) => {
 						eq(notification.userId, guard.user.id),
 						inArray(notification.type, ['habit_nudge', 'habit_nudge_email']),
 						or(
+							gte(notification.createdAt, sqlCutoff),
 							like(notification.dedupeKey, `habit_nudge:${guard.user.id}:${today}:%`),
 							eq(notification.dedupeKey, `habit_nudge_email:${guard.user.id}:${today}`)
 						)
@@ -53,6 +63,7 @@ export const POST: RequestHandler = async (event) => {
 		}
 
 		const summary = await runHabitNudgesTask({
+			now,
 			userId: guard.user.id,
 			ignoreLocalHour: true
 		});

@@ -326,4 +326,124 @@ describe('NotificationCenter (rendered)', () => {
 			expect(screen.getByRole('button', { name: 'Mark all read' })).not.toBeDisabled();
 		});
 	});
+
+	it('dismisses individual read/unread nudges and clears all notifications from the panel', async () => {
+		const deleteCalls: unknown[] = [];
+
+		globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+			if (url === '/api/notifications/inbox' && (!init?.method || init.method === 'GET')) {
+				return new Response(
+					JSON.stringify({
+						inAppEnabled: true,
+						unreadCount: 1,
+						notifications: [
+							{
+								id: 'n-unread',
+								type: 'habit_nudge',
+								habitId: 'h-1',
+								title: 'Unread Nudge',
+								body: 'Jump back in!',
+								readAt: null,
+								createdAt: '2026-06-15 18:00:00'
+							},
+							{
+								id: 'n-read',
+								type: 'habit_nudge',
+								habitId: 'h-2',
+								title: 'Already Read Nudge',
+								body: 'Seen earlier.',
+								readAt: '2026-06-15T17:30:00.000Z',
+								createdAt: '2026-06-15 17:00:00'
+							}
+						]
+					}),
+					{ status: 200 }
+				);
+			}
+			if (url === '/api/notifications/inbox' && init?.method === 'DELETE') {
+				const payload = JSON.parse(String(init.body));
+				deleteCalls.push(payload);
+				return new Response(
+					JSON.stringify({
+						dismissed: 1,
+						unreadCount: payload.clearAll ? 0 : 1
+					}),
+					{ status: 200 }
+				);
+			}
+			return new Response('{}', { status: 404 });
+		}) as unknown as typeof fetch;
+
+		render(NotificationCenter);
+		const bellButton = screen.getByRole('button', { name: 'Notifications' });
+		await waitFor(() => expect(bellButton).toHaveTextContent('1'));
+
+		await fireEvent.click(bellButton);
+		await waitFor(() => {
+			expect(screen.getByText('Unread Nudge')).toBeInTheDocument();
+			expect(screen.getByText('Already Read Nudge')).toBeInTheDocument();
+		});
+
+		// Dismiss the already-read item individually
+		await fireEvent.click(screen.getByRole('button', { name: 'Dismiss "Already Read Nudge"' }));
+		await waitFor(() => {
+			expect(deleteCalls).toContainEqual({ id: 'n-read' });
+			expect(screen.queryByText('Already Read Nudge')).not.toBeInTheDocument();
+			expect(screen.getByText('Unread Nudge')).toBeInTheDocument();
+			expect(bellButton).toHaveTextContent('1');
+			expect(screen.getByRole('button', { name: 'Clear all' })).not.toBeDisabled();
+		});
+
+		// Clear all removes remaining inbox items and resets badge
+		await fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+		await waitFor(() => {
+			expect(deleteCalls).toContainEqual({ clearAll: true });
+			expect(screen.queryByText('Unread Nudge')).not.toBeInTheDocument();
+			expect(screen.getByText('No notifications yet')).toBeInTheDocument();
+			expect(bellButton).toHaveTextContent('');
+		});
+	});
+
+	it('restores a dismissed notification and shows an error alert when DELETE fails', async () => {
+		globalThis.fetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+			if (url === '/api/notifications/inbox' && (!init?.method || init.method === 'GET')) {
+				return new Response(
+					JSON.stringify({
+						inAppEnabled: true,
+						unreadCount: 1,
+						notifications: [
+							{
+								id: 'n-keep',
+								type: 'habit_nudge',
+								habitId: 'h-1',
+								title: 'Keep On Failure',
+								body: 'Should come back if delete fails',
+								readAt: null,
+								createdAt: '2026-06-15 18:00:00'
+							}
+						]
+					}),
+					{ status: 200 }
+				);
+			}
+			if (url === '/api/notifications/inbox' && init?.method === 'DELETE') {
+				return new Response(JSON.stringify({ error: 'Internal server error' }), { status: 500 });
+			}
+			return new Response('{}', { status: 404 });
+		}) as unknown as typeof fetch;
+
+		render(NotificationCenter);
+		const bellButton = screen.getByRole('button', { name: 'Notifications' });
+		await waitFor(() => expect(bellButton).toHaveTextContent('1'));
+
+		await fireEvent.click(bellButton);
+		const dismissBtn = await screen.findByRole('button', { name: 'Dismiss "Keep On Failure"' });
+		await fireEvent.click(dismissBtn);
+
+		await waitFor(() => {
+			expect(screen.getByRole('alert')).toHaveTextContent(/could not dismiss notification/i);
+			expect(screen.getByText('Keep On Failure')).toBeInTheDocument();
+			expect(bellButton).toHaveTextContent('1');
+		});
+	});
 });

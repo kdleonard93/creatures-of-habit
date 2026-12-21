@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { fly, scale } from 'svelte/transition';
-	import { Bell, Check, Sparkles } from '@lucide/svelte';
+	import { Bell, Check, Sparkles, X } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
 	import { notifications } from '$lib/notifications/NotificationStore';
 	import HabitNotification from '$lib/components/habits/HabitNotification.svelte';
@@ -31,13 +31,16 @@
 	let wrapperEl: HTMLDivElement | undefined = $state();
 	let triggerWrapEl: HTMLSpanElement | undefined = $state();
 
-	// Monotonic GET sequence & mutation epoch so superseded GET snapshots and
-	// out-of-order PATCH responses never overwrite newer state.
+	// Monotonic GET sequence and mutation epoch prevent superseded snapshots
+	// or out-of-order responses from overwriting newer state.
 	let fetchSeq = 0;
 	let mutationEpoch = 0;
 	const pendingItemIds = new Set<string>();
 
 	const totalBadgeCount = $derived(unreadCount + localNotifications.length);
+	const hasAnyNotifications = $derived(
+		inboxNotifications.length > 0 || localNotifications.length > 0
+	);
 
 	$effect(() => {
 		const unsubscribe = notifications.subscribe((value) => {
@@ -60,7 +63,6 @@
 				inAppEnabled?: boolean;
 			};
 
-			// Discard superseded GETs or snapshots overtaken by a newer read mutation.
 			if (mySeq !== fetchSeq || fetchEpoch !== mutationEpoch || pendingMutations > 0) {
 				return;
 			}
@@ -109,37 +111,38 @@
 		}
 	}
 
-	function dismissNotification(id: string) {
+	function dismissLocalNotification(id: string) {
 		notificationManager.dismissNotification(id);
 	}
 
-	async function markInboxRead(id: string) {
-		if (isBulkMutating) return;
-		const target = inboxNotifications.find((item) => item.id === id);
-		if (!target || target.readAt || pendingItemIds.has(id)) return;
-
-		const nowIso = new Date().toISOString();
+	async function runInboxMutation(options: {
+		method: 'PATCH' | 'DELETE';
+		payload: Record<string, unknown>;
+		errorMessage: string;
+		itemId?: string;
+		isBulk?: boolean;
+		applyOptimistic: () => void;
+		rollback: () => void;
+	}) {
 		mutationEpoch++;
 		const myEpoch = mutationEpoch;
 		pendingMutations++;
-		pendingItemIds.add(id);
+		if (options.isBulk) isBulkMutating = true;
+		if (options.itemId) pendingItemIds.add(options.itemId);
 		inboxError = '';
 
-		inboxNotifications = inboxNotifications.map((item) =>
-			item.id === id ? { ...item, readAt: nowIso } : item
-		);
-		unreadCount = Math.max(0, unreadCount - 1);
+		options.applyOptimistic();
 
 		let succeeded = false;
 		let serverUnreadCount: number | undefined;
 		try {
 			const response = await fetch('/api/notifications/inbox', {
-				method: 'PATCH',
+				method: options.method,
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ id })
+				body: JSON.stringify(options.payload)
 			});
 			if (!response.ok) {
-				throw new Error('Failed to mark notification as read');
+				throw new Error(options.errorMessage);
 			}
 			const data = (await response.json()) as { unreadCount?: number };
 			if (typeof data.unreadCount === 'number') {
@@ -147,19 +150,15 @@
 			}
 			succeeded = true;
 		} catch {
-			// Restore unread state for this item so the user can retry directly.
-			inboxNotifications = inboxNotifications.map((item) =>
-				item.id === id ? { ...item, readAt: null } : item
-			);
-			unreadCount += 1;
-			inboxError = 'Could not update notification. Please try again.';
+			options.rollback();
+			inboxError = options.errorMessage;
 			toast.error(inboxError);
 		} finally {
-			pendingItemIds.delete(id);
+			if (options.itemId) pendingItemIds.delete(options.itemId);
+			if (options.isBulk) isBulkMutating = false;
 			pendingMutations = Math.max(0, pendingMutations - 1);
 		}
 
-		// Only apply server unreadCount if no newer mutation ran and nothing is in flight.
 		if (
 			succeeded &&
 			typeof serverUnreadCount === 'number' &&
@@ -170,10 +169,33 @@
 		}
 	}
 
-	async function clearAllNotifications() {
-		notificationManager.dismissAllNotifications();
+	async function markInboxRead(id: string) {
+		if (isBulkMutating || pendingItemIds.has(id)) return;
+		const target = inboxNotifications.find((item) => item.id === id);
+		if (!target || target.readAt) return;
 
-		// Serialize bulk mutations against pending item mutations so rollback counts cannot drift.
+		const nowIso = new Date().toISOString();
+		await runInboxMutation({
+			method: 'PATCH',
+			payload: { id },
+			itemId: id,
+			errorMessage: 'Could not update notification. Please try again.',
+			applyOptimistic: () => {
+				inboxNotifications = inboxNotifications.map((item) =>
+					item.id === id ? { ...item, readAt: nowIso } : item
+				);
+				unreadCount = Math.max(0, unreadCount - 1);
+			},
+			rollback: () => {
+				inboxNotifications = inboxNotifications.map((item) =>
+					item.id === id ? { ...item, readAt: null } : item
+				);
+				unreadCount += 1;
+			}
+		});
+	}
+
+	async function markAllRead() {
 		if (pendingMutations > 0 || isBulkMutating || unreadCount === 0) return;
 
 		const affectedIds = new Set(
@@ -182,54 +204,87 @@
 		const previousUnreadCount = unreadCount;
 		const nowIso = new Date().toISOString();
 
-		mutationEpoch++;
-		const myEpoch = mutationEpoch;
-		pendingMutations++;
-		isBulkMutating = true;
-		inboxError = '';
-
-		inboxNotifications = inboxNotifications.map((item) =>
-			item.readAt ? item : { ...item, readAt: nowIso }
-		);
-		unreadCount = 0;
-
-		let succeeded = false;
-		let serverUnreadCount: number | undefined;
-		try {
-			const response = await fetch('/api/notifications/inbox', {
-				method: 'PATCH',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ markAllRead: true })
-			});
-			if (!response.ok) {
-				throw new Error('Failed to mark notifications as read');
+		await runInboxMutation({
+			method: 'PATCH',
+			payload: { markAllRead: true },
+			isBulk: true,
+			errorMessage: 'Could not mark notifications as read. Please try again.',
+			applyOptimistic: () => {
+				inboxNotifications = inboxNotifications.map((item) =>
+					item.readAt ? item : { ...item, readAt: nowIso }
+				);
+				unreadCount = 0;
+			},
+			rollback: () => {
+				inboxNotifications = inboxNotifications.map((item) =>
+					affectedIds.has(item.id) ? { ...item, readAt: null } : item
+				);
+				unreadCount = previousUnreadCount;
 			}
-			const data = (await response.json()) as { unreadCount?: number };
-			if (typeof data.unreadCount === 'number') {
-				serverUnreadCount = data.unreadCount;
-			}
-			succeeded = true;
-		} catch {
-			// Restore optimistic read items and badge count so Mark all read stays actionable.
-			inboxNotifications = inboxNotifications.map((item) =>
-				affectedIds.has(item.id) ? { ...item, readAt: null } : item
-			);
-			unreadCount = previousUnreadCount;
-			inboxError = 'Could not mark notifications as read. Please try again.';
-			toast.error(inboxError);
-		} finally {
-			isBulkMutating = false;
-			pendingMutations = Math.max(0, pendingMutations - 1);
-		}
+		});
+	}
 
-		if (
-			succeeded &&
-			typeof serverUnreadCount === 'number' &&
-			myEpoch === mutationEpoch &&
-			pendingMutations === 0
-		) {
-			unreadCount = serverUnreadCount;
-		}
+	function sortInboxNotifications(items: InboxNotification[]): InboxNotification[] {
+		return [...items].sort((a, b) => {
+			const aUnread = a.readAt ? 1 : 0;
+			const bUnread = b.readAt ? 1 : 0;
+			if (aUnread !== bUnread) return aUnread - bUnread;
+			return b.createdAt.localeCompare(a.createdAt);
+		});
+	}
+
+	async function dismissInboxItem(id: string) {
+		if (isBulkMutating || pendingItemIds.has(id)) return;
+		const removed = inboxNotifications.find((item) => item.id === id);
+		if (!removed) return;
+
+		const wasUnread = !removed.readAt;
+
+		await runInboxMutation({
+			method: 'DELETE',
+			payload: { id },
+			itemId: id,
+			errorMessage: 'Could not dismiss notification. Please try again.',
+			applyOptimistic: () => {
+				inboxNotifications = inboxNotifications.filter((item) => item.id !== id);
+				if (wasUnread) {
+					unreadCount = Math.max(0, unreadCount - 1);
+				}
+			},
+			rollback: () => {
+				if (!inboxNotifications.some((item) => item.id === removed.id)) {
+					inboxNotifications = sortInboxNotifications([...inboxNotifications, removed]);
+				}
+				if (wasUnread) {
+					unreadCount += 1;
+				}
+			}
+		});
+	}
+
+	async function clearAllNotifications() {
+		if (pendingMutations > 0 || isBulkMutating) return;
+		notificationManager.dismissAllNotifications();
+
+		if (inboxNotifications.length === 0 && unreadCount === 0) return;
+
+		const previousItems = [...inboxNotifications];
+		const previousUnreadCount = unreadCount;
+
+		await runInboxMutation({
+			method: 'DELETE',
+			payload: { clearAll: true },
+			isBulk: true,
+			errorMessage: 'Could not clear notifications. Please try again.',
+			applyOptimistic: () => {
+				inboxNotifications = [];
+				unreadCount = 0;
+			},
+			rollback: () => {
+				inboxNotifications = previousItems;
+				unreadCount = previousUnreadCount;
+			}
+		});
 	}
 
 	function formatInboxTimestamp(value: string): string {
@@ -245,8 +300,6 @@
 			minute: '2-digit'
 		});
 	}
-
-	export { notificationManager };
 </script>
 
 <svelte:window onclick={handleWindowClick} onkeydown={handleKeydown} />
@@ -281,18 +334,32 @@
 			in:fly={{ y: -8, duration: 180 }}
 			out:fly={{ y: -8, duration: 130 }}
 		>
-			<div class="flex items-center justify-between border-b border-border/80 px-2.5 py-2">
+			<div class="flex items-center justify-between gap-2 border-b border-border/80 px-2.5 py-2">
 				<h3 class="text-sm font-semibold">Notifications</h3>
-				{#if unreadCount > 0 || localNotifications.length > 0}
-					<Button
-						variant="ghost"
-						size="sm"
-						disabled={pendingMutations > 0}
-						on:click={clearAllNotifications}
-					>
-						Mark all read
-					</Button>
-				{/if}
+				<div class="flex items-center gap-1">
+					{#if unreadCount > 0}
+						<Button
+							variant="ghost"
+							size="sm"
+							class="h-7 px-2 text-xs"
+							disabled={pendingMutations > 0}
+							on:click={markAllRead}
+						>
+							Mark all read
+						</Button>
+					{/if}
+					{#if hasAnyNotifications}
+						<Button
+							variant="ghost"
+							size="sm"
+							class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
+							disabled={pendingMutations > 0}
+							on:click={clearAllNotifications}
+						>
+							Clear all
+						</Button>
+					{/if}
+				</div>
 			</div>
 
 			{#if inboxError}
@@ -316,13 +383,13 @@
 							Manage in Settings
 						</a>
 					</div>
-				{:else if loadingInbox && inboxNotifications.length === 0 && localNotifications.length === 0}
+				{:else if loadingInbox && !hasAnyNotifications}
 					<p class="py-6 text-center text-sm text-muted-foreground">Loading notifications...</p>
-				{:else if inboxNotifications.length === 0 && localNotifications.length === 0}
+				{:else if !hasAnyNotifications}
 					<p class="py-6 text-center text-sm text-muted-foreground">No notifications yet</p>
 				{:else}
 					{#each localNotifications as item (item.id)}
-						<HabitNotification notification={item} onDismiss={dismissNotification} />
+						<HabitNotification notification={item} onDismiss={dismissLocalNotification} />
 					{/each}
 
 					{#each inboxNotifications as item (item.id)}
@@ -339,18 +406,29 @@
 									{/if}
 									<p class="truncate text-sm font-semibold text-foreground">{item.title}</p>
 								</div>
-								{#if isUnread}
+								<div class="flex shrink-0 items-center gap-1">
+									{#if isUnread}
+										<button
+											type="button"
+											disabled={isBulkMutating}
+											onclick={() => markInboxRead(item.id)}
+											aria-label={`Mark "${item.title}" as read`}
+											class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+										>
+											<Check class="h-3 w-3" />
+											Read
+										</button>
+									{/if}
 									<button
 										type="button"
 										disabled={isBulkMutating}
-										onclick={() => markInboxRead(item.id)}
-										aria-label={`Mark "${item.title}" as read`}
-										class="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+										onclick={() => dismissInboxItem(item.id)}
+										aria-label={`Dismiss "${item.title}"`}
+										class="inline-flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 									>
-										<Check class="h-3 w-3" />
-										Read
+										<X class="h-3.5 w-3.5" />
 									</button>
-								{/if}
+								</div>
 							</div>
 							<p class="mt-1 text-xs leading-relaxed text-foreground/90">{item.body}</p>
 							<div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">

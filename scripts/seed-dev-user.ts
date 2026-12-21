@@ -75,7 +75,7 @@ async function main() {
 	});
 	if (prefs.rows.length === 0) {
 		await client.execute({
-			sql: 'INSERT INTO user_preferences (id, user_id, created_at, updated_at) VALUES (?, ?, ?, ?)',
+			sql: 'INSERT INTO user_preferences (id, user_id, email_notifications, push_notifications, in_app_notifications, reminder_notifications, created_at, updated_at) VALUES (?, ?, 0, 0, 1, 1, ?, ?)',
 			args: [randomUUID(), userId, now, now]
 		});
 		console.log('Created preferences');

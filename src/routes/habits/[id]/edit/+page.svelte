@@ -3,6 +3,7 @@
     import type { PageData } from './$types';
     import { goto } from '$app/navigation';
     import type { HabitData } from '$lib/types';
+    import { updateSavedReminderTitle } from '$lib/notifications/NotificationManager';
 
 
     import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -33,12 +34,14 @@
     };
 
     async function handleSubmit(formData: HabitData) {
+        const submittedTitle = formData.title;
+        const body = JSON.stringify(formData);
         const response = await fetch(`/api/habits/${data.habit.id}`, {
             method: 'PUT',
             headers: {
                 'Content-Type': 'application/json'
             },
-            body: JSON.stringify(formData)
+            body
         });
 
         if (!response.ok) {
@@ -46,6 +49,7 @@
             throw new Error(errorData.error);
         }
 
+        updateSavedReminderTitle(data.habit.id, submittedTitle, data.user?.id);
         await goto('/habits');
     }
 </script>

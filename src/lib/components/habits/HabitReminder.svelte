@@ -31,11 +31,12 @@
 			'email',
 			'Habit Reminder',
 			delay,
-			'reminder'
+			'reminder',
+			{ repeatTime: time, habitTitle: props.habitTitle }
 		);
 	}
 
-	// Restore only reminders explicitly owned by the signed-in user.
+	// Restore only reminders explicitly owned by the signed-in user and keep saved title in sync.
 	$effect(() => {
 		const ownerId = currentUserId;
 		if (!hasLocalStorage || !props.habitId || !ownerId) {
@@ -57,6 +58,18 @@
 				typeof reminderData?.time === 'string' &&
 				reminderData.time
 			) {
+				if (reminderData.habitTitle !== props.habitTitle) {
+					const updated: SavedReminderRecord = {
+						time: reminderData.time,
+						habitTitle: props.habitTitle,
+						ownerId
+					};
+					try {
+						localStorage.setItem(key, JSON.stringify(updated));
+					} catch {
+						// Best-effort title sync (e.g. QuotaExceededError); keep existing saved reminder.
+					}
+				}
 				reminderTime = reminderData.time;
 				reminderEnabled = true;
 				scheduleForTime(reminderData.time);

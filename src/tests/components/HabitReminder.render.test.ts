@@ -70,7 +70,8 @@ describe('HabitReminder (rendered)', () => {
 			'email',
 			'Habit Reminder',
 			expect.any(Number),
-			'reminder'
+			'reminder',
+			{ repeatTime: '09:00', habitTitle }
 		);
 		expect(mocks.toastSuccess).toHaveBeenCalledWith('Reminder set for 09:00');
 
@@ -124,5 +125,29 @@ describe('HabitReminder (rendered)', () => {
 		render(HabitReminder, { props: { habitId, habitTitle } });
 		expect(screen.queryByText('Set for 08:30')).not.toBeInTheDocument();
 		expect(mocks.scheduleNotification).not.toHaveBeenCalled();
+	});
+
+	it('syncs saved reminder title in localStorage when rendered with a renamed habit', () => {
+		localStorage.setItem(
+			`reminder_${habitId}`,
+			JSON.stringify({ time: '08:30', habitTitle: 'Old Habit Title', ownerId: 'user-owner-1' })
+		);
+
+		render(HabitReminder, { props: { habitId, habitTitle: 'Renamed Habit' } });
+
+		expect(JSON.parse(localStorage.getItem(`reminder_${habitId}`)!)).toEqual({
+			time: '08:30',
+			habitTitle: 'Renamed Habit',
+			ownerId: 'user-owner-1'
+		});
+		expect(mocks.scheduleNotification).toHaveBeenCalledWith(
+			`habit-reminder-${habitId}`,
+			'Time to complete your habit: Renamed Habit',
+			'email',
+			'Habit Reminder',
+			expect.any(Number),
+			'reminder',
+			{ repeatTime: '08:30', habitTitle: 'Renamed Habit' }
+		);
 	});
 });

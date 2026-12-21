@@ -46,6 +46,7 @@
 
 	const path = $derived($page.url.pathname);
 	const isAuthenticated = $derived(!!$page.data.user);
+	const isVerified = $derived(Boolean($page.data.user?.emailVerified));
 	const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
 
 	function isActive(href: string): boolean {
@@ -93,7 +94,7 @@
 			<!-- Right Actions (Shared ThemeToggle + Notifications, responsive Auth/Menu) -->
 			<div class="flex items-center gap-2">
 				<ThemeToggle />
-				{#if isAuthenticated}
+				{#if isVerified}
 					<NotificationCenter />
 				{/if}
 
