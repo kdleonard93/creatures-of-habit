@@ -79,10 +79,7 @@
                     success: true,
                     alreadySignedUp: false
                 });
-                toast.success('Successfully joined waitlist!', { duration: 4000 });
-                setTimeout(() => {
-                    window.location.href = result.redirectTo || '/waitlist/thank-you';
-                }, 1000);
+                window.location.href = result.redirectTo || '/waitlist/thank-you';
             } else {
                 captureClientEvent('waitlist_submission', {
                     ...(emailDomain ? { email_domain: emailDomain } : {}),

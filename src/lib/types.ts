@@ -77,37 +77,34 @@ export interface RegistrationData {
 	general: string;
 }
 
+export type EquipmentTier = 'common' | 'uncommon' | 'rare' | 'epic';
+
 export interface Equipment {
 	id: string;
 	name: string;
 	slot: EquipmentSlot;
-	requirements?: Partial<CreatureStats>;
-	bonuses?: Partial<CreatureStats>;
+	tier: EquipmentTier;
+	price: number;
+	description: string;
+	bonuses: Partial<CreatureStats>;
 	classRestrictions?: CreatureClassType[];
 }
 
 export interface EquipmentRecord {
-    id: string;
-    creatureId: string;
-    slot: EquipmentSlot;
-    itemId: string;
-    equipped: number;
+	id: string;
+	creatureId: string;
+	slot: EquipmentSlot;
+	itemId: string;
+	equipped: number;
+	acquiredAt?: string | null;
 }
 
 export interface EnhancedEquipment extends EquipmentRecord {
-    name: string;
-    details?: Equipment;
+	name: string;
+	details?: Equipment;
 }
 
-export type EquipmentSlot =
-	| 'weapon'
-	| 'offhand'
-	| 'armor'
-	| 'helmet'
-	| 'gloves'
-	| 'boots'
-	| 'accessory1'
-	| 'accessory2';
+export type EquipmentSlot = 'weapon' | 'armor' | 'accessory';
 
 export interface HabitData {
 	title: string;
@@ -137,29 +134,6 @@ export interface ContactFormData {
 export type HabitFrequency = 'daily' | 'weekly' | 'custom';
 export type HabitDifficulty = 'easy' | 'medium' | 'hard';
 
-export interface HabitCategory {
-	id: string;
-	name: string;
-	description?: string;
-	isDefault: boolean;
-}
-
-export interface HabitCompletion {
-	id: string;
-	habitId: string;
-	completedAt: string;
-	value: number;
-	experienceEarned: number;
-	note?: string;
-}
-
-export interface HabitStreak {
-	habitId: string;
-	currentStreak: number;
-	longestStreak: number;
-	lastCompletedAt?: string;
-}
-
 export interface Notifications {
 	id: string;
 	message: string;
@@ -188,11 +162,6 @@ export interface WaitlistData {
     description: string;
 }
 
-export interface EmailVerificationService {
-	sendVerificationEmail(email: string, username: string, token: string): Promise<{ success: boolean; error?: string }>;
-	sendWelcomeEmail?(email: string, username: string): Promise<{ success: boolean; error?: string }>;
-}
-
 export interface Cache {
     get<T>(key: string): Promise<T | null>;
     set(key: string, value: unknown, ttlMs: number): Promise<void>;
@@ -209,4 +178,6 @@ export type EmailOptions = {
 
 export interface EmailProvider {
 	sendEmail(options: EmailOptions): Promise<{ success: boolean; error?: string }>;
+	/** False when the provider has no API key. Providers without this method count as configured. */
+	isConfigured?(): boolean;
 }

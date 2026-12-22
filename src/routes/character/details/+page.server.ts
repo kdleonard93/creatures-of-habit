@@ -2,9 +2,10 @@ import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
 import { creature, creatureStats, creatureEquipment } from '$lib/server/db/schema';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { captureServerException } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
+import { DEFAULT_BASE_STATS } from '$lib/shared/stats';
 
 export const load = (async ({ locals }) => {
 	const session = await locals.auth();
@@ -24,7 +25,7 @@ export const load = (async ({ locals }) => {
 			throw error(404, 'Character not found');
 		}
 
-		const [statsRows, equipment] = await Promise.all([
+		const [statsRows, ownedEquipment] = await Promise.all([
 			db
 				.select()
 				.from(creatureStats)
@@ -33,27 +34,20 @@ export const load = (async ({ locals }) => {
 			db
 				.select()
 				.from(creatureEquipment)
-				.where(
-					and(
-						eq(creatureEquipment.creatureId, userCreature.id),
-						eq(creatureEquipment.equipped, 1)
-					)
-				)
+				.where(eq(creatureEquipment.creatureId, userCreature.id))
 		]);
+
+		const equipment = ownedEquipment.filter((row) => row.equipped === 1);
 
 		return {
 			creature: userCreature,
 			stats: statsRows[0] ?? {
-				strength: 10,
-				dexterity: 10,
-				constitution: 10,
-				intelligence: 10,
-				wisdom: 10,
-				charisma: 10,
+				...DEFAULT_BASE_STATS,
 				statBoostPoints: 0,
 				levelStatPointsSpent: 0
 			},
-			equipment
+			equipment,
+			inventoryCount: ownedEquipment.length
 		};
 	} catch (e) {
 		if (isHttpError(e)) {

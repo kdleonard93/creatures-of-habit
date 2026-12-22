@@ -167,6 +167,26 @@ describe('habit schedule', () => {
 		});
 	});
 
+	describe('traveling west across a date boundary', () => {
+		// Completed Jan 6 in Tokyo, then landed in Los Angeles where it is still Jan 5.
+		const schedule: HabitSchedule = { frequency: 'daily', startDate: '2026-01-01' };
+
+		it('keeps the displayed streak', () => {
+			expect(getEffectiveCurrentStreak(30, '2026-01-06', schedule, '2026-01-05')).toBe(30);
+		});
+
+		it('neither resets nor extends the streak when the earlier day is completed', () => {
+			expect(
+				computeStreakUpdate({
+					schedule,
+					today: '2026-01-05',
+					lastCompletedDate: '2026-01-06',
+					state: { currentStreak: 30, longestStreak: 30 }
+				})
+			).toEqual({ currentStreak: 30, longestStreak: 30 });
+		});
+	});
+
 	describe('getEffectiveCurrentStreak', () => {
 		it('keeps a daily streak active on today or yesterday, and returns 0 once a day is missed', () => {
 			const schedule: HabitSchedule = { frequency: 'daily', startDate: MONDAY };

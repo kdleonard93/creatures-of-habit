@@ -47,10 +47,10 @@ export const habitWriteSchema = z
 				.nullable()
 		),
 		difficulty: z.enum(['easy', 'medium', 'hard'], {
-			errorMap: () => ({ message: 'Difficulty must be easy, medium, or hard' })
+			message: 'Difficulty must be easy, medium, or hard'
 		}),
 		frequency: z.enum(['daily', 'weekly', 'custom'], {
-			errorMap: () => ({ message: 'Frequency must be daily, weekly, or custom' })
+			message: 'Frequency must be daily, weekly, or custom'
 		}),
 		startDate: dateOnly('Start date'),
 		endDate: nullableDateOnly('End date'),
@@ -72,8 +72,8 @@ export const habitWriteSchema = z
 							.min(0, 'Frequency days must be between 0 and 6')
 							.max(6, 'Frequency days must be between 0 and 6')
 					)
+					.max(7, 'Custom frequency cannot exceed 7 days')
 					.transform((days) => Array.from(new Set(days)).sort((a, b) => a - b))
-					.refine((days) => days.length <= 7, 'Custom frequency cannot exceed 7 days')
 					.optional()
 			})
 			.nullable()
@@ -82,14 +82,14 @@ export const habitWriteSchema = z
 	.superRefine((data, ctx) => {
 		if (data.endDate && data.endDate < data.startDate) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'End date cannot be before start date',
 				path: ['endDate']
 			});
 		}
 		if (data.frequency === 'custom' && (data.customFrequency?.days?.length ?? 0) === 0) {
 			ctx.addIssue({
-				code: z.ZodIssueCode.custom,
+				code: 'custom',
 				message: 'Custom frequency requires at least one day',
 				path: ['customFrequency', 'days']
 			});

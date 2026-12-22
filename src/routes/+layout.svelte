@@ -6,6 +6,7 @@
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
 	import { browser, dev } from '$app/environment';
+	import { page } from '$app/stores';
 	import { invalidateAll } from '$app/navigation';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
@@ -91,6 +92,12 @@
 		}
 	});
 </script>
+
+<svelte:head>
+	<!-- Link previews only load absolute image URLs. -->
+	<meta property="og:image" content={`${$page.url.origin}/logo.png`} />
+	<meta name="twitter:image" content={`${$page.url.origin}/logo.png`} />
+</svelte:head>
 
 <div class="flex min-h-screen flex-col">
 	<Header />

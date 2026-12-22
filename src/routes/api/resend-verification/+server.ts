@@ -6,6 +6,7 @@ import { createEmailVerificationToken } from '$lib/server/auth';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
 import { rateLimit } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
 export const POST = async (event: RequestEvent) => {
 	await rateLimit(event, {
@@ -43,14 +44,16 @@ export const POST = async (event: RequestEvent) => {
 		const token = await createEmailVerificationToken(user.id, user.email);
 		const emailResult = await sendVerificationEmail(user.email, user.username, token);
 		if (!emailResult.success) {
-			console.error('Failed to resend verification email:', emailResult.error);
+			logger.error('Failed to resend verification email', { error: emailResult.error });
 			captureServerException(
 				new Error(`Resend verification email failed: ${emailResult.error ?? 'Unknown error'}`),
 				{ operation: 'auth.resend_verification_email' }
 			);
 		}
 	} catch (error) {
-		console.error('Failed to resend verification email:', error);
+		logger.error('Failed to resend verification email', {
+			error: error instanceof Error ? error.message : String(error)
+		});
 		captureServerException(error, { operation: 'auth.resend_verification_email' });
 	}
 	

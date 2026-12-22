@@ -7,10 +7,10 @@ import {
 	getNextScheduledDate,
 	getPreviousScheduledDate,
 	isScheduledOn,
+	parseCustomDays,
 	type HabitFrequencyName,
 	type HabitSchedule
 } from '$lib/shared/streaks/schedule';
-import { logger } from '$lib/utils/logger';
 
 export interface StaleHabitEvaluation {
 	isStale: boolean;
@@ -191,20 +191,9 @@ export async function getStaleHabitsForUser(
 		const frequency: HabitFrequencyName =
 			h.frequencyName === 'weekly' || h.frequencyName === 'custom' ? h.frequencyName : 'daily';
 
-		let parsedDays: number[] | null = null;
-		if (h.frequencyDays) {
-			try {
-				const parsed = JSON.parse(h.frequencyDays);
-				parsedDays = Array.isArray(parsed) ? parsed : null;
-			} catch {
-				logger.warn('Invalid custom frequency JSON in staleHabitService', { habitId: h.id });
-				parsedDays = null;
-			}
-		}
-
 		const schedule: HabitSchedule = {
 			frequency,
-			days: parsedDays,
+			days: parseCustomDays(h.frequencyDays),
 			startDate: (h.startDate ?? h.createdAt ?? today).slice(0, 10)
 		};
 
@@ -219,10 +208,10 @@ export async function getStaleHabitsForUser(
 		if (evaluation.isStale && evaluation.previousScheduledDate) {
 			const scheduledToday = isScheduledOn(today, schedule);
 			const nextScheduledDate = scheduledToday ? today : getNextScheduledDate(today, schedule);
-			const boundedNextScheduled =
-				nextScheduledDate && h.endDate && nextScheduledDate > h.endDate.slice(0, 10)
-					? null
-					: nextScheduledDate;
+			// Nothing left to do before the habit ends, so a nudge would only frustrate.
+			if (nextScheduledDate && h.endDate && nextScheduledDate > h.endDate.slice(0, 10)) {
+				continue;
+			}
 
 			staleHabits.push({
 				habitId: h.id,
@@ -233,7 +222,7 @@ export async function getStaleHabitsForUser(
 				lastCompletedAt,
 				previousScheduledDate: evaluation.previousScheduledDate,
 				isScheduledToday: scheduledToday,
-				nextScheduledDate: boundedNextScheduled
+				nextScheduledDate
 			});
 		}
 	}

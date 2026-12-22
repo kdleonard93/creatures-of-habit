@@ -9,12 +9,12 @@ import { captureServerException } from '$lib/server/observability';
 const boostStatSchema = z.object({
 	stat: z.string().trim().min(1, 'Stat and points are required'),
 	points: z
-		.number({ invalid_type_error: 'Points must be a positive whole number' })
+		.number('Points must be a positive whole number')
 		.int('Points must be a positive whole number')
 		.positive('Points must be a positive whole number'),
 	source: z
 		.enum(['auto', 'boost', 'level'], {
-			errorMap: () => ({ message: 'Source must be "auto", "boost", or "level"' })
+			message: 'Source must be "auto", "boost", or "level"'
 		})
 		.default('auto')
 });

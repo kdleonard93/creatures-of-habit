@@ -37,3 +37,7 @@ ROADMAPV2.md
 
 #docs
 /docs
+
+# AI tooling
+.claude/
+.opencode/

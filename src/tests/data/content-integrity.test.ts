@@ -124,7 +124,8 @@ describe('RPG content catalog integrity', () => {
 		}
 	});
 
-	it('validates every equipment catalog entry has consistent IDs, slots, bonuses, and class restrictions', () => {
+	it('validates every equipment catalog entry has consistent IDs, slots, tiers, prices, descriptions, bonuses, and class coverage', () => {
+		const VALID_TIERS = new Set(['common', 'uncommon', 'rare', 'epic']);
 		const entries = Object.entries(equipmentDefinitions);
 		expect(entries.length).toBeGreaterThan(0);
 
@@ -132,6 +133,10 @@ describe('RPG content catalog integrity', () => {
 			expect(item.id).toBe(key);
 			expect(item.name.trim().length).toBeGreaterThan(0);
 			expect(VALID_EQUIPMENT_SLOTS.has(item.slot)).toBe(true);
+			expect(VALID_TIERS.has(item.tier)).toBe(true);
+			expect(Number.isInteger(item.price)).toBe(true);
+			expect(item.price).toBeGreaterThan(0);
+			expect(item.description.trim().length).toBeGreaterThan(0);
 
 			expect(item.bonuses, `equipment "${key}" is missing bonuses`).toBeDefined();
 			const bonusEntries = Object.entries(item.bonuses ?? {});
@@ -150,6 +155,16 @@ describe('RPG content catalog integrity', () => {
 					expect(validClassSet.has(restrictedClass)).toBe(true);
 				}
 			}
+		}
+
+		// Every class must have meaningful progression options across weapon, armor, and accessory slots.
+		for (const classKey of allClasses) {
+			const eligible = entries
+				.map(([, item]) => item)
+				.filter((item) => !item.classRestrictions || item.classRestrictions.includes(classKey));
+			expect(eligible.filter((i) => i.slot === 'weapon').length).toBeGreaterThanOrEqual(4);
+			expect(eligible.filter((i) => i.slot === 'armor').length).toBeGreaterThanOrEqual(4);
+			expect(eligible.filter((i) => i.slot === 'accessory').length).toBeGreaterThanOrEqual(5);
 		}
 	});
 

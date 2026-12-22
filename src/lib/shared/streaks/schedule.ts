@@ -183,6 +183,9 @@ export function computeStreakUpdate(input: {
 	let currentStreak: number;
 	if (!lastCompletedDate) {
 		currentStreak = 1;
+	} else if (lastCompletedDate > today) {
+		// Traveling west can move "today" back a day. Keep the streak, but do not extend it.
+		currentStreak = Math.max(1, state.currentStreak);
 	} else {
 		const previous = getPreviousScheduledDate(today, schedule);
 		currentStreak = previous && lastCompletedDate === previous ? state.currentStreak + 1 : 1;
@@ -197,7 +200,8 @@ export function computeStreakUpdate(input: {
 /**
  * Derive the effective active streak for display without mutating storage.
  *
- * A stored streak remains active only if the habit was completed today or on
+ * A stored streak remains active only if the habit was completed today (or later,
+ * after traveling west) or on
  * the most recent scheduled date before today. Once a scheduled occurrence is
  * missed, the effective streak is 0 (matching the reset that computeStreakUpdate
  * will apply on the next completion).
@@ -213,7 +217,8 @@ export function getEffectiveCurrentStreak(
 	}
 
 	const lastDate = lastCompletedAt.slice(0, 10);
-	if (lastDate === today) {
+	// Later than today happens when the user travels west across a date boundary.
+	if (lastDate >= today) {
 		return storedStreak;
 	}
 

@@ -12,6 +12,10 @@
 
 </script>
 
+<svelte:head>
+    <title>Log In | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-md py-6">
     <Card>
         <CardHeader class="space-y-1">

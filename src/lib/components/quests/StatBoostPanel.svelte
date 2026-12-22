@@ -8,6 +8,7 @@
 	} from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
+	import { extractApiError } from '$lib/client/habitActions';
 	import { getSvg } from '$lib/utils/icons';
 	import { getBaseStatCap } from '$lib/shared/stats';
 	import type { CreatureStats } from '$lib/types';
@@ -121,15 +122,7 @@
 			});
 
 			if (!response.ok) {
-				let message = 'Failed to spend stat point';
-				try {
-					const body = await response.json();
-					if (body && typeof body.error === 'string') {
-						message = body.error;
-					}
-				} catch {
-					// Keep the default message when the body is not JSON.
-				}
+				const message = await extractApiError(response, 'Failed to spend stat point');
 				if (response.status === 409) {
 					await onBoosted?.();
 				}

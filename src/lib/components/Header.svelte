@@ -8,11 +8,12 @@
 		SheetTitle,
 		SheetTrigger
 	} from '$lib/components/ui/sheet';
-	import { Menu, LogOut } from '@lucide/svelte';
+	import { Menu, LogOut, Coins } from '@lucide/svelte';
 	import { page } from '$app/stores';
 	import { svgLogo } from '$lib/assets/appLogo';
 	import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { formatGold } from '$lib/shared/economy';
 	import { enhance } from '$app/forms';
 
 	let menuOpen = $state(false);
@@ -47,10 +48,16 @@
 	const path = $derived($page.url.pathname);
 	const isAuthenticated = $derived(!!$page.data.user);
 	const isVerified = $derived(Boolean($page.data.user?.emailVerified));
+	const creatureGold = $derived(
+		typeof $page.data.creatureGold === 'number' ? $page.data.creatureGold : 0
+	);
 	const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
 
 	function isActive(href: string): boolean {
 		if (href === '/') return path === '/';
+		if (href === '/character/details') {
+			return path === '/character' || path.startsWith('/character/');
+		}
 		return path === href || path.startsWith(href + '/');
 	}
 </script>
@@ -59,10 +66,11 @@
 	class="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md supports-[backdrop-filter]:bg-background/75"
 >
 	<div class="container mx-auto px-4 sm:px-6">
-		<div class="flex h-16 items-center justify-between gap-4">
+		<div class="flex h-16 items-center justify-between gap-2 sm:gap-4">
 			<!-- Brand -->
 			<a
 				href={isAuthenticated ? '/dashboard' : '/'}
+				aria-label="Creatures of Habit"
 				class="group flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-90"
 			>
 				<span
@@ -70,7 +78,12 @@
 				>
 					{@html svgLogo}
 				</span>
-				<span class="font-display text-lg font-bold tracking-tight sm:text-xl">
+				<!-- The Gold pill and bell need the room at the narrowest phone and tablet widths. -->
+				<span
+					class="font-display text-lg font-bold tracking-tight sm:text-xl {isVerified
+						? 'hidden sm:inline md:hidden lg:inline'
+						: ''}"
+				>
 					Creatures of Habit
 				</span>
 			</a>
@@ -82,7 +95,7 @@
 					<a
 						href={item.href}
 						aria-current={active ? 'page' : undefined}
-						class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors {active
+						class="rounded-lg px-2 py-1.5 text-sm font-medium transition-colors lg:px-3 {active
 							? 'bg-primary/15 text-primary font-semibold'
 							: 'text-muted-foreground hover:bg-surface hover:text-foreground'}"
 					>
@@ -91,8 +104,18 @@
 				{/each}
 			</nav>
 
-			<!-- Right Actions (Shared ThemeToggle + Notifications, responsive Auth/Menu) -->
+			<!-- Right Actions (Shared Gold Pill + ThemeToggle + Notifications, responsive Auth/Menu) -->
 			<div class="flex items-center gap-2">
+				{#if isVerified}
+					<a
+						href="/character/shop"
+						aria-label={`Gold balance: ${creatureGold}. Open equipment shop`}
+						class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-semibold text-amber-700 tabular-nums transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 dark:text-amber-300"
+					>
+						<Coins class="h-3.5 w-3.5 text-amber-500" />
+						<span>{formatGold(creatureGold)}</span>
+					</a>
+				{/if}
 				<ThemeToggle />
 				{#if isVerified}
 					<NotificationCenter />
@@ -102,9 +125,15 @@
 				<div class="hidden items-center gap-2 md:flex">
 					{#if isAuthenticated}
 						<form action="/logout" method="POST" use:enhance>
-							<Button type="submit" variant="outline" size="sm" class="flex items-center gap-1.5">
+							<Button
+								type="submit"
+								variant="outline"
+								size="sm"
+								class="flex items-center gap-1.5"
+								aria-label="Logout"
+							>
 								<LogOut class="h-3.5 w-3.5" />
-								Logout
+								<span class="hidden lg:inline">Logout</span>
 							</Button>
 						</form>
 					{:else}

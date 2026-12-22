@@ -7,6 +7,7 @@ import { createRequestEvent } from '../helpers/requestEvent';
 import { createFormRequestEvent } from '../helpers/formRequest';
 import { hashPassword, verifyPassword } from '$lib/utils/password';
 import {
+	passwordResetToken,
 	user as userTable,
 	session as sessionTable,
 	userPreferences
@@ -128,6 +129,9 @@ describe('settings/+page.server.ts', () => {
 		await testDb.db
 			.insert(sessionTable)
 			.values({ id: 'session-other', userId: user.id, expiresAt });
+		await testDb.db
+			.insert(passwordResetToken)
+			.values({ id: 'old-reset-link', userId: user.id, expiresAt });
 
 		const event = createFormRequestEvent({
 			method: 'POST',
@@ -159,6 +163,9 @@ describe('settings/+page.server.ts', () => {
 			.from(sessionTable)
 			.where(eq(sessionTable.userId, user.id));
 		expect(sessions.map((row) => row.id)).toEqual(['session-current']);
+
+		// A reset link requested before the change no longer works.
+		expect(await testDb.db.select().from(passwordResetToken)).toHaveLength(0);
 
 		// The current session cookie is re-issued so the caller stays logged in.
 		expect(event.cookies.get('auth-session')).toBe('current-raw-token');

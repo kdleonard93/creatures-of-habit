@@ -1,13 +1,14 @@
 # Creatures of Habit
 
-**Creatures of Habit** is a gamified habit tracker that turns daily routines into an RPG loop. Build habits on a schedule, maintain streaks, earn XP to level up your personal creature, play a 5-question daily quest, and spend stat points to strengthen your build.
+**Creatures of Habit** is a gamified habit tracker that turns daily routines into an RPG loop. Build habits on a schedule, maintain streaks, earn XP and Gold to level up and equip your personal creature, play a 5-question daily quest, and spend stat points to strengthen your build.
 
 ## Core Features
 
 - **Habit Tracking & Schedules:** Daily, weekly (derived from start date), and custom-weekday habits across Easy, Medium, and Hard difficulties, with archive/restore and permanent delete.
 - **Timezone-Aware Streaks & Daily Progress:** Automatic browser IANA timezone sync so schedules, streaks, completions, and the daily progress bar roll over at your local midnight.
 - **XP, Levels & Character Stats:** Cumulative XP progression (`floor(25 * (level - 1)^1.8)`), 4 races, 8 classes, base stat allocation, quest boost points (capped at 20 banked), and level points earned every 5 levels.
-- **Daily Quests:** One 5-question adventure per day with probability-based stat checks, XP rewards, and stat boost points.
+- **Daily Quests:** One 5-question adventure per day with probability-based stat checks, XP and Gold rewards, and stat boost points.
+- **Gold & Equipment Shop:** Habits and quests pay Gold, which buys weapons, armor, and accessories that raise effective stats. New creatures start with class gear equipped.
 - **Account Security:** Session-based auth (SHA-256 hashed tokens, sliding 30-day expiry, bcrypt passwords with 8-char / 72-byte policy), mandatory email verification gate, rate limiting, and CSP nonces.
 - **Admin Moderation:** Guarded `/admin` review page for contact and waitlist submissions (protected by honeypots, rate limits, and trusted-proxy IP derivation).
 
@@ -142,7 +143,7 @@ creatures-of-habit/
     │   ├── data/         # Static race, class, and equipment definitions
     │   ├── server/       # Server-only DB, auth, rate limits, validation, services, scheduler
     │   ├── shared/       # Shared pure logic (XP, stats, streak schedules, password policy)
-    │   └── utils/        # Utilities (habitStatus, dailyHabitTracker, date, html, logger, url)
+    │   └── utils/        # Utilities (habitStatus, habitSorting, date, html, logger, url)
     ├── routes/           # SvelteKit pages and JSON API endpoints (/api/**)
     └── tests/            # Vitest unit, component, route, and real-DB integration tests
 ```

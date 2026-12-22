@@ -39,7 +39,7 @@
 					<h2 class="text-xl font-semibold mb-3 text-primary">1. Information You Provide</h2>
 					<ul class="list-disc list-inside space-y-2 text-muted-foreground ml-4">
 						<li>Account details: email address, username, age, and a bcrypt-hashed password (we never store plaintext passwords).</li>
-						<li>Gameplay data: your creature profile, stats, habits, completions, streaks, daily progress, and daily quest answers.</li>
+						<li>Gameplay data: your creature profile, stats, Gold balance, equipment, habits, completions, streaks, daily progress, and daily quest answers.</li>
 						<li>Preferences and timezone: your notification settings and browser IANA timezone so daily schedules match your local day.</li>
 						<li>Contact and waitlist submissions: the name, email, and message you submit on our public forms. Waitlist signups also record the client IP address, browser user agent, and referral source for anti-abuse and attribution.</li>
 					</ul>

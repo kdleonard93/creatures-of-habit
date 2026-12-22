@@ -14,13 +14,17 @@
 			countdown--;
 			if (countdown <= 0) {
 				clearInterval(interval);
-				goto('/dashboard');
+				goto('/dashboard', { invalidateAll: true });
 			}
 		}, 1000);
 		
 		return () => clearInterval(interval);
 	});
 </script>
+
+<svelte:head>
+	<title>Verify Email | Creatures of Habit</title>
+</svelte:head>
 
 <div class="flex items-center justify-center py-10">
 	<div class="w-full max-w-md rounded-2xl border border-border/90 bg-card p-10 text-center shadow-card">
@@ -53,7 +57,7 @@
 		<!-- Manual redirect button -->
 		<Button 
 			class="w-full"
-			onclick={() => goto('/dashboard')}
+			onclick={() => goto('/dashboard', { invalidateAll: true })}
 		>
 			Go to Dashboard Now
 		</Button>

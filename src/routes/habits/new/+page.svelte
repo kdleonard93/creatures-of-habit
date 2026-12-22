@@ -24,6 +24,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>New Habit | Creatures of Habit</title>
+</svelte:head>
+
 <div class="py-2">
 	<HabitForm onSubmit={handleSubmit} categories={data.categories} />
 </div>

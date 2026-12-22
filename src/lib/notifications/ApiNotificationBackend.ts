@@ -1,13 +1,7 @@
 import type { NotificationBackend, NotificationCategory } from '$lib/types';
 
 function sanitizeHabitTitle(title: string): string {
-	return (
-		title
-			.replace(/[\r\n]/g, '')
-			.replace(/[^\x20-\x7E]/g, '')
-			.trim()
-			.slice(0, 200) || 'Your Habit'
-	);
+	return title.replace(/[\r\n]/g, '').trim().slice(0, 200) || 'Your Habit';
 }
 
 export class ApiNotificationBackend implements NotificationBackend {

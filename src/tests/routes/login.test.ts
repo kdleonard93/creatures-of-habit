@@ -94,4 +94,16 @@ describe('login/+page.server.ts', () => {
 		const rows = await testDb.db.select().from(session).where(eq(session.userId, user.id));
 		expect(rows).toHaveLength(1);
 	});
+
+	it('rejects an uploaded file in a text field with 400', async () => {
+		const formData = new FormData();
+		formData.set('username', new File(['x'], 'x.txt'));
+		formData.set('password', 'whatever-123');
+		const event = createRequestEvent({ method: 'POST', url: '/login' });
+		// Node's Request cannot parse uploads into jsdom's File, so hand the parsed form over directly.
+		event.request.formData = async () => formData;
+
+		const result = await actions.default(event as never);
+		expect(result).toMatchObject({ status: 400 });
+	});
 });

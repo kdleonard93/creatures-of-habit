@@ -69,7 +69,6 @@ jobs:
           pnpm exec vitest run
           src/tests/server/streaks/schedule.test.ts
           src/tests/habitStatus.test.ts
-          src/tests/utils/dailyHabitTracker.test.ts
           src/tests/api/habits-complete-timezone.handler.test.ts
           src/tests/services/staleHabitService.test.ts
           src/tests/services/questService.test.ts

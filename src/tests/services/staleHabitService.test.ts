@@ -136,6 +136,26 @@ describe('staleHabitService', () => {
 			testDb.close();
 		});
 
+		it('skips a stale habit that has no scheduled day left before it ends', async () => {
+			const owner = await seedUser(testDb.db);
+			// Weekly on Mondays; the last Monday before the Thursday end date was missed.
+			const weekly = await testDb.db
+				.insert(habitFrequency)
+				.values({ name: 'weekly' })
+				.returning({ id: habitFrequency.id });
+			await seedHabit(testDb.db, owner.id, {
+				frequencyId: weekly[0].id,
+				startDate: '2026-01-05',
+				endDate: '2026-01-15'
+			});
+
+			const nudgesFor = (now: string) =>
+				getStaleHabitsForUser(owner.id, { timeZone: 'UTC', now: new Date(now) });
+
+			expect(await nudgesFor('2026-01-10T12:00:00Z')).toHaveLength(1);
+			expect(await nudgesFor('2026-01-14T12:00:00Z')).toHaveLength(0);
+		});
+
 		it('ranks stale active habits by missed occurrences, caps at 3, ignores archived/inactive, and respects timezone', async () => {
 			const owner = await seedUser(testDb.db, { emailVerified: true, timezone: 'America/Chicago' });
 

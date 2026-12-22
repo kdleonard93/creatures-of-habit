@@ -289,6 +289,41 @@ describe('habitNudges scheduler task (real DB)', () => {
 		expect(dualInAppRows).toHaveLength(1);
 	});
 
+	it('does not pay for new AI copy when only the email is outstanding', async () => {
+		const owner = await seedUser(testDb.db, { emailVerified: true, timezone: 'UTC' });
+		await seedHabit(testDb.db, owner.id, { title: 'Evening Walk', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: owner.id,
+			emailNotifications: 1,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+
+		const fetchImpl = vi.fn().mockResolvedValue(new Response('{}', { status: 500 }));
+		const run = (day: string, emailProvider: EmailProvider) =>
+			runHabitNudgesTask({
+				now: new Date(`${day}T18:00:00Z`),
+				nudgeHour: 18,
+				emailProvider,
+				aiOptions: {
+					config: { apiKey: 'sk-or-test' },
+					fetchImpl: fetchImpl as unknown as typeof fetch
+				}
+			});
+		const failing: EmailProvider = { sendEmail: async () => ({ success: false, error: '503' }) };
+		const unconfigured: EmailProvider = { ...failing, isConfigured: () => false };
+
+		await run('2026-06-15', failing);
+		const callsAfterFirstRun = fetchImpl.mock.calls.length;
+		expect(callsAfterFirstRun).toBeGreaterThan(0);
+
+		const retry = await run('2026-06-16', failing);
+		expect(retry.fallbackCount).toBe(1);
+		const skipped = await run('2026-06-17', unconfigured);
+		expect(skipped.fallbackCount).toBe(0);
+		expect(fetchImpl.mock.calls.length).toBe(callsAfterFirstRun);
+	});
+
 	it('prevents duplicate notifications and emails when two scheduler processes run concurrently', async () => {
 		const now = new Date('2026-06-15T18:00:00Z');
 		const owner = await seedUser(testDb.db, {

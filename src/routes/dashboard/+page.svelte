@@ -21,8 +21,11 @@
 		Calendar,
 		Swords,
 		Flame,
-		Sparkles
+		Sparkles,
+		Coins,
+		ShoppingBag
 	} from '@lucide/svelte';
+	import { formatGold } from '$lib/shared/economy';
 	import XPBar from '$lib/components/character/XPBar.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
 	import DailyProgressSummary from '$lib/components/dashboard/DailyProgressSummary.svelte';
@@ -45,6 +48,7 @@
 	const bestActiveStreak = $derived(props.data.bestActiveStreak ?? 0);
 	const unspentStatPoints = $derived(props.data.unspentStatPoints ?? 0);
 	const dailyQuestStatus = $derived(props.data.dailyQuestStatus ?? 'available');
+	const creatureGold = $derived(props.data.creature?.gold ?? 0);
 
 	const questStatusLabel = $derived(
 		dailyQuestStatus === 'completed'
@@ -97,6 +101,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Dashboard | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-8">
 	<!-- Top Hero Row -->
 	<div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
@@ -111,7 +119,7 @@
 				Welcome back, {props.data.user.username}
 			</h1>
 			<p class="max-w-xl text-sm text-muted-foreground sm:text-base">
-				Check off today's habits to earn XP, build streaks, and grow your creature companion.
+				Check off today's habits to earn XP and Gold, build streaks, and grow your creature companion.
 			</p>
 
 			<!-- Quick Daily Loop Badges -->
@@ -121,7 +129,7 @@
 				>
 					<Flame class="h-3.5 w-3.5 text-medium" />
 					<span>Best streak:</span>
-					<strong class="font-mono tabular-nums">{bestActiveStreak}d</strong>
+					<strong class="font-mono tabular-nums">{bestActiveStreak}</strong>
 				</span>
 
 				<a
@@ -139,6 +147,15 @@
 					>
 						{questStatusLabel}
 					</strong>
+				</a>
+
+				<a
+					href="/character/shop"
+					class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 shadow-sm transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 dark:text-amber-300"
+				>
+					<Coins class="h-3.5 w-3.5 text-amber-500" />
+					<strong class="font-mono tabular-nums">{formatGold(creatureGold)}</strong>
+					<span>Gold</span>
 				</a>
 
 				{#if unspentStatPoints > 0}
@@ -285,7 +302,7 @@
 							<XPBar experience={props.data.creature.experience} />
 						</div>
 
-						<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+						<div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
 							<Button
 								href="/character/details"
 								variant="outline"
@@ -293,7 +310,16 @@
 								class="flex w-full items-center justify-center gap-2"
 							>
 								<ScanEye class="h-4 w-4" />
-								View Character Sheet
+								Character Sheet
+							</Button>
+							<Button
+								href="/character/shop"
+								variant="outline"
+								size="sm"
+								class="flex w-full items-center justify-center gap-2"
+							>
+								<ShoppingBag class="h-4 w-4" />
+								Gear Shop
 							</Button>
 							<Button
 								href="/quests"

@@ -109,7 +109,7 @@
 						Earning XP
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP). Maintain streaks to earn bonus XP: gain +5% per consecutive scheduled occurrence, up to a maximum 50% bonus at 10+ streak steps!
+						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP), plus 5, 10, or 20 Gold. Maintain streaks to boost both: gain +5% per consecutive scheduled occurrence, up to a maximum 50% bonus at 10+ streak steps!
 					</p>
 					<div class="bg-muted/50 p-3 rounded-lg">
 						<div class="flex justify-between text-sm mb-1">
@@ -181,6 +181,9 @@
 					<p class="text-sm text-muted-foreground">
 						Your creature is your habit-building companion that grows with you! It has six core stats (Strength, Dexterity, Constitution, Intelligence, Wisdom, and Charisma) that affect quest outcomes and define your play style.
 					</p>
+					<p class="text-sm text-muted-foreground">
+						Every creature starts with a class weapon and armor already equipped. Spend Gold in the Equipment Shop on better weapons, armor, and accessories. Equipped gear adds to your stats, so it helps with quest stat checks.
+					</p>
 				</div>
 				<div class="space-y-4">
 					<h3 class="font-semibold flex items-center gap-2">
@@ -226,15 +229,15 @@
 					<div class="space-y-2">
 						<div class="flex items-start gap-2 text-sm">
 							<Zap class="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-							<span class="text-muted-foreground">Base reward: 50 XP per quest</span>
+							<span class="text-muted-foreground">Base reward: 50 XP and 15 Gold per quest</span>
 						</div>
 						<div class="flex items-start gap-2 text-sm">
 							<Star class="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-							<span class="text-muted-foreground">Bonus: +100 XP for 3+ correct answers</span>
+							<span class="text-muted-foreground">Bonus: +100 XP and +25 Gold for 3+ correct answers</span>
 						</div>
 						<div class="flex items-start gap-2 text-sm">
 							<Award class="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-							<span class="text-muted-foreground">Stat boosts: +1 point for 3+ correct answers, an additional +1 for passing all 5 stat checks</span>
+							<span class="text-muted-foreground">Stat boosts: +1 point for 3+ correct answers, an additional +1 (and +15 Gold) for passing all 5 stat checks</span>
 						</div>
 					</div>
 				</div>
@@ -268,7 +271,7 @@
 					Perfect for building momentum! Easy habits are simple tasks like drinking water, making your bed, or a 5-minute walk. Great for beginners or adding quick wins to your day.
 				</p>
 				<div class="text-xs bg-success/10 text-success p-2 rounded">
-					Reward: 10 XP Base (15 XP with max streak)
+					Reward: 10 XP + 5 Gold (15 XP + 7 Gold with max streak)
 				</div>
 			</CardContent>
 		</Card>
@@ -285,7 +288,7 @@
 					The sweet spot! Medium habits require meaningful effort like 30 minutes of exercise, reading for 20 minutes, or completing a work task. Balanced challenge with solid rewards.
 				</p>
 				<div class="text-xs bg-primary/10 text-medium p-2 rounded">
-					Reward: 20 XP Base (30 XP with max streak)
+					Reward: 20 XP + 10 Gold (30 XP + 15 Gold with max streak)
 				</div>
 			</CardContent>
 		</Card>
@@ -302,7 +305,7 @@
 					For the ambitious! Hard habits are challenging commitments like intensive workouts, major projects, or significant study sessions. Maximum effort, maximum rewards!
 				</p>
 				<div class="text-xs bg-hard/15 text-hard p-2 rounded">
-					Reward: 40 XP Base (60 XP with max streak)
+					Reward: 40 XP + 20 Gold (60 XP + 30 Gold with max streak)
 				</div>
 			</CardContent>
 		</Card>
@@ -343,7 +346,7 @@
 					<ul class="space-y-2 text-sm text-muted-foreground">
 						<li class="flex items-start gap-2">
 							<Target class="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />
-							Complete quests regularly for 50-150 XP and valuable stat boost points
+							Complete quests regularly for 50-150 XP, up to 55 Gold, and valuable stat boost points
 						</li>
 						<li class="flex items-start gap-2">
 							<Target class="h-4 w-4 text-primary mt-0.5 flex-shrink-0" />

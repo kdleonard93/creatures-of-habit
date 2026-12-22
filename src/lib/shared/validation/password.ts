@@ -23,6 +23,6 @@ export function validateNewPassword(password: string): string | null {
 export const passwordSchema = z.string().superRefine((value, ctx) => {
 	const message = validateNewPassword(value);
 	if (message) {
-		ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+		ctx.addIssue({ code: 'custom', message });
 	}
 });

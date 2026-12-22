@@ -24,10 +24,11 @@ export const actions = {
         await rateLimit(event, RateLimitPresets.AUTH);
 
         const formData = await event.request.formData();
-        const username = formData.get('username') as string | null;
-        const password = formData.get('password') as string | null;
+        const username = formData.get('username');
+        const password = formData.get('password');
 
-        if (!username || !password) {
+        // An uploaded file in a text field arrives as a File, not a string.
+        if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
             return fail(400, { message: 'All fields are required' });
         }
 

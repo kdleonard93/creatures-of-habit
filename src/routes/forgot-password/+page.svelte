@@ -11,6 +11,10 @@
     let isSubmitting = $state(false);
 </script>
 
+<svelte:head>
+    <title>Forgot Password | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-md py-6">
     <Card>
         <CardHeader class="space-y-1">
