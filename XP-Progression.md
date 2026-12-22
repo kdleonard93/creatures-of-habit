@@ -27,11 +27,7 @@ function getXpRequiredForLevel(level: number): number {
 - `GROWTH_EXPONENT` controls how sharply XP requirements increase.
 - We use `level - 1` so that level 1 always starts at 0 XP.
 
-This formula is implemented once in the shared module:
-
-- `src/lib/shared/xp/calculations.ts` (single source of truth)
-- `src/lib/server/xp/calculations.ts` (re-export)
-- `src/lib/client/xp/calculations.ts` (re-export)
+This formula is implemented once in `src/lib/shared/xp/calculations.ts`, which both server and client import.
 
 ## Sample Progression
 
@@ -58,7 +54,7 @@ Observations:
 
 ## Helper Functions
 
-All helpers live alongside the formula in `src/lib/shared/xp/calculations.ts`, re-exported by `src/lib/server/xp` and `src/lib/client/xp`. Keep server and client imports pointed at the shared module or its re-exports; do not add another implementation.
+All helpers live alongside the formula in `src/lib/shared/xp/calculations.ts`. Import them from there; do not add another implementation.
 
 The curve shape itself is still awaiting owner validation (monotonicity, pacing, and no level cap); see `docs/open-questions.md`.
 
@@ -67,31 +63,7 @@ The curve shape itself is still awaiting owner validation (monotonicity, pacing,
 - Returns **total XP required to reach** a given level.
 - Level 1 always returns `0`.
 
-### `getXpForLevelUp(level)`
-
-```ts
-function getXpForLevelUp(level: number): number {
-  return getXpRequiredForLevel(level + 1) - getXpRequiredForLevel(level);
-}
-```
-
-- Returns the **XP gap** between `level` and `level + 1`.
-- Used in tests to verify that gaps are always positive and generally increasing.
-
 ### `getLevelFromXp(xp)`
-
-```ts
-function getLevelFromXp(xp: number): number {
-  if (xp < 0) return 1;
-
-  let level = 1;
-  while (getXpRequiredForLevel(level + 1) <= xp) {
-    level++;
-  }
-
-  return level;
-}
-```
 
 - Maps a total XP value back to the current level.
 - Uses the same threshold function as `getXpRequiredForLevel` to stay consistent.

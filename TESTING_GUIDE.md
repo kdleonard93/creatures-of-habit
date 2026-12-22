@@ -17,7 +17,7 @@ Manual and automated checks for habit scheduling, status, completion, and streak
 Run the focused suites:
 
 ```bash
-pnpm exec vitest run src/tests/habitStatus.test.ts src/tests/server/streaks/schedule.test.ts src/tests/api/habits-complete-timezone.handler.test.ts src/tests/utils/dailyHabitTracker.test.ts
+pnpm exec vitest run src/tests/habitStatus.test.ts src/tests/server/streaks/schedule.test.ts src/tests/api/habits-complete-timezone.handler.test.ts
 ```
 
 What they cover:
@@ -25,7 +25,6 @@ What they cover:
 - `habitStatus.test.ts`: daily/weekly/custom active-today logic, completed-today handling, next active date, availability messages, timezone-aware days.
 - `server/streaks/schedule.test.ts`: `isScheduledOn`, previous/next scheduled date, `computeStreakUpdate` advancement and reset, timezone date conversion.
 - `api/habits-complete-timezone.handler.test.ts`: completion uses the user's timezone near a UTC midnight boundary, rejects non-scheduled days, and falls back to UTC when timezone is missing.
-- `utils/dailyHabitTracker.test.ts`: tracker entries and cleanup use the user's timezone.
 
 Run the full suite with `pnpm test` and coverage with `pnpm test:coverage`.
 
