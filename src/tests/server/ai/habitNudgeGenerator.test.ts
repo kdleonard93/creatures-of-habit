@@ -148,6 +148,12 @@ describe('habitNudgeGenerator', () => {
 	});
 
 	it('builds warm templated fallback nudges and PII-free PostHog $ai_generation payloads', () => {
+		const neverDone = sampleInput();
+		neverDone.staleHabits[0].lastCompletedAt = null;
+		const [firstCheckIn] = buildFallbackHabitNudges(neverDone);
+		expect(firstCheckIn.body).toContain('still waiting for its first check-in');
+		expect(firstCheckIn.body).not.toContain('since your last check-in');
+
 		const fallback = buildFallbackHabitNudges(sampleInput());
 		expect(fallback).toHaveLength(2);
 		expect(fallback[0].habitId).toBe('h-1');

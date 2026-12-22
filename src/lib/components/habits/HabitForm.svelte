@@ -19,18 +19,30 @@
 		categories: Array<{ id: string; name: string }>;
 	}>();
 
-	let formData = $state<HabitData>({
-		title: '',
-		description: '',
-		frequency: 'daily',
-		difficulty: 'medium' as const,
-		startDate: '',
-		endDate: '',
-		categoryId: undefined,
-		customFrequency: {
-			days: []
+	function getInitialFormData(): HabitData {
+		if (!initialData) {
+			return {
+				title: '',
+				description: '',
+				frequency: 'daily',
+				difficulty: 'medium',
+				startDate: '',
+				endDate: '',
+				categoryId: categories[0]?.id,
+				customFrequency: { days: [] }
+			};
 		}
-	});
+		return {
+			...initialData,
+			description: initialData.description ?? '',
+			startDate: initialData.startDate?.slice(0, 10) ?? '',
+			endDate: initialData.endDate?.slice(0, 10) ?? '',
+			customFrequency: { days: [...(initialData.customFrequency?.days ?? [])] }
+		};
+	}
+
+	// Read once: a background data refresh must not overwrite edits in progress.
+	let formData = $state<HabitData>(getInitialFormData());
 
 	let errors = $state({
 		title: '',
@@ -51,22 +63,6 @@
 				new Date(),
 				Intl.DateTimeFormat().resolvedOptions().timeZone
 			);
-		}
-	});
-
-	$effect(() => {
-		if (initialData) {
-			formData = {
-				...initialData,
-				description: initialData.description ?? '',
-				startDate: initialData.startDate ? initialData.startDate.slice(0, 10) : '',
-				endDate: initialData.endDate ? initialData.endDate.slice(0, 10) : '',
-				customFrequency: {
-					days: [...(initialData.customFrequency?.days ?? [])]
-				}
-			};
-		} else if (!formData.categoryId && categories?.[0]?.id) {
-			formData.categoryId = categories[0].id;
 		}
 	});
 
@@ -240,6 +236,7 @@
 					{#each frequencies as freq}
 						<button
 							type="button"
+							aria-pressed={formData.frequency === freq.value}
 							class="rounded-xl border px-3 py-3 text-center text-sm font-medium transition-all {formData.frequency ===
 							freq.value
 								? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
@@ -293,6 +290,7 @@
 						{@const active = formData.difficulty === diff.value}
 						<button
 							type="button"
+							aria-pressed={active}
 							class="rounded-xl border px-3 py-3 text-center text-sm font-semibold transition-all {active
 								? diff.value === 'easy'
 									? 'border-easy bg-easy/15 text-easy ring-1 ring-easy/40'

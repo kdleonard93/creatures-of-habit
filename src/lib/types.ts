@@ -86,7 +86,6 @@ export interface Equipment {
 	tier: EquipmentTier;
 	price: number;
 	description: string;
-	requirements?: Partial<CreatureStats>;
 	bonuses: Partial<CreatureStats>;
 	classRestrictions?: CreatureClassType[];
 }
@@ -135,29 +134,6 @@ export interface ContactFormData {
 export type HabitFrequency = 'daily' | 'weekly' | 'custom';
 export type HabitDifficulty = 'easy' | 'medium' | 'hard';
 
-export interface HabitCategory {
-	id: string;
-	name: string;
-	description?: string;
-	isDefault: boolean;
-}
-
-export interface HabitCompletion {
-	id: string;
-	habitId: string;
-	completedAt: string;
-	value: number;
-	experienceEarned: number;
-	note?: string;
-}
-
-export interface HabitStreak {
-	habitId: string;
-	currentStreak: number;
-	longestStreak: number;
-	lastCompletedAt?: string;
-}
-
 export interface Notifications {
 	id: string;
 	message: string;
@@ -186,11 +162,6 @@ export interface WaitlistData {
     description: string;
 }
 
-export interface EmailVerificationService {
-	sendVerificationEmail(email: string, username: string, token: string): Promise<{ success: boolean; error?: string }>;
-	sendWelcomeEmail?(email: string, username: string): Promise<{ success: boolean; error?: string }>;
-}
-
 export interface Cache {
     get<T>(key: string): Promise<T | null>;
     set(key: string, value: unknown, ttlMs: number): Promise<void>;
@@ -207,4 +178,6 @@ export type EmailOptions = {
 
 export interface EmailProvider {
 	sendEmail(options: EmailOptions): Promise<{ success: boolean; error?: string }>;
+	/** False when the provider has no API key. Providers without this method count as configured. */
+	isConfigured?(): boolean;
 }

@@ -299,6 +299,7 @@ export async function runHabitNudgesTask(
 	const cooldownDays = resolveHabitNudgeCooldownDays(options.cooldownDays);
 	const emailProvider =
 		options.emailProvider ?? new ResendEmailProvider(process.env.RESEND_API_KEY);
+	const emailAvailable = emailProvider.isConfigured?.() ?? true;
 	const senderEmail = process.env.SENDER_EMAIL || 'onboarding@resend.dev';
 
 	const summary: HabitNudgesRunSummary = {
@@ -350,7 +351,7 @@ export async function runHabitNudgesTask(
 		const prefs = resolveNotificationPreferences(candidate);
 		const remindersEnabled = prefs.reminderNotifications;
 		const inAppEnabled = prefs.inAppNotifications;
-		const emailEnabled = prefs.emailNotifications && Boolean(candidate.email);
+		const emailEnabled = emailAvailable && prefs.emailNotifications && Boolean(candidate.email);
 
 		if (!remindersEnabled || (!inAppEnabled && !emailEnabled)) {
 			continue;
@@ -400,7 +401,10 @@ export async function runHabitNudgesTask(
 				process.env.ENABLE_AI_NUDGES_IN_DEV !== 'true' &&
 				!options.aiOptions?.config?.apiKey;
 
-			if (!aiDisabledInDev && isAiConfigured(options.aiOptions?.config)) {
+			// Retrying a failed email must not pay for new AI copy each day until it succeeds.
+			const isEmailRetry = deliveryState.inAppDelivered;
+
+			if (!isEmailRetry && !aiDisabledInDev && isAiConfigured(options.aiOptions?.config)) {
 				try {
 					const generated = await generateHabitNudges(
 						{ creature: creatureContext, staleHabits },
@@ -453,7 +457,11 @@ export async function runHabitNudgesTask(
 				const aiConfig = getAiConfig(options.aiOptions?.config);
 				const aiEvent = buildHabitNudgeAiAnalyticsEvent({
 					source: 'fallback',
-					fallbackReason: aiDisabledInDev ? 'AI_DISABLED_IN_DEV' : 'AI_NOT_CONFIGURED',
+					fallbackReason: isEmailRetry
+						? 'EMAIL_RETRY'
+						: aiDisabledInDev
+							? 'AI_DISABLED_IN_DEV'
+							: 'AI_NOT_CONFIGURED',
 					telemetry: {
 						model: aiConfig.model,
 						provider: 'none',

@@ -85,6 +85,13 @@ describe('POST /api/register (real handler)', () => {
 		expect(body.error).toMatch(/email/i);
 	});
 
+	it('rejects malformed JSON with 400', async () => {
+		const event = register({});
+		event.request = new Request('http://localhost/api/register', { method: 'POST', body: '{oops' });
+		const response = await POST(event);
+		expect(response.status).toBe(400);
+	});
+
 	it('rejects mismatched passwords with 400', async () => {
 		const response = await POST(register(payload({ confirmPassword: 'different-password' })));
 		expect(response.status).toBe(400);

@@ -7,22 +7,27 @@
 		{
 			question: 'How do habit streaks work?',
 			answer:
-				'Streaks are tracked per habit based on its schedule. Daily habits must be completed every day, weekly habits on the same weekday as their start date, and custom habits on every assigned weekday. Missing a scheduled occurrence resets that habit streak on your next completion.'
+				"Streaks are tracked per habit based on its schedule. Daily habits must be completed every day, weekly habits on the same weekday as their start date, and custom habits on every assigned weekday. Missing a scheduled occurrence resets that habit's streak to 0."
 		},
 		{
-			question: 'How is XP calculated when I complete a habit?',
+			question: 'How are XP and Gold calculated when I complete a habit?',
 			answer:
-				'Base XP depends on difficulty: Easy gives 10 XP, Medium gives 20 XP, and Hard gives 40 XP. Consecutive completions add a +5% streak bonus per step up to 1.5x (at 10+ streak steps).'
+				'Base rewards depend on difficulty: Easy gives 10 XP and 5 Gold, Medium gives 20 XP and 10 Gold, and Hard gives 40 XP and 20 Gold. Consecutive completions add a +5% streak bonus per step up to 1.5x (at 10+ streak steps).'
 		},
 		{
 			question: 'How do daily quests and stat checks work?',
 			answer:
-				'You get one 5-question narrative quest per day. Completing it grants 50 base XP, plus +100 bonus XP and 1 Stat Boost Point for answering at least 3 questions correctly. Passing all 5 probability-based stat checks awards an extra Stat Boost Point (up to 20 banked).'
+				'You get one 5-question narrative quest per day. Completing it grants 50 XP and 15 Gold, plus +100 bonus XP, 25 Gold, and 1 Stat Boost Point for answering at least 3 questions correctly. Passing all 5 probability-based stat checks awards 15 more Gold and an extra Stat Boost Point (up to 20 banked).'
 		},
 		{
 			question: 'How do I earn and spend stat points?',
 			answer:
 				'You can spend Stat Boost Points earned from quests and Level Points earned every 5 creature levels (levels 5, 10, 15, and so on) from the Quests page. Base stats cap at 15 during character creation, and each level raises every base stat cap by +1 (15 + level) before racial, class, and gear bonuses.'
+		},
+		{
+			question: 'What can I do with Gold?',
+			answer:
+				'Spend it in the Equipment Shop, under Character. You can wear one weapon, one armor, and one accessory at a time, and equipped gear adds to your stats for quest stat checks. New creatures start with a class weapon and armor already equipped.'
 		},
 		{
 			question: 'Does the app use my local timezone?',

@@ -14,16 +14,6 @@ export function formatSqliteTimestamp(date: Date = new Date()): string {
 }
 
 /**
- * Formats a date as YYYY-MM-DD (useful for date-only fields)
- * 
- * @param date The date to format (defaults to current date)
- * @returns A string in the format "YYYY-MM-DD"
- */
-export function formatDateOnly(date: Date = new Date()): string {
-  return date.toISOString().split('T')[0];
-}
-
-/**
  * Parse a SQLite UTC timestamp ("YYYY-MM-DD HH:MM:SS") or ISO timestamp string
  * into a Date, interpreting timestamps without an explicit offset as UTC.
  */

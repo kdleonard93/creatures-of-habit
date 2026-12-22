@@ -8,7 +8,6 @@ import { eq } from 'drizzle-orm';
 import { hashPassword } from '$lib/utils/password';
 import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
-import type { RegistrationData } from '$lib/types';
 import { CreatureClass as CreatureClassEnum, CreatureRace as CreatureRaceEnum } from '$lib/types';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
 import { INITIAL_STAT_POINTS } from '$lib/shared/stats';
@@ -17,15 +16,16 @@ import { classDefinitions } from '$lib/data/classes';
 import { z } from 'zod';
 import { passwordSchema } from '$lib/shared/validation/password';
 import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
 const registrationSchema = z.object({
   email: z.string().email('Invalid email format').max(255),
   username: z.string().min(3).max(30).regex(/^[a-zA-Z0-9_-]+$/, 'Username can only contain letters, numbers, underscores, and hyphens'),
   password: passwordSchema,
   confirmPassword: z.string(),
-  age: z.number().int().min(13).max(120).optional(),
+  age: z.number().int('Age must be a whole number').min(13, 'You must be at least 13 years old').max(120, 'Please enter a valid age').optional(),
   creature: z.object({
-    name: z.string().min(2).max(50).regex(/^[a-zA-Z0-9 '.,-]+$/),
+    name: z.string().min(2).max(50).regex(/^[a-zA-Z0-9 '.,-]+$/, 'Creature name can only contain letters, numbers, spaces, apostrophes, periods, commas, and hyphens'),
     class: z.enum(Object.values(CreatureClassEnum) as [string, ...string[]]),
     race: z.enum(Object.values(CreatureRaceEnum) as [string, ...string[]]),
     stats: z.object({
@@ -43,7 +43,7 @@ const registrationSchema = z.object({
     message: `Total stat points exceed ${INITIAL_STAT_POINTS}`,
     path: ["stats"]
   }),
-    background: z.string().optional(),
+    background: z.string().max(100).optional(),
     customBackground: z.string().min(10).max(1000).optional()
   })
 }).refine((data) => data.password === data.confirmPassword, {
@@ -55,11 +55,15 @@ export const POST: RequestHandler = async (event) => {
   try {
     await rateLimit(event, RateLimitPresets.AUTH);
 
-    const data = await event.request.json() as RegistrationData;
+    let data: unknown;
+    try {
+      data = await event.request.json();
+    } catch {
+      return json({ success: false, error: 'Invalid JSON body' }, { status: 400 });
+    }
+
     const validatedData = registrationSchema.parse(data);
     validatedData.email = validatedData.email.toLowerCase();
-    console.info('Received registration request');
-
 
     const existingUserByEmail = await db.select()
       .from(schema.user)
@@ -162,14 +166,16 @@ export const POST: RequestHandler = async (event) => {
       );
       emailVerificationSent = emailResult.success;
       if (!emailResult.success) {
-        console.error('Failed to send verification email during registration:', emailResult.error);
+        logger.error('Failed to send verification email during registration', { error: emailResult.error });
         captureServerException(
           new Error(`Verification email failed: ${emailResult.error ?? 'Unknown error'}`),
           { operation: 'auth.register_verification_email' }
         );
       }
     } catch (error) {
-      console.error('Failed to send verification email during registration:', error);
+      logger.error('Failed to send verification email during registration', {
+        error: error instanceof Error ? error.message : String(error)
+      });
       captureServerException(error, { operation: 'auth.register_verification_email' });
       // Continue with registration even if email fails
     }
@@ -181,10 +187,8 @@ export const POST: RequestHandler = async (event) => {
       emailVerificationSent
     });
   } catch (error) {
-    console.error('Registration error:', error);
-
     if (error instanceof z.ZodError) {
-      const firstError = error.errors[0];
+      const firstError = error.issues[0];
       return json({
         success: false,
         error: firstError?.message || 'Invalid input data'
@@ -206,6 +210,9 @@ export const POST: RequestHandler = async (event) => {
       );
     }
     
+    logger.error('Registration error', {
+      error: error instanceof Error ? error.message : String(error)
+    });
     captureServerException(error, { operation: 'auth.register' });
     return json(
       {

@@ -13,6 +13,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Admin | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-4xl space-y-8 py-4">
 	<div class="space-y-1 border-b border-border/70 pb-5">
 		<h1 class="font-display text-3xl font-bold tracking-tight text-foreground">Submission Review</h1>

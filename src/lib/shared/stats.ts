@@ -46,25 +46,21 @@ export function getBaseStatCap(level: number): number {
 	return CREATION_STAT_MAX + normalizedLevel;
 }
 
-/**
- * Creates default initial stats, all at the floor. No points are spent.
- */
-export function createInitialStats(): CreatureStats {
-	return {
-		strength: STAT_MIN,
-		dexterity: STAT_MIN,
-		constitution: STAT_MIN,
-		intelligence: STAT_MIN,
-		wisdom: STAT_MIN,
-		charisma: STAT_MIN
-	};
-}
+/** Fallback for legacy creatures that have no `creature_stats` row. */
+export const DEFAULT_BASE_STATS: Readonly<CreatureStats> = {
+	strength: 10,
+	dexterity: 10,
+	constitution: 10,
+	intelligence: 10,
+	wisdom: 10,
+	charisma: 10
+};
 
 /**
  * Pick only the six core creature stats so DB rows carrying metadata fields
  * (id, creatureId, statBoostPoints, timestamps) never leak into computed objects.
  */
-function pickCoreStats(stats: CreatureStats): CreatureStats {
+export function pickCoreStats(stats: CreatureStats): CreatureStats {
 	return {
 		strength: stats.strength,
 		dexterity: stats.dexterity,

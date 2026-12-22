@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { dev } from '$app/environment';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshPageData } from '$lib/client/invalidate';
 	import QuestCard from '$lib/components/quests/QuestCard.svelte';
 	import QuestQuestion from '$lib/components/quests/QuestQuestion.svelte';
 	import StatBoostPanel from '$lib/components/quests/StatBoostPanel.svelte';
@@ -17,6 +17,7 @@
 		syncBrowserTimeZone,
 		waitForPendingTimeZoneSync
 	} from '$lib/client/timezone';
+	import { extractApiError } from '$lib/client/habitActions';
 	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 	import type { CreatureStats } from '$lib/types';
 
@@ -103,21 +104,6 @@
 		Boolean(userStats) && (showStatBoost || dailyQuest?.status === 'completed')
 	);
 
-	async function extractResponseError(response: Response, fallback: string): Promise<string> {
-		try {
-			const payload = (await response.json()) as { error?: unknown; message?: unknown };
-			if (typeof payload?.error === 'string' && payload.error.trim()) {
-				return payload.error;
-			}
-			if (typeof payload?.message === 'string' && payload.message.trim()) {
-				return payload.message;
-			}
-		} catch {
-			// Fall back to default message if response body is not JSON.
-		}
-		return fallback;
-	}
-
 	onMount(() => {
 		void loadQuestData();
 
@@ -173,10 +159,10 @@
 			if (myQuestGen !== questLoadGeneration) return;
 
 			if (!questResponse.ok) {
-				throw new Error(await extractResponseError(questResponse, 'Failed to load daily quest'));
+				throw new Error(await extractApiError(questResponse, 'Failed to load daily quest'));
 			}
 			if (!statsResponse.ok) {
-				throw new Error(await extractResponseError(statsResponse, 'Failed to load user stats'));
+				throw new Error(await extractApiError(statsResponse, 'Failed to load user stats'));
 			}
 
 			const [loadedQuest, loadedStats] = (await Promise.all([
@@ -220,7 +206,7 @@
 			if (expectedGen !== questLoadGeneration) return;
 			if (!progressResponse.ok) {
 				throw new Error(
-					await extractResponseError(progressResponse, 'Failed to load quest progress')
+					await extractApiError(progressResponse, 'Failed to load quest progress')
 				);
 			}
 			const loadedProgress = (await progressResponse.json()) as QuestProgressData;
@@ -265,7 +251,7 @@
 			responseStatus = response.status;
 
 			if (!response.ok) {
-				throw new Error(await extractResponseError(response, 'Failed to activate quest'));
+				throw new Error(await extractApiError(response, 'Failed to activate quest'));
 			}
 
 			const result = (await response.json()) as {
@@ -318,7 +304,7 @@
 
 			responseStatus = response.status;
 			if (!response.ok) {
-				throw new Error(await extractResponseError(response, 'Failed to submit answer'));
+				throw new Error(await extractApiError(response, 'Failed to submit answer'));
 			}
 
 			const result = (await response.json()) as {
@@ -376,7 +362,7 @@
 				}
 				const rewardSummary = `${finalNote} Quest complete: earned ${rewardParts.join(', ')}.`;
 				toast.success(rewardSummary, { duration: 5000 });
-				safeInvalidateAll();
+				refreshPageData();
 
 				currentQuestion = null;
 				showQuestion = false;
@@ -421,19 +407,11 @@
 			if (shouldResync) {
 				await loadQuestData({ silent: true });
 				if (dailyQuest?.status === 'completed') {
-					safeInvalidateAll();
+					refreshPageData();
 				}
 			}
 		} finally {
 			isAnswering = false;
-		}
-	}
-
-	function safeInvalidateAll() {
-		try {
-			void Promise.resolve(invalidateAll()).catch(() => {});
-		} catch {
-			// Outside SvelteKit router context (for example isolated component tests).
 		}
 	}
 
@@ -442,7 +420,7 @@
 		try {
 			const statsResponse = await fetch('/api/character/stat-boost-points');
 			if (!statsResponse.ok) {
-				toast.error(await extractResponseError(statsResponse, 'Failed to refresh stats'));
+				toast.error(await extractApiError(statsResponse, 'Failed to refresh stats'));
 				return;
 			}
 			const loadedStats = (await statsResponse.json()) as UserStatsResponse;
@@ -466,7 +444,7 @@
 </script>
 
 <svelte:head>
-	<title>Daily Quests - Creatures of Habit</title>
+	<title>Daily Quests | Creatures of Habit</title>
 </svelte:head>
 
 <div class="mx-auto max-w-5xl space-y-8">
@@ -478,7 +456,7 @@
 				Daily Quest
 			</h1>
 			<p class="text-sm text-muted-foreground sm:text-base">
-				Embark on interactive story encounters to earn bonus XP and permanent stat points.
+				Embark on interactive story encounters to earn bonus XP, Gold, and permanent stat points.
 			</p>
 		</div>
 		{#if dailyQuest?.status === 'completed'}

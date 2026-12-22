@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-	isHabitActiveToday,
-	getNextActiveDate,
-	getDaysUntilActive,
-	formatAvailabilityMessage,
-	getHabitStatus
-} from '$lib/utils/habitStatus';
+import { getHabitStatus } from '$lib/utils/habitStatus';
 
 // 2026-01-05 is a Monday, 2026-01-06 a Tuesday, 2026-01-09 a Friday.
 const MONDAY = new Date('2026-01-05T12:00:00Z');
@@ -21,11 +15,17 @@ const customHabit = {
 	startDate: '2026-01-01'
 };
 
+type HabitInput = Parameters<typeof getHabitStatus>[0];
+type CompletionInput = Parameters<typeof getHabitStatus>[1];
+
+const status = (habit: HabitInput, last: CompletionInput, now: Date, timeZone?: string) =>
+	getHabitStatus(habit, last, false, now, timeZone);
+
 describe('habit status (schedule based)', () => {
 	describe('daily', () => {
 		it('is active every day when not completed', () => {
-			expect(isHabitActiveToday(dailyHabit, null, MONDAY)).toBe(true);
-			expect(isHabitActiveToday(dailyHabit, null, TUESDAY)).toBe(true);
+			expect(status(dailyHabit, null, MONDAY).isActiveToday).toBe(true);
+			expect(status(dailyHabit, null, TUESDAY).isActiveToday).toBe(true);
 			expect(getHabitStatus(dailyHabit, null, false, MONDAY).isActiveToday).toBe(true);
 		});
 
@@ -39,14 +39,14 @@ describe('habit status (schedule based)', () => {
 
 	describe('missing frequency defaults to daily', () => {
 		it('is active every day', () => {
-			expect(isHabitActiveToday({ frequency: null }, null, TUESDAY)).toBe(true);
+			expect(status({ frequency: null }, null, TUESDAY).isActiveToday).toBe(true);
 		});
 	});
 
 	describe('weekly', () => {
 		it('is active only on the weekday derived from the start date', () => {
-			expect(isHabitActiveToday(weeklyHabit, null, MONDAY)).toBe(true);
-			expect(isHabitActiveToday(weeklyHabit, null, TUESDAY)).toBe(false);
+			expect(status(weeklyHabit, null, MONDAY).isActiveToday).toBe(true);
+			expect(status(weeklyHabit, null, TUESDAY).isActiveToday).toBe(false);
 		});
 
 		it('points to the next assigned weekday when completed', () => {
@@ -65,16 +65,16 @@ describe('habit status (schedule based)', () => {
 
 	describe('custom', () => {
 		it('is active only on the assigned weekdays', () => {
-			expect(isHabitActiveToday(customHabit, null, MONDAY)).toBe(true);
-			expect(isHabitActiveToday(customHabit, null, FRIDAY)).toBe(true);
-			expect(isHabitActiveToday(customHabit, null, TUESDAY)).toBe(false);
-			expect(isHabitActiveToday(customHabit, null, SATURDAY)).toBe(false);
+			expect(status(customHabit, null, MONDAY).isActiveToday).toBe(true);
+			expect(status(customHabit, null, FRIDAY).isActiveToday).toBe(true);
+			expect(status(customHabit, null, TUESDAY).isActiveToday).toBe(false);
+			expect(status(customHabit, null, SATURDAY).isActiveToday).toBe(false);
 		});
 
 		it('points to the next assigned weekday', () => {
-			expect(getNextActiveDate(customHabit, null, TUESDAY)).toBe('2026-01-09');
-			expect(getDaysUntilActive(customHabit, null, TUESDAY)).toBe(3);
-			expect(formatAvailabilityMessage(customHabit, null, TUESDAY)).toBe('Available on: Mon, Fri');
+			expect(status(customHabit, null, TUESDAY).nextActiveDate).toBe('2026-01-09');
+			expect(status(customHabit, null, TUESDAY).daysUntilActive).toBe(3);
+			expect(status(customHabit, null, TUESDAY).availabilityMessage).toBe('Available on: Mon, Fri');
 		});
 
 		it('points to the next assigned weekday after completing on an assigned day', () => {
@@ -87,13 +87,13 @@ describe('habit status (schedule based)', () => {
 	describe('edge cases', () => {
 		it('a custom habit with no days is never active', () => {
 			const empty = { frequency: 'custom' as const, customFrequency: { days: [] }, startDate: '2026-01-01' };
-			expect(isHabitActiveToday(empty, null, MONDAY)).toBe(false);
-			expect(getNextActiveDate(empty, null, MONDAY)).toBeNull();
+			expect(status(empty, null, MONDAY).isActiveToday).toBe(false);
+			expect(status(empty, null, MONDAY).nextActiveDate).toBeNull();
 		});
 
 		it('reports an availability message of one day for a future weekday', () => {
 			const tuesday = { frequency: 'weekly' as const, startDate: '2026-01-06' };
-			const message = formatAvailabilityMessage(tuesday, null, MONDAY);
+			const message = status(tuesday, null, MONDAY).availabilityMessage;
 			expect(message).toBe('Available in 1 day');
 		});
 	});
@@ -166,18 +166,18 @@ describe('habit status (schedule based)', () => {
 		};
 
 		it('computes the scheduled day in the user time zone where it differs from UTC', () => {
-			expect(isHabitActiveToday(customTuesday, null, boundary, 'UTC')).toBe(true);
-			expect(isHabitActiveToday(customTuesday, null, boundary, 'America/Chicago')).toBe(false);
+			expect(status(customTuesday, null, boundary, 'UTC').isActiveToday).toBe(true);
+			expect(status(customTuesday, null, boundary, 'America/Chicago').isActiveToday).toBe(false);
 		});
 
 		it('points to the next assigned day relative to the local date', () => {
 			// Local Monday: the next Tuesday is 2026-01-06.
-			expect(getNextActiveDate(customTuesday, null, boundary, 'America/Chicago')).toBe(
+			expect(status(customTuesday, null, boundary, 'America/Chicago').nextActiveDate).toBe(
 				'2026-01-06'
 			);
-			expect(getDaysUntilActive(customTuesday, null, boundary, 'America/Chicago')).toBe(1);
+			expect(status(customTuesday, null, boundary, 'America/Chicago').daysUntilActive).toBe(1);
 			// UTC Tuesday with no completion is due now.
-			expect(getNextActiveDate(customTuesday, null, boundary, 'UTC')).toBeNull();
+			expect(status(customTuesday, null, boundary, 'UTC').nextActiveDate).toBeNull();
 		});
 
 		it('reports an active status in UTC but not in the local zone', () => {

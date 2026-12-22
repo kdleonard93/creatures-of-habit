@@ -9,7 +9,7 @@ import { captureServerException } from '$lib/server/observability';
 const answerSchema = z.object({
 	questionId: z.string().trim().min(1, 'Question ID and choice are required'),
 	choice: z.enum(['A', 'B'], {
-		errorMap: () => ({ message: 'Choice must be A or B' })
+		message: 'Choice must be A or B'
 	})
 });
 

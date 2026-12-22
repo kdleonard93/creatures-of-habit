@@ -248,6 +248,21 @@ describe('Rate Limiting Middleware', () => {
 		});
 	});
 
+	it('shares one budget between a path and its percent-encoded form', async () => {
+		const config = { maxRequests: 1, windowMs: 60_000 };
+		const visit = (pathname: string) =>
+			({
+				url: new URL(pathname, 'http://localhost'),
+				route: { id: '/login' },
+				request: new Request('http://localhost'),
+				getClientAddress: () => '10.7.7.7',
+				setHeaders: () => {}
+			}) as never;
+
+		await rateLimit(visit('/login'), config);
+		await expect(rateLimit(visit('/%6cogin'), config)).rejects.toMatchObject({ status: 429 });
+	});
+
 	describe('RateLimitPresets', () => {
 		it('should have correct AUTH preset configuration', () => {
 			expect(RateLimitPresets.AUTH).toEqual({

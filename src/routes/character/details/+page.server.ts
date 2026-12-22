@@ -5,6 +5,7 @@ import { creature, creatureStats, creatureEquipment } from '$lib/server/db/schem
 import { eq } from 'drizzle-orm';
 import { captureServerException } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
+import { DEFAULT_BASE_STATS } from '$lib/shared/stats';
 
 export const load = (async ({ locals }) => {
 	const session = await locals.auth();
@@ -41,12 +42,7 @@ export const load = (async ({ locals }) => {
 		return {
 			creature: userCreature,
 			stats: statsRows[0] ?? {
-				strength: 10,
-				dexterity: 10,
-				constitution: 10,
-				intelligence: 10,
-				wisdom: 10,
-				charisma: 10,
+				...DEFAULT_BASE_STATS,
 				statBoostPoints: 0,
 				levelStatPointsSpent: 0
 			},

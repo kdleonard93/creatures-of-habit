@@ -99,7 +99,9 @@
 	}
 
 	function handleWindowClick(event: MouseEvent) {
-		if (showPanel && wrapperEl && !wrapperEl.contains(event.target as Node)) {
+		// Buttons like "Read" remove themselves when clicked, so `contains(event.target)` would
+		// treat them as outside clicks. The composed path is fixed when the click happens.
+		if (showPanel && wrapperEl && !event.composedPath().includes(wrapperEl)) {
 			showPanel = false;
 		}
 	}
@@ -166,6 +168,10 @@
 			pendingMutations === 0
 		) {
 			unreadCount = serverUnreadCount;
+			// The inbox loads one page at a time; bring in the rest once this page is cleared.
+			if (inboxNotifications.length === 0 && unreadCount > 0) {
+				void fetchInbox();
+			}
 		}
 	}
 

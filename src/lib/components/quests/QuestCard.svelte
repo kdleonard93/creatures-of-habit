@@ -9,6 +9,12 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Badge, type Variant as BadgeVariant } from '$lib/components/ui/badge';
 	import { Progress } from '$lib/components/ui/progress';
+	import {
+		calculateQuestGold,
+		QUEST_BASE_GOLD,
+		QUEST_PERFECT_STATS_BONUS_GOLD,
+		QUEST_SUCCESS_BONUS_GOLD
+	} from '$lib/shared/economy';
 	import { STAT_BOOST_POINT_CAP } from '$lib/shared/stats';
 
 	interface QuestData {
@@ -57,6 +63,9 @@
 	}
 
 	const statChecksPassed = $derived(quest.statChecksPassed ?? 0);
+	const earnedGold = $derived(
+		calculateQuestGold(quest.correctAnswers, statChecksPassed, quest.totalQuestions)
+	);
 	const earnedStatBoostPoints = $derived(
 		(quest.correctAnswers >= 3 ? 1 : 0) + (statChecksPassed >= quest.totalQuestions ? 1 : 0)
 	);
@@ -125,6 +134,7 @@
 						• <span class="font-mono font-semibold text-foreground tabular-nums"
 							>{quest.expRewardBase + (quest.correctAnswers >= 3 ? quest.expRewardBonus : 0)} EXP</span
 						>
+						• <span class="font-mono font-semibold text-foreground tabular-nums">{earnedGold} Gold</span>
 						{#if earnedStatBoostPoints > 0}
 							• Up to {earnedStatBoostPoints} Stat Boost {earnedStatBoostPoints === 1
 								? 'Point'
@@ -144,16 +154,16 @@
 				<div class="space-y-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
 					<div>
 						• Base: <span class="font-mono font-semibold text-foreground tabular-nums"
-							>{quest.expRewardBase} EXP</span
+							>{quest.expRewardBase} EXP + {QUEST_BASE_GOLD} Gold</span
 						>
 					</div>
 					<div>
 						• Bonus (3+ correct): <span class="font-mono font-semibold text-foreground tabular-nums"
-							>+{quest.expRewardBonus} EXP</span
+							>+{quest.expRewardBonus} EXP + {QUEST_SUCCESS_BONUS_GOLD} Gold</span
 						> + 1 Stat Boost Point
 					</div>
 					<div>
-						• All {quest.totalQuestions} stat checks passed: +1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
+						• All {quest.totalQuestions} stat checks passed: +{QUEST_PERFECT_STATS_BONUS_GOLD} Gold + 1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
 					</div>
 				</div>
 			</div>

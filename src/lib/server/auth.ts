@@ -9,6 +9,11 @@ const DAY_IN_MS = 1000 * 60 * 60 * 24;
 
 export const sessionCookieName = 'auth-session';
 
+/** Tokens are stored hashed, so a leaked database does not expose usable ones. */
+function hashToken(token: string): string {
+	return encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+}
+
 export function generateSessionToken() {
 	const bytes = crypto.getRandomValues(new Uint8Array(20));
 	const token = encodeBase32LowerCase(bytes);
@@ -16,7 +21,7 @@ export function generateSessionToken() {
 }
 
 export async function createSession(token: string, userId: string, dbInstance = db) {
-	const sessionId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const sessionId = hashToken(token);
 	const session: table.Session = {
 		id: sessionId,
 		userId,
@@ -27,7 +32,7 @@ export async function createSession(token: string, userId: string, dbInstance = 
 }
 
 export async function validateSessionToken(token: string, dbInstance = db) {
-	const sessionId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const sessionId = hashToken(token);
 	const [result] = await dbInstance
 		.select({
 			// Adjust user table here to tweak returned data
@@ -136,7 +141,7 @@ const HOUR_IN_MS = 1000 * 60 * 60;
 export async function createPasswordResetToken(userId: string, dbInstance = db) {
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
 	const token = encodeHexLowerCase(tokenBytes);
-	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const tokenId = hashToken(token);
 	const expiresAt = new Date(Date.now() + HOUR_IN_MS);
 
 	const write = async (target: typeof db) => {
@@ -162,7 +167,7 @@ export async function createPasswordResetToken(userId: string, dbInstance = db) 
 export async function createEmailVerificationToken(userId: string, email: string, dbInstance = db) {
 	const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
 	const token = encodeHexLowerCase(tokenBytes);
-	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const tokenId = hashToken(token);
 	const expiresAt = new Date(Date.now() + DAY_IN_MS);
 
 	const write = async (target: typeof db) => {
@@ -187,7 +192,7 @@ export async function createEmailVerificationToken(userId: string, email: string
 }
 
 export async function validatePasswordResetToken(token: string, dbInstance = db) {
-	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const tokenId = hashToken(token);
 	
 	const [result] = await dbInstance
 		.select({
@@ -219,7 +224,7 @@ export async function validatePasswordResetToken(token: string, dbInstance = db)
 }
 
 export async function validateEmailVerificationToken(token: string, dbInstance = db) {
-	const tokenId = encodeHexLowerCase(sha256(new TextEncoder().encode(token)));
+	const tokenId = hashToken(token);
 
 	const [result] = await dbInstance
 		.select({
@@ -260,14 +265,6 @@ export async function markEmailAsVerified(userId: string, dbInstance = db) {
 			emailVerifiedAt: new Date().toISOString()
 		})
 		.where(eq(table.user.id, userId));
-}
-
-export async function invalidateEmailVerificationToken(tokenId: string, dbInstance = db) {
-	await dbInstance.delete(table.emailVerificationToken).where(eq(table.emailVerificationToken.id, tokenId));
-}
-
-export async function invalidatePasswordResetToken(tokenId: string, dbInstance = db) {
-	await dbInstance.delete(table.passwordResetToken).where(eq(table.passwordResetToken.id, tokenId));
 }
 
 export async function cleanupExpiredSessions(dbInstance = db): Promise<number> {

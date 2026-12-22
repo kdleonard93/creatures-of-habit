@@ -10,8 +10,4 @@ export const load: PageServerLoad = async ({ locals }) => {
     }
 
     captureServerEvent('home_page_view', { authenticated: false });
-
-    return {
-        redirectTo: '/waitlist'
-    };
 };

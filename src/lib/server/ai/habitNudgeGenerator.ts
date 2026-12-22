@@ -188,12 +188,16 @@ export function buildFallbackHabitNudges(input: HabitNudgeInput): GeneratedHabit
 				? `Plan ahead for your next scheduled session on ${h.nextScheduledDate} to start a fresh streak.`
 				: 'Jump back in on your next scheduled day to start a fresh streak.';
 
+		const reason = h.lastCompletedAt
+			? `It has been ${missedText} since your last check-in for "${safeTitle}".`
+			: `"${safeTitle}" is still waiting for its first check-in.`;
+
 		return {
 			habitId: h.habitId,
 			habitTitle: h.title,
 			missedOccurrences: h.missedOccurrences,
 			title: `${creatureName} checks in on ${safeTitle}`,
-			body: `It has been ${missedText} since your last check-in for "${safeTitle}". ${invitation}`
+			body: `${reason} ${invitation}`
 		};
 	});
 }

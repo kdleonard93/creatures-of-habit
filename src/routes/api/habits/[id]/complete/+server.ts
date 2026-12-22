@@ -42,141 +42,146 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		// Atomic unit of work: read habit, verify schedule/eligibility, insert
 		// completion (unique index on (habit_id, completed_at)), update streak & XP.
-		const result = await db.transaction(async (tx) => {
-			const [habitData] = await tx
-				.select()
-				.from(habit)
-				.where(and(eq(habit.id, habitId), eq(habit.userId, userId)));
+		const result = await db.transaction(
+			async (tx) => {
+				const [habitData] = await tx
+					.select()
+					.from(habit)
+					.where(and(eq(habit.id, habitId), eq(habit.userId, userId)));
 
-			if (!habitData) {
-				throw new HabitServiceError('Habit not found', 'NOT_FOUND', 404);
-			}
-			if (habitData.isArchived) {
-				throw new HabitServiceError('Archived habits cannot be completed', 'ARCHIVED', 400);
-			}
-			if (!habitData.isActive) {
-				throw new HabitServiceError('Habit is not active', 'INACTIVE', 400);
-			}
-
-			const startDate = habitData.startDate.slice(0, 10);
-			if (today < startDate) {
-				throw new HabitServiceError('Habit has not started yet', 'NOT_STARTED', 400);
-			}
-			if (habitData.endDate && today > habitData.endDate.slice(0, 10)) {
-				throw new HabitServiceError('Habit has ended', 'ENDED', 400);
-			}
-
-			const [frequency] = habitData.frequencyId
-				? await tx
-						.select()
-						.from(habitFrequency)
-						.where(eq(habitFrequency.id, habitData.frequencyId))
-				: [];
-
-			const schedule: HabitSchedule = {
-				frequency: (frequency?.name as HabitFrequencyName) ?? 'daily',
-				days: parseCustomDays(frequency?.days),
-				startDate
-			};
-
-			if (!isScheduledOn(today, schedule)) {
-				throw new HabitServiceError('Habit is not scheduled for today', 'NOT_SCHEDULED', 400);
-			}
-
-			const [existingStreak] = await tx
-				.select()
-				.from(habitStreak)
-				.where(eq(habitStreak.habitId, habitData.id));
-
-			const nextStreak = computeStreakUpdate({
-				schedule,
-				today,
-				lastCompletedDate: existingStreak?.lastCompletedAt
-					? existingStreak.lastCompletedAt.slice(0, 10)
-					: null,
-				state: {
-					currentStreak: existingStreak?.currentStreak ?? 0,
-					longestStreak: existingStreak?.longestStreak ?? 0
+				if (!habitData) {
+					throw new HabitServiceError('Habit not found', 'NOT_FOUND', 404);
 				}
-			});
+				if (habitData.isArchived) {
+					throw new HabitServiceError('Archived habits cannot be completed', 'ARCHIVED', 400);
+				}
+				if (!habitData.isActive) {
+					throw new HabitServiceError('Habit is not active', 'INACTIVE', 400);
+				}
 
-			// Only award a streak bonus when the streak actually continues; a broken
-			// streak resets to 1, so the prior streak for XP and Gold is 0.
-			const effectivePriorStreak = nextStreak.currentStreak - 1;
-			const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
-			const goldEarned = calculateHabitGold(habitData.difficulty, effectivePriorStreak);
+				const startDate = habitData.startDate.slice(0, 10);
+				if (today < startDate) {
+					throw new HabitServiceError('Habit has not started yet', 'NOT_STARTED', 400);
+				}
+				if (habitData.endDate && today > habitData.endDate.slice(0, 10)) {
+					throw new HabitServiceError('Habit has ended', 'ENDED', 400);
+				}
 
-			const [completion] = await tx
-				.insert(habitCompletion)
-				.values({
-					habitId: habitData.id,
-					userId,
-					completedAt: today,
-					experienceEarned,
-					value: 100
-				})
-				.onConflictDoNothing()
-				.returning();
+				const [frequency] = habitData.frequencyId
+					? await tx
+							.select()
+							.from(habitFrequency)
+							.where(eq(habitFrequency.id, habitData.frequencyId))
+					: [];
 
-			if (!completion) {
-				throw new HabitServiceError('Habit already completed today', 'ALREADY_COMPLETED', 400);
-			}
+				const schedule: HabitSchedule = {
+					frequency: (frequency?.name as HabitFrequencyName) ?? 'daily',
+					days: parseCustomDays(frequency?.days),
+					startDate
+				};
 
-			if (existingStreak) {
-				await tx
-					.update(habitStreak)
-					.set({
+				if (!isScheduledOn(today, schedule)) {
+					throw new HabitServiceError('Habit is not scheduled for today', 'NOT_SCHEDULED', 400);
+				}
+
+				const [existingStreak] = await tx
+					.select()
+					.from(habitStreak)
+					.where(eq(habitStreak.habitId, habitData.id));
+
+				const lastCompletedDate = existingStreak?.lastCompletedAt?.slice(0, 10) ?? null;
+				const nextStreak = computeStreakUpdate({
+					schedule,
+					today,
+					lastCompletedDate,
+					state: {
+						currentStreak: existingStreak?.currentStreak ?? 0,
+						longestStreak: existingStreak?.longestStreak ?? 0
+					}
+				});
+
+				// Only award a streak bonus when the streak actually continues; a broken
+				// streak resets to 1, so the prior streak for XP and Gold is 0. Completing an
+				// earlier day after traveling west keeps the streak but earns no bonus.
+				const isEarlierDay = lastCompletedDate !== null && lastCompletedDate > today;
+				const effectivePriorStreak = isEarlierDay ? 0 : nextStreak.currentStreak - 1;
+				const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
+				const goldEarned = calculateHabitGold(habitData.difficulty, effectivePriorStreak);
+
+				const [completion] = await tx
+					.insert(habitCompletion)
+					.values({
+						habitId: habitData.id,
+						userId,
+						completedAt: today,
+						experienceEarned,
+						value: 100
+					})
+					.onConflictDoNothing()
+					.returning();
+
+				if (!completion) {
+					throw new HabitServiceError('Habit already completed today', 'ALREADY_COMPLETED', 400);
+				}
+
+				if (existingStreak) {
+					await tx
+						.update(habitStreak)
+						.set({
+							currentStreak: nextStreak.currentStreak,
+							longestStreak: nextStreak.longestStreak,
+							// Never move backwards when the user has traveled west since completing.
+							lastCompletedAt: isEarlierDay ? lastCompletedDate : today,
+							updatedAt: formatSqliteTimestamp()
+						})
+						.where(eq(habitStreak.habitId, habitData.id));
+				} else {
+					await tx.insert(habitStreak).values({
+						habitId: habitData.id,
+						userId,
 						currentStreak: nextStreak.currentStreak,
 						longestStreak: nextStreak.longestStreak,
-						lastCompletedAt: today,
-						updatedAt: formatSqliteTimestamp()
+						lastCompletedAt: today
+					});
+				}
+
+				const [currentCreature] = await tx
+					.select()
+					.from(creature)
+					.where(eq(creature.userId, userId));
+
+				if (!currentCreature) {
+					throw new Error('Creature not found for user');
+				}
+
+				const previousLevel = currentCreature.level || 1;
+				const newExperience = (currentCreature.experience || 0) + experienceEarned;
+				const newLevel = getLevelFromXp(newExperience);
+
+				const [updatedCreature] = await tx
+					.update(creature)
+					.set({
+						experience: newExperience,
+						level: newLevel,
+						gold: sql`${creature.gold} + ${goldEarned}`
 					})
-					.where(eq(habitStreak.habitId, habitData.id));
-			} else {
-				await tx.insert(habitStreak).values({
-					habitId: habitData.id,
-					userId,
-					currentStreak: nextStreak.currentStreak,
-					longestStreak: nextStreak.longestStreak,
-					lastCompletedAt: today
-				});
-			}
+					.where(eq(creature.id, currentCreature.id))
+					.returning({ gold: creature.gold });
 
-			const [currentCreature] = await tx
-				.select()
-				.from(creature)
-				.where(eq(creature.userId, userId));
+				const newGold = updatedCreature?.gold ?? (currentCreature.gold || 0) + goldEarned;
 
-			if (!currentCreature) {
-				throw new Error('Creature not found for user');
-			}
-
-			const previousLevel = currentCreature.level || 1;
-			const newExperience = (currentCreature.experience || 0) + experienceEarned;
-			const newLevel = getLevelFromXp(newExperience);
-
-			const [updatedCreature] = await tx
-				.update(creature)
-				.set({
-					experience: newExperience,
-					level: newLevel,
-					gold: sql`${creature.gold} + ${goldEarned}`
-				})
-				.where(eq(creature.id, currentCreature.id))
-				.returning({ gold: creature.gold });
-
-			const newGold = updatedCreature?.gold ?? (currentCreature.gold || 0) + goldEarned;
-
-			return {
-				habitDifficulty: habitData.difficulty,
-				completion,
-				experienceEarned,
-				goldEarned,
-				newGold,
-				newLevel,
-				previousLevel
-			};
-		}, { behavior: 'immediate' });
+				return {
+					habitDifficulty: habitData.difficulty,
+					completion,
+					experienceEarned,
+					goldEarned,
+					newGold,
+					newLevel,
+					previousLevel
+				};
+			},
+			{ behavior: 'immediate' }
+		);
 
 		// Best-effort 24h nudge funnel attribution so analytics never block completion.
 		try {

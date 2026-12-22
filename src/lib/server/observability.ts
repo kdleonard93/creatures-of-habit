@@ -1,9 +1,10 @@
 // Shared server PostHog client for error tracking and server events.
-import { PostHog } from 'posthog-node';
+import { PostHog, type EventMessage } from 'posthog-node';
 import type { RequestEvent } from '@sveltejs/kit';
 import { building } from '$app/environment';
 import { getRequestEvent } from '$app/server';
 import { getPostHogKey, POSTHOG_INGEST_HOST } from '$lib/plugins/PostHog';
+import { redactQueryParams } from '$lib/utils/logger';
 
 export const releaseTag: string | undefined =
 	process.env.APP_RELEASE || process.env.RAILWAY_GIT_COMMIT_SHA || undefined;
@@ -12,6 +13,19 @@ export const environmentTag: string =
 	process.env.APP_ENV || process.env.NODE_ENV || 'development';
 
 let client: PostHog | null | undefined;
+
+/** Runs on every outgoing event, so autocaptured exceptions are covered too. */
+export function redactExceptionValues(event: EventMessage): EventMessage {
+	const exceptions = event.properties?.$exception_list;
+	if (Array.isArray(exceptions)) {
+		for (const exception of exceptions) {
+			if (typeof exception?.value === 'string') {
+				exception.value = redactQueryParams(exception.value);
+			}
+		}
+	}
+	return event;
+}
 
 function createClient(): PostHog | null {
 	const key = getPostHogKey();
@@ -22,7 +36,8 @@ function createClient(): PostHog | null {
 
 	const instance = new PostHog(key, {
 		host: POSTHOG_INGEST_HOST,
-		enableExceptionAutocapture: true
+		enableExceptionAutocapture: true,
+		before_send: redactExceptionValues
 	});
 
 	// Flush queued events on redeploy.

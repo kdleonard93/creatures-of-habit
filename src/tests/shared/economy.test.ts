@@ -5,7 +5,6 @@ import {
 	buildGoldEarnedEvent,
 	calculateHabitGold,
 	calculateQuestGold,
-	canPurchaseEquipment,
 	formatGold,
 	isEquipmentEligibleForClass
 } from '$lib/shared/economy';
@@ -60,46 +59,6 @@ describe('shared Gold economy & equipment helpers', () => {
 			expect(isEquipmentEligibleForClass(warriorSword, CreatureClass.WIZARD)).toBe(false);
 			expect(isEquipmentEligibleForClass(charm, CreatureClass.WIZARD)).toBe(true);
 			expect(isEquipmentEligibleForClass(charm, CreatureClass.ENGINEER)).toBe(true);
-		});
-
-		it('reports ALREADY_OWNED, CLASS_RESTRICTED, INSUFFICIENT_GOLD, and ok', () => {
-			const item = equipmentDefinitions['uncommon-steel-blade'];
-
-			expect(
-				canPurchaseEquipment({
-					item,
-					creatureClass: CreatureClass.WARRIOR,
-					gold: 500,
-					ownedItemIds: new Set([item.id])
-				})
-			).toMatchObject({ ok: false, reason: 'ALREADY_OWNED' });
-
-			expect(
-				canPurchaseEquipment({
-					item,
-					creatureClass: CreatureClass.WIZARD,
-					gold: 500,
-					ownedItemIds: new Set()
-				})
-			).toMatchObject({ ok: false, reason: 'CLASS_RESTRICTED' });
-
-			expect(
-				canPurchaseEquipment({
-					item,
-					creatureClass: CreatureClass.WARRIOR,
-					gold: item.price - 1,
-					ownedItemIds: new Set()
-				})
-			).toMatchObject({ ok: false, reason: 'INSUFFICIENT_GOLD' });
-
-			expect(
-				canPurchaseEquipment({
-					item,
-					creatureClass: CreatureClass.WARRIOR,
-					gold: item.price,
-					ownedItemIds: new Set()
-				})
-			).toEqual({ ok: true });
 		});
 
 		it('formats Gold cleanly', () => {

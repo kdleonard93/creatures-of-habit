@@ -57,6 +57,28 @@ describe('character equipment shop & inventory API handlers (real DB)', () => {
 			expect(res.status).toBe(401);
 		});
 
+		it('loads while another request holds the write lock', async () => {
+			const { user, creature: created } = await seedWarriorWithGold(200);
+
+			// Clear the lock before asserting so a failure cannot leak it into other tests.
+			const writer = await testDb.client.transaction('write');
+			let status: number;
+			try {
+				await writer.execute({
+					sql: 'UPDATE creature SET gold = 1 WHERE id = ?',
+					args: [created.id]
+				});
+				const res = await getEquipment(
+					createRequestEvent({ url: '/api/character/equipment', user }) as never
+				);
+				status = res.status;
+			} finally {
+				writer.close();
+			}
+
+			expect(status).toBe(200);
+		});
+
 		it('returns creature gold, baseStats, effectiveStats, inventory, and shop catalog', async () => {
 			const { user, creature: created } = await seedWarriorWithGold(200);
 			await testDb.db.insert(creatureEquipment).values({

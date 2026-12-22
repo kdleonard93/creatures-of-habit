@@ -5,4 +5,8 @@
     export let data: WaitlistData
 </script>
 
+<svelte:head>
+    <title>Join the Waitlist | Creatures of Habit</title>
+</svelte:head>
+
 <WaitlistLanding data={data}/>

@@ -27,6 +27,10 @@
 
 </script>
 
+<svelte:head>
+    <title>Contact | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-lg py-6">
     <Card>
         <CardHeader class="space-y-1">
