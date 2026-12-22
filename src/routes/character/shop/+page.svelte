@@ -37,7 +37,8 @@
 
 	// Track optimistic/API overrides tied to the current loader snapshot so SSR
 	// renders real Gold, stats, and inventory immediately and invalidateAll() resets cleanly.
-	let localState = $state<{
+	// Use $state.raw so `source` keeps its exact reference identity for `=== data`.
+	let localState = $state.raw<{
 		source: PageData;
 		gold: number;
 		baseStats: CreatureStats;

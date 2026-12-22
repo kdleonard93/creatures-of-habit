@@ -376,11 +376,7 @@
 				}
 				const rewardSummary = `${finalNote} Quest complete: earned ${rewardParts.join(', ')}.`;
 				toast.success(rewardSummary, { duration: 5000 });
-				try {
-					void Promise.resolve(invalidateAll()).catch(() => {});
-				} catch {
-					// Outside SvelteKit router context (for example isolated component tests).
-				}
+				safeInvalidateAll();
 
 				currentQuestion = null;
 				showQuestion = false;
@@ -424,9 +420,20 @@
 					(responseStatus >= 200 && responseStatus < 300 && !decodedResult));
 			if (shouldResync) {
 				await loadQuestData({ silent: true });
+				if (dailyQuest?.status === 'completed') {
+					safeInvalidateAll();
+				}
 			}
 		} finally {
 			isAnswering = false;
+		}
+	}
+
+	function safeInvalidateAll() {
+		try {
+			void Promise.resolve(invalidateAll()).catch(() => {});
+		} catch {
+			// Outside SvelteKit router context (for example isolated component tests).
 		}
 	}
 
