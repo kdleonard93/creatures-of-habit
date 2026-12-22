@@ -84,6 +84,7 @@ export class TaskScheduler {
 			const interval = setInterval(() => {
 				void this.executeTask(task);
 			}, task.interval);
+			interval.unref?.();
 
 			this.intervals.push(interval);
 		}
@@ -162,6 +163,9 @@ export function initializeScheduler(): void {
 	// Only start the scheduler in production or when explicitly enabled
 	if (process.env.NODE_ENV === 'production' || process.env.ENABLE_SCHEDULER === 'true') {
 		taskScheduler.start();
+		process.once('sveltekit:shutdown', () => {
+			taskScheduler.stop();
+		});
 		logger.info('Task scheduler initialized');
 	} else {
 		logger.info('Task scheduler not started (not in production)');
