@@ -49,7 +49,7 @@ describe('reset-password/[token]/+page.server.ts', () => {
 			params: { token }
 		});
 
-		await expect(load(event as never)).resolves.toEqual({ token });
+		await expect(load(event as never)).resolves.toEqual({ tokenValid: true });
 	});
 
 	it('action updates the password, deletes sessions, and consumes the token', async () => {
@@ -95,6 +95,42 @@ describe('reset-password/[token]/+page.server.ts', () => {
 			.from(passwordResetToken)
 			.where(eq(passwordResetToken.userId, user.id));
 		expect(tokens).toHaveLength(0);
+	});
+
+	it('action does not clear a session cookie belonging to a different user', async () => {
+		const targetUser = await seedUser(testDb.db, {
+			email: 'target@example.com',
+			username: 'target',
+			passwordHash: await hashPassword('old-password')
+		});
+		const otherUser = await seedUser(testDb.db, {
+			email: 'other@example.com',
+			username: 'other'
+		});
+		const token = await auth.createPasswordResetToken(targetUser.id, testDb.db);
+
+		const event = createFormRequestEvent({
+			method: 'POST',
+			url: `/reset-password/${token}`,
+			params: { token },
+			user: {
+				id: otherUser.id,
+				username: otherUser.username,
+				email: otherUser.email,
+				emailVerified: true
+			},
+			cookies: { [auth.sessionCookieName]: 'other-user-token' },
+			fields: {
+				password: 'brand-new-password',
+				confirmPassword: 'brand-new-password'
+			}
+		});
+
+		await expect(actions.default(event as never)).rejects.toMatchObject({
+			status: 302,
+			location: '/login'
+		});
+		expect(event.cookies.get(auth.sessionCookieName)).toBe('other-user-token');
 	});
 
 	it('action rejects mismatched passwords', async () => {

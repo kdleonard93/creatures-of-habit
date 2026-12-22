@@ -2,23 +2,18 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { db } from '$lib/server/db';
-import { habit, habitCategory, habitFrequency } from '$lib/server/db/schema';
-import { eq, and } from 'drizzle-orm';
+import { habit, habitFrequency } from '$lib/server/db/schema';
+import { and, eq } from 'drizzle-orm';
 import {
 	habitWriteSchema,
 	habitArchiveSchema,
 	firstZodMessage
 } from '$lib/server/validation/habit';
+import { categoryBelongsToUser } from '$lib/server/services/habitService';
+import { parseCustomDays } from '$lib/shared/streaks/schedule';
+import { formatSqliteTimestamp } from '$lib/utils/date';
 import { captureServerException } from '$lib/server/observability';
-
-/** A provided category must belong to the session user. See S-1. */
-async function categoryBelongsToUser(categoryId: string, userId: string): Promise<boolean> {
-	const [row] = await db
-		.select({ id: habitCategory.id })
-		.from(habitCategory)
-		.where(and(eq(habitCategory.id, categoryId), eq(habitCategory.userId, userId)));
-	return Boolean(row);
-}
+import { logger } from '$lib/utils/logger';
 
 function isArchiveOnlyBody(body: unknown): boolean {
 	return (
@@ -29,195 +24,217 @@ function isArchiveOnlyBody(body: unknown): boolean {
 	);
 }
 
+function sameDays(a: number[] | null, b: number[] | null): boolean {
+	if (!a && !b) return true;
+	if (!a || !b || a.length !== b.length) return false;
+	return a.every((value, idx) => value === b[idx]);
+}
+
 // GET - Fetch a single habit
 export const GET = (async (event) => {
-   const { locals, params } = event;
-   const session = await locals.auth();
-   
-   if (!session?.user) {
-       return json({ error: 'Unauthorized' }, { status: 401 });
-   }
+	const { locals, params } = event;
+	const session = await locals.auth();
 
-   await rateLimit(event, RateLimitPresets.API, perUserKey('habits'));
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-   try {
-       const [foundHabit] = await db
-           .select()
-           .from(habit)
-           .where(and(
-               eq(habit.id, params.id),
-               eq(habit.userId, session.user.id)
-           ));
+	await rateLimit(event, RateLimitPresets.API, perUserKey('habits'));
 
-       if (!foundHabit) {
-           return json({ error: 'Habit not found' }, { status: 404 });
-       }
+	try {
+		const [foundHabit] = await db
+			.select()
+			.from(habit)
+			.where(and(eq(habit.id, params.id), eq(habit.userId, session.user.id)));
 
-       return json({ habit: foundHabit });
-   } catch (error) {
-       console.error('Error fetching habit:', error);
-       captureServerException(error, { operation: 'habits.get' });
-       return json({ error: 'Failed to fetch habit' }, { status: 500 });
-   }
+		if (!foundHabit) {
+			return json({ error: 'Habit not found' }, { status: 404 });
+		}
+
+		return json({ habit: foundHabit });
+	} catch (error) {
+		logger.error('Error fetching habit', {
+			userId: session.user.id,
+			habitId: params.id,
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'habits.get' });
+		return json({ error: 'Failed to fetch habit' }, { status: 500 });
+	}
 }) satisfies RequestHandler;
 
 // PUT - Update a habit
 export const PUT = (async (event) => {
-   const { locals, params, request } = event;
-   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
-   const session = await locals.auth();
-   
-   if (!session?.user) {
-       return json({ error: 'Unauthorized' }, { status: 401 });
-   }
+	const { locals, params, request } = event;
+	const session = await locals.auth();
 
-   const userId = session.user.id;
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-   try {
-       let body: unknown;
-       try {
-           body = await request.json();
-       } catch {
-           return json({ error: 'Invalid JSON body' }, { status: 400 });
-       }
+	await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
 
-       // Check if this is a simple restore/archive operation
-       if (isArchiveOnlyBody(body)) {
-           const archive = habitArchiveSchema.safeParse(body);
-           if (!archive.success) {
-               return json({ error: 'isArchived must be a boolean' }, { status: 400 });
-           }
+	const userId = session.user.id;
 
-           const [updatedHabit] = await db
-               .update(habit)
-               .set({
-                   isArchived: archive.data.isArchived,
-                   updatedAt: new Date().toISOString()
-               })
-               .where(and(
-                   eq(habit.id, params.id),
-                   eq(habit.userId, userId)
-               ))
-               .returning();
+	try {
+		let body: unknown;
+		try {
+			body = await request.json();
+		} catch {
+			return json({ error: 'Invalid JSON body' }, { status: 400 });
+		}
 
-           if (!updatedHabit) {
-               return json({ error: 'Habit not found' }, { status: 404 });
-           }
-           
-           return json({ habit: updatedHabit });
-       }
-       
-       // Otherwise, treat as full habit update
-       const parsed = habitWriteSchema.safeParse(body);
-       if (!parsed.success) {
-           return json({ error: firstZodMessage(parsed.error) }, { status: 400 });
-       }
-       const habitData = parsed.data;
+		// Simple archive / restore branch
+		if (isArchiveOnlyBody(body)) {
+			const archive = habitArchiveSchema.safeParse(body);
+			if (!archive.success) {
+				return json({ error: 'isArchived must be a boolean' }, { status: 400 });
+			}
 
-       if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, userId))) {
-           return json({ error: 'Category not found' }, { status: 400 });
-       }
+			const [updatedHabit] = await db
+				.update(habit)
+				.set({
+					isArchived: archive.data.isArchived,
+					updatedAt: formatSqliteTimestamp()
+				})
+				.where(and(eq(habit.id, params.id), eq(habit.userId, userId)))
+				.returning();
 
-       const updatedHabit = await db.transaction(async (tx) => {
-           const [existing] = await tx
-               .select({ id: habit.id, frequencyId: habit.frequencyId })
-               .from(habit)
-               .where(and(
-                   eq(habit.id, params.id),
-                   eq(habit.userId, userId)
-               ));
+			if (!updatedHabit) {
+				return json({ error: 'Habit not found' }, { status: 404 });
+			}
 
-           if (!existing) {
-               return null;
-           }
+			return json({ habit: updatedHabit });
+		}
 
-           let frequencyId: string | null = null;
-           if (habitData.frequency === 'weekly') {
-               const [frequency] = await tx
-                   .insert(habitFrequency)
-                   .values({
-                       name: 'weekly',
-                       days: null,
-                   })
-                   .returning();
-               frequencyId = frequency.id;
-           } else if (habitData.frequency === 'custom' && habitData.customFrequency) {
-               const [frequency] = await tx
-                   .insert(habitFrequency)
-                   .values({
-                       name: 'custom',
-                       days: JSON.stringify(habitData.customFrequency.days ?? []),
-                   })
-                   .returning();
-               frequencyId = frequency.id;
-           }
+		// Full habit update
+		const parsed = habitWriteSchema.safeParse(body);
+		if (!parsed.success) {
+			return json({ error: firstZodMessage(parsed.error) }, { status: 400 });
+		}
+		const habitData = parsed.data;
 
-           const [updated] = await tx
-               .update(habit)
-               .set({
-                   title: habitData.title,
-                   description: habitData.description,
-                   categoryId: habitData.categoryId,
-                   frequencyId,
-                   difficulty: habitData.difficulty,
-                   startDate: habitData.startDate,
-                   endDate: habitData.endDate,
-                   updatedAt: new Date().toISOString()
-               })
-               .where(and(
-                   eq(habit.id, params.id),
-                   eq(habit.userId, userId)
-               ))
-               .returning();
+		if (habitData.categoryId && !(await categoryBelongsToUser(habitData.categoryId, userId))) {
+			return json({ error: 'Category not found' }, { status: 400 });
+		}
 
-           if (existing.frequencyId) {
-               await tx
-                   .delete(habitFrequency)
-                   .where(eq(habitFrequency.id, existing.frequencyId));
-           }
+		const updatedHabit = await db.transaction(async (tx) => {
+			const [existing] = await tx
+				.select({
+					id: habit.id,
+					frequencyId: habit.frequencyId,
+					frequencyName: habitFrequency.name,
+					frequencyDays: habitFrequency.days
+				})
+				.from(habit)
+				.leftJoin(habitFrequency, eq(habit.frequencyId, habitFrequency.id))
+				.where(and(eq(habit.id, params.id), eq(habit.userId, userId)));
 
-           return updated ?? null;
-       });
+			if (!existing) {
+				return null;
+			}
 
-       if (!updatedHabit) {
-           return json({ error: 'Habit not found' }, { status: 404 });
-       }
+			const existingFreqName = existing.frequencyName ?? 'daily';
+			const existingDays = parseCustomDays(existing.frequencyDays);
+			const incomingDays =
+				habitData.frequency === 'custom' ? (habitData.customFrequency?.days ?? []) : null;
 
-       return json({ habit: updatedHabit });
-   } catch (error) {
-       console.error('Error updating habit:', error);
-       captureServerException(error, { operation: 'habits.update' });
-       return json({ error: 'Failed to update habit' }, { status: 500 });
-   }
+			let frequencyId: string | null = existing.frequencyId;
+			let frequencyToDelete: string | null = null;
+
+			if (existingFreqName === habitData.frequency && sameDays(existingDays, incomingDays)) {
+				// Frequency unchanged: preserve existing habit_frequency row to avoid write churn.
+				frequencyId = existing.frequencyId;
+			} else if (habitData.frequency === 'daily') {
+				frequencyId = null;
+				frequencyToDelete = existing.frequencyId;
+			} else if (existing.frequencyId) {
+				// Update existing frequency row in place so concurrent reads never see a missing FK.
+				await tx
+					.update(habitFrequency)
+					.set({
+						name: habitData.frequency,
+						days: habitData.frequency === 'custom' ? JSON.stringify(incomingDays ?? []) : null
+					})
+					.where(eq(habitFrequency.id, existing.frequencyId));
+				frequencyId = existing.frequencyId;
+			} else {
+				const [inserted] = await tx
+					.insert(habitFrequency)
+					.values({
+						name: habitData.frequency,
+						days: habitData.frequency === 'custom' ? JSON.stringify(incomingDays ?? []) : null
+					})
+					.returning();
+				frequencyId = inserted.id;
+			}
+
+			const [updated] = await tx
+				.update(habit)
+				.set({
+					title: habitData.title,
+					description: habitData.description ?? null,
+					categoryId: habitData.categoryId ?? null,
+					frequencyId,
+					difficulty: habitData.difficulty,
+					startDate: habitData.startDate,
+					endDate: habitData.endDate ?? null,
+					updatedAt: formatSqliteTimestamp()
+				})
+				.where(and(eq(habit.id, params.id), eq(habit.userId, userId)))
+				.returning();
+
+			if (frequencyToDelete) {
+				await tx.delete(habitFrequency).where(eq(habitFrequency.id, frequencyToDelete));
+			}
+
+			return updated ?? null;
+		});
+
+		if (!updatedHabit) {
+			return json({ error: 'Habit not found' }, { status: 404 });
+		}
+
+		return json({ habit: updatedHabit });
+	} catch (error) {
+		logger.error('Error updating habit', {
+			userId,
+			habitId: params.id,
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'habits.update' });
+		return json({ error: 'Failed to update habit' }, { status: 500 });
+	}
 }) satisfies RequestHandler;
 
 // DELETE - Soft delete a habit
 export const DELETE = (async (event) => {
-   const { locals, params } = event;
-   await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
-   const session = await locals.auth();
-   
-   if (!session?.user) {
-       return json({ error: 'Unauthorized' }, { status: 401 });
-   }
+	const { locals, params } = event;
+	const session = await locals.auth();
 
-   try {
-       // Soft delete by setting isArchived to true
-       await db
-           .update(habit)
-           .set({
-               isArchived: true,
-               updatedAt: new Date().toISOString()
-           })
-           .where(and(
-               eq(habit.id, params.id),
-               eq(habit.userId, session.user.id)
-           ));
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-       return json({ success: true });
-   } catch (error) {
-       console.error('Error deleting habit:', error);
-       captureServerException(error, { operation: 'habits.archive' });
-       return json({ error: 'Failed to delete habit' }, { status: 500 });
-   }
+	await rateLimit(event, RateLimitPresets.API, perUserKey('habit-write'));
+
+	try {
+		await db
+			.update(habit)
+			.set({
+				isArchived: true,
+				updatedAt: formatSqliteTimestamp()
+			})
+			.where(and(eq(habit.id, params.id), eq(habit.userId, session.user.id)));
+
+		return json({ success: true });
+	} catch (error) {
+		logger.error('Error deleting habit', {
+			userId: session.user.id,
+			habitId: params.id,
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'habits.archive' });
+		return json({ error: 'Failed to delete habit' }, { status: 500 });
+	}
 }) satisfies RequestHandler;

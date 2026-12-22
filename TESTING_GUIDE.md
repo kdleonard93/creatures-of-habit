@@ -75,10 +75,9 @@ SELECT id, title, start_date, difficulty FROM habit;
 SELECT * FROM habit_frequency;
 SELECT * FROM habit_completion ORDER BY completed_at DESC;
 SELECT * FROM habit_streak;
-SELECT * FROM daily_habit_tracker ORDER BY date DESC;
 ```
 
-Useful manual simulation: delete a completion or update `completed_at`, `last_completed_at`, and daily tracker `date` together so the stored status remains consistent.
+Useful manual simulation: delete a completion or update `completed_at` and `last_completed_at` together so the stored status remains consistent.
 
 ## Verification checklist
 

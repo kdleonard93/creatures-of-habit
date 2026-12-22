@@ -6,17 +6,19 @@ import {
 	questQuestions,
 	questAnswers,
 	creatureStats,
-	creature
+	creature,
+	creatureEquipment
 } from '$lib/server/db/schema';
-import { and, eq, isNull, or, sql, desc, asc, inArray } from 'drizzle-orm';
+import { equipmentDefinitions } from '$lib/data/equipment';
+import { and, eq, gte, isNull, lte, or, sql, desc, asc, inArray } from 'drizzle-orm';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
-import { parseSqliteUtcTimestamp } from '$lib/utils/date';
+import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { generateQuestQuestions as generateQuestionTemplates } from '$lib/utils/questHelpers';
-import { getLevelFromXp } from '$lib/server/xp';
+import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { captureServerEvent } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
-import { getAiConfig, isAiConfigured, type AiUsage } from '$lib/server/ai/client';
+import { EMPTY_AI_USAGE, getAiConfig, isAiConfigured } from '$lib/server/ai/client';
 import {
 	buildQuestAiAnalyticsEvent,
 	generateQuestContent,
@@ -24,12 +26,15 @@ import {
 	type QuestGenerationOptions,
 	type QuestStatName
 } from '$lib/server/ai/questGenerator';
-import type { CreatureStats } from '$lib/types';
+import type { CreatureClassType, CreatureRaceType, CreatureStats } from '$lib/types';
 import {
 	STAT_BOOST_POINT_CAP,
-	STAT_MAX,
 	calculateStatCheckChance,
-	getAvailableLevelPoints
+	getAvailableLevelPoints,
+	getBaseStatCap,
+	getEffectiveStats,
+	getLevelStatPoints,
+	getQuestDifficultyBaseThreshold
 } from '$lib/shared/stats';
 
 /** Typed domain error mapped to `statusCode` by quest handlers; non-`QuestError` throws become generic 500s. See Developer Runbook, "Typed domain errors (QuestError)". */
@@ -297,6 +302,13 @@ async function generateDailyQuest(
 		.where(eq(creature.userId, userId))
 		.limit(1);
 
+	// Never send free-text customBackground to external AI providers, and omit the
+	// literal 'custom' selector token so it does not pollute the prompt.
+	const resolvedBackground =
+		creatureRow?.background && creatureRow.background !== 'custom'
+			? creatureRow.background
+			: null;
+
 	const [statsRow] = creatureRow
 		? await db
 				.select()
@@ -328,13 +340,6 @@ async function generateDailyQuest(
 	let questNarrative = `Welcome to "${template.title}"! ${template.description}`;
 	let questionDrafts: QuestionDraft[] | null = null;
 
-	const emptyUsage: AiUsage = {
-		promptTokens: null,
-		completionTokens: null,
-		totalTokens: null,
-		costUsd: null
-	};
-
 	if (isAiConfigured(options.aiOptions?.config)) {
 		try {
 			const generated = await generateQuestContent(
@@ -350,7 +355,7 @@ async function generateDailyQuest(
 						race: creatureRow?.race ?? 'human',
 						class: creatureRow?.class ?? 'warrior',
 						level: creatureRow?.level ?? 1,
-						background: creatureRow?.background ?? null
+						background: resolvedBackground
 					},
 					stats,
 					recentQuestions,
@@ -384,7 +389,7 @@ async function generateDailyQuest(
 							baseUrl: aiConfig.baseUrl,
 							httpStatus: null,
 							latencySeconds: 0,
-							usage: emptyUsage
+							usage: { ...EMPTY_AI_USAGE }
 						};
 
 			logger.warn('AI quest generation failed; falling back to static question bank', {
@@ -414,7 +419,7 @@ async function generateDailyQuest(
 				baseUrl: aiConfig.baseUrl,
 				httpStatus: null,
 				latencySeconds: 0,
-				usage: emptyUsage
+				usage: { ...EMPTY_AI_USAGE }
 			},
 			templateSetting: template.setting,
 			templateDifficulty: template.difficulty
@@ -451,9 +456,11 @@ async function generateDailyQuest(
 				})
 				.returning();
 
+			const baseThreshold = getQuestDifficultyBaseThreshold(template.difficulty);
 			const questions = questionDrafts.map((draft, index) => {
-				const userStatValue = stats[draft.requiredStat];
-				const difficultyThreshold = Math.max(8, userStatValue - 2 + Math.floor(random() * 5));
+				// Anchor difficulty threshold to the quest difficulty tier (+/-2 variance)
+				// instead of the player's own stat so raising stats and equipping gear meaningfully improves odds.
+				const difficultyThreshold = Math.max(8, baseThreshold - 2 + Math.floor(random() * 5));
 
 				return {
 					questInstanceId: inserted.id,
@@ -512,7 +519,7 @@ export async function activateQuest(questId: string, userId: string) {
 		.update(questInstances)
 		.set({
 			status: 'active',
-			activatedAt: new Date().toISOString()
+			activatedAt: formatSqliteTimestamp()
 		})
 		.where(
 			and(
@@ -542,6 +549,36 @@ export async function activateQuest(questId: string, userId: string) {
 }
 
 /**
+ * Load quest progress and sanitized questions for an owned quest instance.
+ */
+export async function getQuestProgress(questId: string, userId: string) {
+	const [quest] = await db
+		.select()
+		.from(questInstances)
+		.where(and(eq(questInstances.id, questId), eq(questInstances.userId, userId)))
+		.limit(1);
+
+	if (!quest) {
+		throw new QuestError('Quest not found', 404, 'QUEST_NOT_FOUND');
+	}
+
+	const questions = await db
+		.select()
+		.from(questQuestions)
+		.where(eq(questQuestions.questInstanceId, questId))
+		.orderBy(asc(questQuestions.questionNumber));
+
+	return {
+		status: quest.status,
+		currentQuestion: quest.currentQuestion,
+		totalQuestions: quest.totalQuestions,
+		correctAnswers: quest.correctAnswers,
+		statChecksPassed: quest.statChecksPassed,
+		questions: questions.map(toSafeQuestion)
+	};
+}
+
+/**
  * Answer a quest question.
  *
  * Validation, answer insertion, progress update, and final reward completion
@@ -555,7 +592,8 @@ export async function answerQuestion(
 	userId: string,
 	random: () => number = Math.random
 ) {
-	return await db.transaction(async (tx) => {
+	return await db.transaction(
+		async (tx) => {
 		const [questInstance] = await tx
 			.select()
 			.from(questInstances)
@@ -618,11 +656,42 @@ export async function answerQuestion(
 		}
 
 		const stats = userCreatureRow.stats;
+		const creatureRecord = userCreatureRow.creature;
+		const equippedItems = await tx
+			.select({
+				slot: creatureEquipment.slot,
+				itemId: creatureEquipment.itemId
+			})
+			.from(creatureEquipment)
+			.where(
+				and(
+					eq(creatureEquipment.creatureId, creatureRecord.id),
+					eq(creatureEquipment.equipped, 1)
+				)
+			);
+
+		const effectiveStats = getEffectiveStats(
+			{
+				strength: stats.strength,
+				dexterity: stats.dexterity,
+				constitution: stats.constitution,
+				intelligence: stats.intelligence,
+				wisdom: stats.wisdom,
+				charisma: stats.charisma
+			},
+			creatureRecord.race as CreatureRaceType,
+			creatureRecord.class as CreatureClassType,
+			equippedItems.map((item) => ({
+				slot: item.slot,
+				bonuses: equipmentDefinitions[item.itemId]?.bonuses
+			}))
+		);
+
 		const wasCorrect = choice === question.correctChoice;
 
-		// Stat checks are probability based: a single roll per question. The same
-		// model is intended to drive boss battles later. See C-2.
-		const userStatValue = stats[question.requiredStat as keyof typeof stats] as number;
+		// Stat checks are probability based: a single roll per question using effective
+		// stats (base + race + class + equipped gear). Reused for future boss battles.
+		const userStatValue = effectiveStats[question.requiredStat as keyof CreatureStats];
 		const successChance = calculateStatCheckChance(userStatValue, question.difficultyThreshold);
 		const passedStatCheck = random() < successChance;
 		const outcome = choice === 'A' ? question.choiceAOutcome : question.choiceBOutcome;
@@ -662,7 +731,7 @@ export async function answerQuestion(
 				...(questComplete
 					? {
 							status: 'completed' as const,
-							completedAt: new Date().toISOString()
+							completedAt: formatSqliteTimestamp()
 						}
 					: {})
 			})
@@ -694,7 +763,15 @@ export async function answerQuestion(
 				statBoostPoints += 1;
 			}
 
-			const newExperience = (userCreatureRow.creature.experience || 0) + totalExp;
+			// Re-read creature & stats under the active write lock so concurrent habit XP
+			// or stat spends cannot be overwritten.
+			const [freshCreature] = await tx
+				.select({ id: creature.id, experience: creature.experience })
+				.from(creature)
+				.where(eq(creature.id, creatureRecord.id))
+				.limit(1);
+			const currentExperience = freshCreature?.experience ?? creatureRecord.experience ?? 0;
+			const newExperience = currentExperience + totalExp;
 			const newLevel = getLevelFromXp(newExperience);
 
 			await tx
@@ -703,11 +780,16 @@ export async function answerQuestion(
 					experience: newExperience,
 					level: newLevel
 				})
-				.where(eq(creature.id, userCreatureRow.creature.id));
+				.where(eq(creature.id, creatureRecord.id));
 
 			let creditedBoostPoints = 0;
 			if (statBoostPoints > 0) {
-				const currentBoostPoints = stats.statBoostPoints || 0;
+				const [freshStats] = await tx
+					.select({ statBoostPoints: creatureStats.statBoostPoints })
+					.from(creatureStats)
+					.where(eq(creatureStats.id, stats.id))
+					.limit(1);
+				const currentBoostPoints = freshStats?.statBoostPoints ?? stats.statBoostPoints ?? 0;
 				creditedBoostPoints = Math.max(
 					0,
 					Math.min(statBoostPoints, STAT_BOOST_POINT_CAP - currentBoostPoints)
@@ -717,7 +799,8 @@ export async function answerQuestion(
 					await tx
 						.update(creatureStats)
 						.set({
-							statBoostPoints: sql`${creatureStats.statBoostPoints} + ${creditedBoostPoints}`
+							statBoostPoints: sql`MIN(${creatureStats.statBoostPoints} + ${creditedBoostPoints}, ${STAT_BOOST_POINT_CAP})`,
+							updatedAt: formatSqliteTimestamp()
 						})
 						.where(eq(creatureStats.id, stats.id));
 				}
@@ -750,11 +833,16 @@ export async function answerQuestion(
 			correct: wasCorrect,
 			passedStatCheck,
 			outcome: outcome ?? null,
+			currentQuestion: newCurrentQuestion,
+			correctAnswers: newCorrectAnswers,
+			statChecksPassed: newStatChecksPassed,
 			nextQuestion,
 			questComplete,
 			rewards
 		};
-	});
+		},
+		{ behavior: 'immediate' }
+	);
 }
 
 /**
@@ -762,20 +850,21 @@ export async function answerQuestion(
  * - `boost`: quest stat boost points (`stat_boost_points`).
  * - `level`: allocatable level points (`floor(level / 5) - level_stat_points_spent`).
  */
-export type StatPointSource = 'boost' | 'level';
+export type StatPointSource = 'auto' | 'boost' | 'level';
 
 /**
  * Spend stat points to permanently raise a base stat.
  *
- * Both point sources are enforced against the base stat cap of `STAT_MAX`.
- * The check and the update happen inside a single transaction so concurrent
- * spends cannot overspend or exceed the cap.
+ * Enforced against the level-scaled base stat cap (`getBaseStatCap(level)`).
+ * By default (`source = 'auto'`), draws from available level points first and
+ * then quest boost points inside one transaction so players have a single
+ * unified pool. Explicit `'boost'` or `'level'` remains supported for callers.
  */
 export async function spendStatBoostPoints(
 	userId: string,
 	stat: string,
 	points: number,
-	source: StatPointSource = 'boost'
+	source: StatPointSource = 'auto'
 ) {
 	if (!Number.isInteger(points) || points <= 0) {
 		throw new QuestError('Points must be a positive whole number', 400, 'INVALID_POINTS');
@@ -793,73 +882,126 @@ export async function spendStatBoostPoints(
 		throw new QuestError('Invalid stat type', 400, 'INVALID_STAT');
 	}
 
-	if (source !== 'boost' && source !== 'level') {
+	if (source !== 'auto' && source !== 'boost' && source !== 'level') {
 		throw new QuestError('Invalid point source', 400, 'INVALID_SOURCE');
 	}
 
 	const statKey = stat as keyof CreatureStats;
 
-	return await db.transaction(async (tx) => {
-		// Read the stats and the creature level inside the transaction.
-		const userStats = await tx
-			.select()
-			.from(creatureStats)
-			.innerJoin(creature, eq(creature.id, creatureStats.creatureId))
-			.where(eq(creature.userId, userId))
-			.limit(1);
+	return await db.transaction(
+		async (tx) => {
+			// Read the stats and creature level under an IMMEDIATE write lock.
+			const userStats = await tx
+				.select()
+				.from(creatureStats)
+				.innerJoin(creature, eq(creature.id, creatureStats.creatureId))
+				.where(eq(creature.userId, userId))
+				.limit(1);
 
-		if (userStats.length === 0) {
-			// Internal data-integrity fault, not a client error: handled as a 500.
-			throw new Error('User stats not found');
-		}
+			if (userStats.length === 0) {
+				// Internal data-integrity fault, not a client error: handled as a 500.
+				throw new Error('User stats not found');
+			}
 
-		const currentStats = userStats[0].creature_stats;
-		const currentLevel = userStats[0].creature.level as number;
-		const currentValue = currentStats[statKey] as number;
+			const currentStats = userStats[0].creature_stats;
+			const currentLevel =
+				userStats[0].creature.level ?? getLevelFromXp(userStats[0].creature.experience ?? 0);
+			const currentValue = currentStats[statKey] as number;
+			const baseStatCap = getBaseStatCap(currentLevel);
+			const totalLevelPointsEarned = getLevelStatPoints(currentLevel);
 
-		// A base stat may not be raised above the cap by any point source.
-		if (currentValue + points > STAT_MAX) {
-			throw new QuestError('Stat cannot exceed the maximum', 409, 'STAT_CAP_REACHED');
-		}
+			if (currentValue + points > baseStatCap) {
+				throw new QuestError(
+					`Stat cannot exceed your Level ${currentLevel} maximum of ${baseStatCap}`,
+					409,
+					'STAT_CAP_REACHED'
+				);
+			}
 
-		const updateObj: Record<string, unknown> = {};
-		let remainingPoints: number;
-		let levelStatPointsSpent = currentStats.levelStatPointsSpent || 0;
-		let availableLevelPoints = getAvailableLevelPoints(currentLevel, levelStatPointsSpent);
-
-		if (source === 'boost') {
 			const currentBoostPoints = currentStats.statBoostPoints || 0;
-			if (currentBoostPoints < points) {
-				throw new QuestError('Insufficient stat boost points', 409, 'INSUFFICIENT_POINTS');
+			const currentLevelSpent = currentStats.levelStatPointsSpent || 0;
+			const currentAvailableLevel = getAvailableLevelPoints(currentLevel, currentLevelSpent);
+
+			let fromLevel = 0;
+			let fromBoost = 0;
+
+			if (source === 'auto') {
+				if (currentAvailableLevel + currentBoostPoints < points) {
+					throw new QuestError('Insufficient stat points', 409, 'INSUFFICIENT_POINTS');
+				}
+				fromLevel = Math.min(currentAvailableLevel, points);
+				fromBoost = points - fromLevel;
+			} else if (source === 'boost') {
+				if (currentBoostPoints < points) {
+					throw new QuestError('Insufficient stat boost points', 409, 'INSUFFICIENT_POINTS');
+				}
+				fromBoost = points;
+			} else {
+				if (currentAvailableLevel < points) {
+					throw new QuestError('Insufficient level points', 409, 'INSUFFICIENT_POINTS');
+				}
+				fromLevel = points;
 			}
-			updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${points}`;
-			remainingPoints = currentBoostPoints - points;
-		} else {
-			if (availableLevelPoints < points) {
-				throw new QuestError('Insufficient level points', 409, 'INSUFFICIENT_POINTS');
+
+			const updateObj: Record<string, unknown> = {
+				[stat]: sql`${creatureStats[statKey]} + ${points}`,
+				updatedAt: formatSqliteTimestamp()
+			};
+			const wherePredicates = [
+				eq(creatureStats.id, currentStats.id),
+				lte(sql`${creatureStats[statKey]} + ${points}`, baseStatCap)
+			];
+
+			if (fromLevel > 0) {
+				updateObj.levelStatPointsSpent = sql`${creatureStats.levelStatPointsSpent} + ${fromLevel}`;
+				wherePredicates.push(
+					lte(sql`${creatureStats.levelStatPointsSpent} + ${fromLevel}`, totalLevelPointsEarned)
+				);
 			}
-			updateObj.levelStatPointsSpent = sql`${creatureStats.levelStatPointsSpent} + ${points}`;
-			levelStatPointsSpent += points;
-			availableLevelPoints -= points;
-			remainingPoints = availableLevelPoints;
-		}
+			if (fromBoost > 0) {
+				updateObj.statBoostPoints = sql`${creatureStats.statBoostPoints} - ${fromBoost}`;
+				wherePredicates.push(gte(creatureStats.statBoostPoints, fromBoost));
+			}
 
-		updateObj[stat] = sql`${creatureStats[statKey]} + ${points}`;
+			const [updated] = await tx
+				.update(creatureStats)
+				.set(updateObj)
+				.where(and(...wherePredicates))
+				.returning();
 
-		await tx
-			.update(creatureStats)
-			.set(updateObj)
-			.where(eq(creatureStats.id, currentStats.id));
+			if (!updated) {
+				throw new QuestError(
+					'Stat points changed concurrently; please refresh and try again',
+					409,
+					'CONCURRENT_MODIFICATION'
+				);
+			}
 
-		return {
-			success: true,
-			newStatValue: currentValue + points,
-			remainingPoints,
-			source,
-			levelStatPointsSpent,
-			availableLevelPoints
-		};
-	});
+			const nextBoostPoints = updated.statBoostPoints;
+			const nextLevelSpent = updated.levelStatPointsSpent;
+			const nextAvailableLevel = getAvailableLevelPoints(currentLevel, nextLevelSpent);
+			const totalAvailablePoints = nextAvailableLevel + nextBoostPoints;
+			const remainingPoints =
+				source === 'boost'
+					? nextBoostPoints
+					: source === 'level'
+						? nextAvailableLevel
+						: totalAvailablePoints;
+
+			return {
+				success: true,
+				newStatValue: updated[statKey] as number,
+				baseStatCap,
+				remainingPoints,
+				totalAvailablePoints,
+				statBoostPoints: nextBoostPoints,
+				source,
+				levelStatPointsSpent: nextLevelSpent,
+				availableLevelPoints: nextAvailableLevel
+			};
+		},
+		{ behavior: 'immediate' }
+	);
 }
 
 /**

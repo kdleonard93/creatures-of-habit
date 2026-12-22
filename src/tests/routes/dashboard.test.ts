@@ -3,8 +3,8 @@ import { load } from '../../routes/dashboard/+page.server';
 import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
-import { habitStreak, creatureStats } from '$lib/server/db/schema';
-import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
+import { habitStreak, creatureStats, habitCompletion, habitFrequency } from '$lib/server/db/schema';
+import { addDays, getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 
 /**
  * Representative tests for the dashboard page server load: session gating,
@@ -174,5 +174,51 @@ describe('dashboard/+page.server.ts', () => {
 		});
 
 		await expect(load(event as never)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('derives progressStats strictly from habits due or completed today and formats zoned dates', async () => {
+		const user = await seedUser(testDb.db, { emailVerified: true, timezone: 'America/Chicago' });
+		await seedCreature(testDb.db, user.id, { name: 'Sparky' });
+		const today = getDateOnlyInTimeZone(new Date(), 'America/Chicago');
+		const tomorrow = addDays(today, 1);
+
+		const doneDaily = await seedHabit(testDb.db, user.id, { title: 'Done Daily', startDate: '2026-01-01' });
+		await seedHabit(testDb.db, user.id, { title: 'Due Daily', startDate: '2026-01-01' });
+
+		// Weekly habit scheduled tomorrow (not due today) must be excluded from total.
+		const [weeklyFreq] = await testDb.db.insert(habitFrequency).values({ name: 'weekly' }).returning();
+		await seedHabit(testDb.db, user.id, {
+			title: 'Tomorrow Weekly',
+			startDate: tomorrow,
+			frequencyId: weeklyFreq.id
+		});
+
+		await testDb.db.insert(habitCompletion).values({
+			habitId: doneDaily.id,
+			userId: user.id,
+			completedAt: today,
+			experienceEarned: 10
+		});
+
+		const event = createRequestEvent({
+			url: '/dashboard',
+			user: {
+				id: user.id,
+				username: user.username,
+				email: user.email,
+				emailVerified: true,
+				timezone: 'America/Chicago'
+			}
+		});
+
+		const data = (await load(event as never)) as {
+			progressStats: { total: number; completed: number; percentage: number };
+			todayLabel: string;
+			memberSinceLabel: string;
+		};
+
+		expect(data.progressStats).toEqual({ total: 2, completed: 1, percentage: 50 });
+		expect(data.todayLabel.length).toBeGreaterThan(5);
+		expect(data.memberSinceLabel.length).toBeGreaterThan(4);
 	});
 });

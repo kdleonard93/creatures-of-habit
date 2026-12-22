@@ -15,8 +15,7 @@
     INITIAL_STAT_POINTS,
     STAT_MIN,
     STAT_MAX,
-    calculateStatCost,
-  } from "$lib/client/xp";
+  } from "$lib/shared/stats";
   import { toast } from "svelte-sonner";
 
   // State management with runes
@@ -571,9 +570,6 @@
             <div class="flex items-center justify-between rounded-xl border border-border/80 bg-surface/60 p-3">
               <div class="min-w-0 flex-shrink">
                 <span class="block text-sm font-semibold capitalize text-foreground">{stat}</span>
-                <span class="font-mono text-xs text-muted-foreground tabular-nums">
-                  Cost: {calculateStatCost(value)}
-                </span>
               </div>
               <div class="ml-2 flex flex-shrink-0 items-center gap-1.5">
                 <Button

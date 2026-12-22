@@ -25,21 +25,15 @@
 	} from '@lucide/svelte';
 	import XPBar from '$lib/components/character/XPBar.svelte';
 	import { goto, invalidateAll } from '$app/navigation';
-	import { toast } from 'svelte-sonner';
 	import DailyProgressSummary from '$lib/components/dashboard/DailyProgressSummary.svelte';
 	import HabitCard from '$lib/components/habits/HabitCard.svelte';
+	import { archiveHabitAction, completeHabitAction } from '$lib/client/habitActions';
 	import { sortHabitsForDisplay } from '$lib/utils/habitSorting';
 
 	const props = $props<{ data: PageData }>();
 
-	const formattedDate = $derived(
-		new Date().toLocaleDateString('en-US', {
-			weekday: 'long',
-			year: 'numeric',
-			month: 'long',
-			day: 'numeric'
-		})
-	);
+	const formattedDate = $derived(props.data.todayLabel);
+	const memberSinceLabel = $derived(props.data.memberSinceLabel);
 
 	const sortedHabits = $derived(
 		sortHabitsForDisplay<PageData['habits'][number]>(props.data.habits ?? [])
@@ -67,36 +61,8 @@
 	async function completeHabit(habitId: string) {
 		if (completingIds[habitId]) return;
 		completingIds = { ...completingIds, [habitId]: true };
-
 		try {
-			const response = await fetch(`/api/habits/${habitId}/complete`, {
-				method: 'POST'
-			});
-
-			if (!response.ok) {
-				let message = 'Failed to complete habit';
-				try {
-					const errBody = await response.json();
-					if (errBody && typeof errBody.error === 'string') {
-						message = errBody.error;
-					}
-				} catch {
-					// Keep fallback message when body is not JSON.
-				}
-				throw new Error(message);
-			}
-
-			const data = await response.json();
-
-			toast.success(`Gained ${data.experienceEarned} XP!`);
-			if (data.newLevel > data.previousLevel) {
-				toast.success(`Level up! Now level ${data.newLevel}`);
-			}
-
-			await invalidateAll();
-		} catch (error) {
-			console.error('Error completing habit:', error);
-			toast.error(error instanceof Error ? error.message : 'Failed to complete habit');
+			await completeHabitAction(habitId);
 		} finally {
 			const next = { ...completingIds };
 			delete next[habitId];
@@ -116,24 +82,18 @@
 		if (!pendingDelete || isDeleting) return;
 		const target = pendingDelete;
 		isDeleting = true;
-
 		try {
-			const response = await fetch(`/api/habits/${target.id}`, {
-				method: 'DELETE'
-			});
-
-			if (!response.ok) {
-				throw new Error('Failed to delete habit');
+			const ok = await archiveHabitAction(target.id, target.title);
+			if (ok) {
+				pendingDelete = null;
 			}
-
-			toast.success(`${target.title} moved to deleted habits`);
-			pendingDelete = null;
-			await invalidateAll();
-		} catch (error) {
-			toast.error(`Error deleting habit: ${error instanceof Error ? error.message : error}`);
 		} finally {
 			isDeleting = false;
 		}
+	}
+
+	function handleCountdownExpire() {
+		void invalidateAll();
 	}
 </script>
 
@@ -240,6 +200,7 @@
 							onEdit={editHabit}
 							onDelete={requestDeleteHabit}
 							onComplete={completeHabit}
+							onExpire={handleCountdownExpire}
 							completing={Boolean(completingIds[habit.id])}
 							showReminder={false}
 						/>
@@ -382,13 +343,13 @@
 						<div class="flex items-center justify-between gap-4 py-2.5">
 							<dt class="text-muted-foreground">Member since</dt>
 							<dd class="font-mono text-xs font-medium text-foreground tabular-nums">
-								{new Date(props.data.user.createdAt).toLocaleDateString()}
+								{memberSinceLabel}
 							</dd>
 						</div>
 					</dl>
 
 					<Button
-						href="/settings/password"
+						href="/settings#password"
 						variant="outline"
 						size="sm"
 						class="flex w-full items-center justify-center gap-2"

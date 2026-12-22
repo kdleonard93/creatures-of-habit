@@ -80,14 +80,21 @@ describe('Notification Service (real DB)', () => {
 			});
 		});
 
-		it('uses permissive default preferences when no user_preferences row exists', async () => {
+		it('uses canonical opt-in defaults when no user_preferences row exists', async () => {
 			const user = await seedUser(testDb.db, { email: 'defaults@example.com' });
 
+			// Email and push are opt-in by default; in-app notifications default on.
 			const reminderResult = await sendNotification(user.id, 'email', 'Test', 'Test', 'reminder');
-			expect(reminderResult.sent).toBe(true);
+			expect(reminderResult.sent).toBe(false);
+			expect(reminderResult.reason).toBe('Notification disabled by user preferences');
 
 			const emailResult = await sendNotification(user.id, 'email', 'Test', 'Test');
-			expect(emailResult.sent).toBe(true);
+			expect(emailResult.sent).toBe(false);
+			expect(emailResult.reason).toBe('Notification disabled by user preferences');
+
+			const pushResult = await sendNotification(user.id, 'push', 'Test', 'Test');
+			expect(pushResult.sent).toBe(false);
+			expect(pushResult.reason).toBe('Notification disabled by user preferences');
 
 			const inAppResult = await sendNotification(user.id, 'in-app', 'Test', 'Test');
 			expect(inAppResult.sent).toBe(true);
@@ -111,6 +118,13 @@ describe('Notification Service (real DB)', () => {
 
 		it('escapes HTML in the message and sanitizes the subject', async () => {
 			const user = await seedUser(testDb.db, { email: 'escape@example.com' });
+			await testDb.db.insert(userPreferences).values({
+				userId: user.id,
+				emailNotifications: 1,
+				pushNotifications: 0,
+				inAppNotifications: 1,
+				reminderNotifications: 1
+			});
 
 			const received: Array<EmailOptions> = [];
 			const provider = {

@@ -9,19 +9,19 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
 	import { getSvg } from '$lib/utils/icons';
-	import { STAT_MAX } from '$lib/shared/stats';
+	import { getBaseStatCap } from '$lib/shared/stats';
 	import type { CreatureStats } from '$lib/types';
 
 	interface UserStatsWithPoints extends CreatureStats {
 		statBoostPoints: number;
 		baseStats?: CreatureStats;
 		level?: number;
+		baseStatCap?: number;
 		levelStatPointsEarned?: number;
 		levelStatPointsSpent?: number;
 		availableLevelPoints?: number;
+		totalAvailablePoints?: number;
 	}
-
-	type StatPointSource = 'boost' | 'level';
 
 	const strengthIcon = getSvg('muscle-up');
 	const dexterityIcon = getSvg('bullseye');
@@ -79,12 +79,12 @@
 
 	const statBoostPoints = $derived(stats.statBoostPoints ?? 0);
 	const availableLevelPoints = $derived(stats.availableLevelPoints ?? 0);
-	const levelStatPointsEarned = $derived(stats.levelStatPointsEarned ?? 0);
 	const creatureLevel = $derived(stats.level ?? 1);
-	const showLevelPool = $derived(levelStatPointsEarned > 0);
-	const hasSpendablePoints = $derived(
-		statBoostPoints > 0 || (showLevelPool && availableLevelPoints > 0)
+	const baseStatCap = $derived(stats.baseStatCap ?? getBaseStatCap(creatureLevel));
+	const totalAvailablePoints = $derived(
+		stats.totalAvailablePoints ?? statBoostPoints + availableLevelPoints
 	);
+	const hasSpendablePoints = $derived(totalAvailablePoints > 0);
 
 	const baseStats = $derived(stats.baseStats ?? (stats as CreatureStats));
 
@@ -93,10 +93,19 @@
 	}
 
 	function atCap(key: string): boolean {
-		return baseValue(key) >= STAT_MAX;
+		return baseValue(key) >= baseStatCap;
 	}
 
-	async function spend(stat: string, source: StatPointSource) {
+	const allStatsAtCap = $derived(statInfo.every((stat) => atCap(stat.key)));
+
+	const poolBreakdown = $derived.by(() => {
+		const parts: string[] = [];
+		if (statBoostPoints > 0) parts.push(`${statBoostPoints} from quests`);
+		if (availableLevelPoints > 0) parts.push(`${availableLevelPoints} from leveling`);
+		return parts.join(', ');
+	});
+
+	async function spend(stat: string) {
 		if (isUpdating) return;
 
 		isUpdating = true;
@@ -108,7 +117,7 @@
 				headers: {
 					'Content-Type': 'application/json'
 				},
-				body: JSON.stringify({ stat, points: 1, source })
+				body: JSON.stringify({ stat, points: 1, source: 'auto' })
 			});
 
 			if (!response.ok) {
@@ -120,6 +129,9 @@
 					}
 				} catch {
 					// Keep the default message when the body is not JSON.
+				}
+				if (response.status === 409) {
+					await onBoosted?.();
 				}
 				throw new Error(message);
 			}
@@ -135,16 +147,19 @@
 
 <Card class="w-full">
 	<CardHeader class="border-b border-border/70 pb-4">
-		<CardTitle class="text-lg">Stat Boost Points</CardTitle>
-		<CardDescription>Spend points to permanently increase your creature's stats</CardDescription>
-		<div class="flex flex-wrap gap-1.5 pt-2">
-			<Badge variant="default" class="font-mono">Quest boost points: {statBoostPoints}</Badge>
-			{#if showLevelPool}
-				<Badge variant="accent" class="font-mono">
-					Level points (level {creatureLevel}): {availableLevelPoints}
-				</Badge>
-			{/if}
+		<CardTitle class="text-lg">Stat Points</CardTitle>
+		<CardDescription>
+			Spend points earned from quests and leveling to permanently raise base stats
+		</CardDescription>
+		<div class="flex flex-wrap items-center gap-1.5 pt-2">
+			<Badge variant="default" class="font-mono">Stat points: {totalAvailablePoints}</Badge>
+			<Badge variant="secondary" class="font-mono">
+				Base cap: {baseStatCap} (Lvl {creatureLevel})
+			</Badge>
 		</div>
+		{#if poolBreakdown}
+			<p class="pt-1 text-xs text-muted-foreground">{poolBreakdown}</p>
+		{/if}
 	</CardHeader>
 
 	<CardContent class="space-y-3 pt-4">
@@ -157,9 +172,21 @@
 			</div>
 		{/if}
 
+		{#if hasSpendablePoints && allStatsAtCap}
+			<div
+				role="status"
+				class="rounded-lg border border-border bg-surface/60 px-3 py-2.5 text-xs text-muted-foreground"
+			>
+				All base stats are at your Level {creatureLevel} cap ({baseStatCap}). Level up to raise your
+				cap.
+			</div>
+		{/if}
+
 		{#if hasSpendablePoints}
 			<div class="space-y-2">
 				{#each statInfo as stat}
+					{@const base = baseValue(stat.key)}
+					{@const effective = stats[stat.key as keyof CreatureStats]}
 					<div
 						class="flex items-center justify-between gap-2 rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
 					>
@@ -167,34 +194,24 @@
 							<div class="shrink-0 text-primary [&>svg]:h-5 [&>svg]:w-5">{@html stat.icon}</div>
 							<div class="min-w-0">
 								<div class="truncate text-sm font-semibold text-foreground">{stat.name}</div>
-								<div class="truncate text-xs text-muted-foreground">{stat.description}</div>
+								<div class="truncate text-xs text-muted-foreground">
+									Base {base}/{baseStatCap}
+								</div>
 							</div>
 						</div>
 						<div class="flex shrink-0 items-center gap-1.5">
 							<Badge variant="secondary" class="font-mono tabular-nums">
-								{stats[stat.key as keyof CreatureStats]}
+								{effective}
 							</Badge>
 							<Button
 								size="sm"
 								class="h-8 px-2.5 font-mono text-xs"
-								onclick={() => spend(stat.key, 'boost')}
-								disabled={isUpdating || statBoostPoints <= 0 || atCap(stat.key)}
-								aria-label={`Spend a quest boost point on ${stat.name}`}
+								onclick={() => spend(stat.key)}
+								disabled={isUpdating || totalAvailablePoints <= 0 || atCap(stat.key)}
+								aria-label={`Spend a stat point on ${stat.name}`}
 							>
 								+1
 							</Button>
-							{#if showLevelPool}
-								<Button
-									size="sm"
-									variant="outline"
-									class="h-8 px-2 font-mono text-xs"
-									onclick={() => spend(stat.key, 'level')}
-									disabled={isUpdating || availableLevelPoints <= 0 || atCap(stat.key)}
-									aria-label={`Spend a level point on ${stat.name}`}
-								>
-									+1 L
-								</Button>
-							{/if}
 						</div>
 					</div>
 				{/each}

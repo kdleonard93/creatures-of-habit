@@ -1,4 +1,4 @@
-import { relations, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { integer, sqliteTable, text, index, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { CreatureClass, CreatureRace } from '../../types';
 
@@ -118,6 +118,10 @@ export const habit = sqliteTable('habit', {
     endDate: text('end_date'), 
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
     updatedAt: text('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        userArchivedIdx: index('idx_habit_user_archived').on(table.userId, table.isArchived),
+    };
 });
 
 // Habit completion tracking
@@ -139,7 +143,11 @@ export const habitCompletion = sqliteTable('habit_completion', {
         uniqueHabitCompletionDay: unique('unique_habit_completion_day').on(
             table.habitId,
             table.completedAt
-        )
+        ),
+        userCompletedAtIdx: index('idx_habit_completion_user_date').on(
+            table.userId,
+            table.completedAt
+        ),
     };
 });
 
@@ -250,7 +258,6 @@ export const questAnswers = sqliteTable('quest_answers', {
     answeredAt: text('answered_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
-        questAnswerIdx: index('idx_quest_answers_instance').on(table.questInstanceId),
         uniqueQuestionAnswer: unique('unique_question_answer').on(table.questInstanceId, table.questionId),
     };
 });
@@ -261,6 +268,11 @@ export const session = sqliteTable('session', {
         .notNull()
         .references(() => user.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
+}, (table) => {
+    return {
+        userIdx: index('idx_session_user').on(table.userId),
+        expiresIdx: index('idx_session_expires').on(table.expiresAt),
+    };
 });
 
 export const passwordResetToken = sqliteTable('password_reset_token', {
@@ -269,6 +281,11 @@ export const passwordResetToken = sqliteTable('password_reset_token', {
         .notNull()
         .references(() => user.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull()
+}, (table) => {
+    return {
+        userIdx: index('idx_password_reset_user').on(table.userId),
+        expiresIdx: index('idx_password_reset_expires').on(table.expiresAt),
+    };
 });
 
 export const emailVerificationToken = sqliteTable('email_verification_token', {
@@ -278,14 +295,11 @@ export const emailVerificationToken = sqliteTable('email_verification_token', {
         .references(() => user.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at', { mode: 'timestamp' }).notNull(),
     email: text('email').notNull()
-});
-
-export const key = sqliteTable('user_key', {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    hashedPassword: text('hashed_password')
+}, (table) => {
+    return {
+        userIdx: index('idx_email_verification_user').on(table.userId),
+        expiresIdx: index('idx_email_verification_expires').on(table.expiresAt),
+    };
 });
 
 export const userPreferences = sqliteTable('user_preferences', {
@@ -318,31 +332,9 @@ export const contacts = sqliteTable('contacts', {
     status: text('status').notNull().default('new'), // 'new' | 'reviewed' | 'spam'
     flagged: integer('flagged', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
-});
-
-// Daily habit tracker for progress bar
-export const dailyHabitTracker = sqliteTable('daily_habit_tracker', {
-    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
-    userId: text('user_id')
-        .notNull()
-        .references(() => user.id, { onDelete: 'cascade' }),
-    habitId: text('habit_id')
-        .notNull()
-        .references(() => habit.id, { onDelete: 'cascade' }),
-    date: text('date').notNull(), // YYYY-MM-DD format
-    completed: integer('completed', { mode: 'boolean' }).notNull().default(false),
-    createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
-    updatedAt: text('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
-        userDateIdx: index('idx_daily_tracker_user_date').on(table.userId, table.date),
-        habitIdx: index('idx_daily_tracker_habit').on(table.habitId),
-        dateIdx: index('idx_daily_tracker_date').on(table.date),
-        uniqueUserHabitDate: unique('unique_user_habit_date').on(
-            table.userId,
-            table.habitId,
-            table.date
-        ),
+        createdAtIdx: index('idx_contacts_created_at').on(table.createdAt),
     };
 });
 
@@ -376,10 +368,12 @@ export const notification = sqliteTable('notification', {
     title: text('title').notNull(),
     body: text('body').notNull(),
     readAt: text('read_at'),
+    dismissedAt: text('dismissed_at'),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
         userReadIdx: index('idx_notification_user_read').on(table.userId, table.readAt),
+        userDismissedIdx: index('idx_notification_user_dismissed').on(table.userId, table.dismissedAt),
         userTypeCreatedIdx: index('idx_notification_user_type_created').on(
             table.userId,
             table.type,
@@ -391,7 +385,3 @@ export const notification = sqliteTable('notification', {
 // Type inference helpers
 export type User = typeof user.$inferSelect;
 export type Session = typeof session.$inferSelect;
-export type UserPreferences = typeof userPreferences.$inferSelect;
-export type DailyHabitTracker = typeof dailyHabitTracker.$inferSelect;
-export type UserWaitlist = typeof userWaitlist.$inferSelect;
-export type NotificationRecord = typeof notification.$inferSelect;

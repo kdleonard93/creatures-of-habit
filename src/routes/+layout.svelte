@@ -5,15 +5,15 @@
 	import { Toaster } from 'svelte-sonner';
 	import type { Snippet } from 'svelte';
 	import type { LayoutData } from './$types';
-	import { browser } from '$app/environment';
+	import { browser, dev } from '$app/environment';
+	import { invalidateAll } from '$app/navigation';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
-	import { syncBrowserTimeZone } from '$lib/client/timezone';
+	import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 	import { notificationManager } from '$lib/notifications/NotificationManager';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
-	let timezoneSyncAttempted = false;
 	let themeInitialized = false;
 	let restoredForUserId: string | null = null;
 	let restoredHabitStateKey: string | null = null;
@@ -30,25 +30,30 @@
 	});
 
 	$effect(() => {
-		// Sync the browser's IANA time zone to the server once so scheduling,
-		// daily quests, and the daily tracker use the user's local day.
-		// Pages like /quests await the same shared promise before loading. See C-3.
-		if (!browser || timezoneSyncAttempted) return;
+		// Sync the browser's IANA time zone to the server whenever the signed-in user's
+		// stored zone differs (and reset state on sign-out so a different account syncs cleanly).
+		if (!browser) return;
 
 		const user = data.user;
-		if (!user) return;
+		if (!user) {
+			resetTimeZoneSyncState();
+			return;
+		}
 
-		timezoneSyncAttempted = true;
-		void syncBrowserTimeZone(user.timezone);
+		void syncBrowserTimeZone(user.timezone, fetch, user.id).then((updated) => {
+			if (updated) {
+				void invalidateAll();
+			}
+		});
 	});
 
 	$effect(() => {
 		if (!browser) return;
 
 		const user = data.user;
-		if (!user) {
+		if (!user || !user.emailVerified) {
 			// Cancel pending reminder timers and clear displayed notifications on sign-out
-			// (SPA logout via use:enhance keeps the NotificationManager singleton alive).
+			// or while an account awaits email verification.
 			if (restoredForUserId !== null) {
 				notificationManager.clearAllNotifications();
 				notificationManager.setPreferences(null);
@@ -98,3 +103,9 @@
 </div>
 
 <Toaster richColors closeButton position="top-center" theme={$theme.mode} />
+
+{#if dev && data.user}
+	{#await import('$lib/components/dev/DevDebugToolbar.svelte') then { default: DevDebugToolbar }}
+		<DevDebugToolbar />
+	{/await}
+{/if}

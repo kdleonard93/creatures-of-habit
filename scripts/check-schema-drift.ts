@@ -18,16 +18,33 @@ const EXPECTED: Record<string, string[]> = {
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
 	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
-	notification: ['user_id', 'type', 'habit_id', 'dedupe_key', 'title', 'body', 'read_at']
+	notification: [
+		'user_id',
+		'type',
+		'habit_id',
+		'dedupe_key',
+		'title',
+		'body',
+		'read_at',
+		'dismissed_at'
+	]
 };
 
 const REQUIRED_INDEXES = [
 	'unique_habit_completion_day',
+	'idx_habit_user_archived',
+	'idx_habit_completion_user_date',
+	'idx_session_user',
+	'idx_session_expires',
+	'idx_password_reset_user',
+	'idx_password_reset_expires',
+	'idx_email_verification_user',
+	'idx_email_verification_expires',
+	'idx_contacts_created_at',
 	'unique_user_quest_date',
 	'notification_dedupe_key_unique',
 	'idx_notification_user_read',
-	'idx_daily_tracker_user_date',
-	'unique_user_habit_date',
+	'idx_notification_user_dismissed',
 	'unique_creature_user',
 	'unique_creature_equipment_slot',
 	'unique_habit_category_user_name',
@@ -37,8 +54,11 @@ const REQUIRED_INDEXES = [
 
 const REDUNDANT_INDEXES = [
 	'idx_daily_tracker_user_habit_date',
-	'idx_quest_questions_instance'
+	'idx_quest_questions_instance',
+	'idx_quest_answers_instance'
 ];
+
+const REMOVED_TABLES = ['daily_habit_tracker', 'user_key'];
 
 const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
@@ -105,6 +125,16 @@ async function main() {
 			}
 		}
 
+		for (const tableName of REMOVED_TABLES) {
+			const tbl = await client.execute(
+				`SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${tableName}'`
+			);
+			if (tbl.rows.length > 0) {
+				drift = true;
+				console.log(`${tableName}: LEGACY TABLE STILL PRESENT (should be dropped)`);
+			}
+		}
+
 		for (const check of DUPLICATE_CHECKS) {
 			const dupes = await client.execute(check.sql);
 			if (dupes.rows.length > 0) drift = true;
@@ -157,6 +187,9 @@ async function main() {
 		}
 
 		console.log(drift ? '\nDRIFT DETECTED' : '\nNo drift');
+		if (drift) {
+			process.exitCode = 1;
+		}
 	} finally {
 		client.close();
 	}

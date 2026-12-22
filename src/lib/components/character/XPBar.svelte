@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Progress } from '$lib/components/ui/progress';
-	import { getLevelProgress } from '$lib/client/xp/calculations';
+	import { getLevelProgress } from '$lib/shared/xp/calculations';
 
 	const props = $props<{ experience: number }>();
 

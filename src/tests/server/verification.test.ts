@@ -17,11 +17,12 @@ describe('getVerificationGate', () => {
 			'/character/details',
 			'/settings',
 			'/settings/password',
-			'/notifications',
 			'/admin'
 		]) {
 			expect(getVerificationGate(path, false)).toBe('redirect');
 		}
+		// Prefix matching must respect path-segment boundaries.
+		expect(getVerificationGate('/dashboard-preview', false)).toBe('allow');
 	});
 
 	it('protects app APIs with a 403 for unverified users', () => {
@@ -44,7 +45,8 @@ describe('getVerificationGate', () => {
 			'/verify-email-pending',
 			'/logout',
 			'/api/resend-verification',
-			'/api/check-verification-status'
+			'/api/check-verification-status',
+			'/api/user/timezone'
 		]) {
 			expect(getVerificationGate(path, false)).toBe('allow');
 		}

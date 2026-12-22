@@ -20,6 +20,10 @@
 	} from '@lucide/svelte';
 </script>
 
+<svelte:head>
+	<title>How to Play | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-10">
 	<!-- Hero Section -->
 	<div class="mx-auto max-w-2xl space-y-4 text-center">
@@ -105,7 +109,7 @@
 						Earning XP
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP). Maintain streaks to earn bonus XP—gain +5% per consecutive day, up to a maximum 50% bonus at 10+ days!
+						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP). Maintain streaks to earn bonus XP: gain +5% per consecutive scheduled occurrence, up to a maximum 50% bonus at 10+ streak steps!
 					</p>
 					<div class="bg-muted/50 p-3 rounded-lg">
 						<div class="flex justify-between text-sm mb-1">
@@ -133,7 +137,7 @@
 						Leveling Up
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Your creature levels up as you accumulate XP. Level 2 requires 25 XP, Level 5 needs 303 XP, and the 25 × (level − 1)<sup>1.8</sup> curve keeps each milestone feeling meaningful. Level ups showcase your mastery while stat growth comes from the stat boost points you earn through quests.
+						Your creature levels up as you accumulate XP. Level 2 requires 25 XP, Level 5 needs 303 XP, and the 25 x (level - 1)<sup>1.8</sup> curve keeps each milestone meaningful. Every level raises your base stat cap by +1 (15 + level), and every 5 levels grants +1 allocatable Level Stat Point.
 					</p>
 				</div>
 				<div class="space-y-2">
@@ -142,14 +146,14 @@
 						Stat Boost Points
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Earn 1 stat boost point every time you answer at least 3 of the 5 quest questions correctly, and grab a bonus point when your creature passes all five stat checks (max 2 per quest). Spend these points to permanently increase any of your creature's six core stats, making future quests and challenges easier to overcome.
+						Earn 1 stat boost point every time you answer at least 3 of the 5 quest questions correctly, and grab a bonus point when your creature passes all five stat checks (max 2 per quest, up to 20 banked). Spend quest and level points together to raise any base stat up to your current level cap (15 + level).
 					</p>
 				</div>
 				<div class="flex items-center gap-2 bg-primary/10 p-3 rounded-lg">
 					<Award class="h-5 w-5 text-primary" />
 					<div>
 						<p class="font-medium text-sm">Streak Mastery</p>
-						<p class="text-xs text-muted-foreground">Maintain a 10+ day streak for max XP bonus</p>
+						<p class="text-xs text-muted-foreground">Maintain a 10+ occurrence streak for max XP bonus</p>
 					</div>
 				</div>
 			</CardContent>
@@ -184,7 +188,7 @@
 						Races & Classes
 					</h3>
 					<p class="text-sm text-muted-foreground">
-						Choose from 4 races (Human, Orc, Elf, Dwarf) and 8 classes (Warrior, Wizard, Brawler, Cleric, Assassin, Archer, Alchemist, Engineer). Each provides unique stat bonuses and abilities to enhance your journey.
+						Choose from 4 races (Human, Orc, Elf, Dwarf) and 8 classes (Warrior, Wizard, Brawler, Cleric, Assassin, Archer, Alchemist, Engineer). Each provides unique stat bonuses and lore flavor to shape your companion's strengths.
 					</p>
 					<div class="grid grid-cols-2 gap-2">
 						<div class="bg-muted p-2 rounded text-center text-sm">Orc Warrior</div>
@@ -326,7 +330,7 @@
 						</li>
 						<li class="flex items-start gap-2">
 							<CheckCircle class="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
-							Maintain streaks for bonus XP—reach 10+ days for maximum 50% XP boost
+							Maintain streaks for bonus XP: reach 10+ consecutive scheduled occurrences for the maximum 50% XP boost
 						</li>
 						<li class="flex items-start gap-2">
 							<CheckCircle class="h-4 w-4 text-success mt-0.5 flex-shrink-0" />
@@ -363,13 +367,13 @@
 				Transform your daily routine into an epic adventure. Build lasting habits, level up your creature companion, and become the hero of your own story. Every habit completed is a step towards a better you!
 			</p>
 			<div class="flex flex-col sm:flex-row gap-4 justify-center">
-				<Button size="lg" href="/dashboard" class="flex items-center gap-2">
+				<Button size="lg" href="/signup" class="flex items-center gap-2">
 					<Calendar class="h-4 w-4" />
-					Go to Dashboard
+					Create Your Account
 					<ArrowRight class="h-4 w-4" />
 				</Button>
-				<Button size="lg" variant="outline" href="/habits/new">
-					Create Your First Habit
+				<Button size="lg" variant="outline" href="/dashboard">
+					Go to Dashboard
 				</Button>
 			</div>
 		</CardContent>

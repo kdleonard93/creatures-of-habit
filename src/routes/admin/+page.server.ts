@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import { contacts, userWaitlist } from '$lib/server/db/schema';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
@@ -37,7 +37,14 @@ export const load: PageServerLoad = async ({ locals }) => {
 	}
 
 	const [contactRows, waitlistRows] = await Promise.all([
-		db.select().from(contacts).orderBy(desc(contacts.createdAt)).limit(ADMIN_LIST_LIMIT),
+		db
+			.select()
+			.from(contacts)
+			.orderBy(
+				sql`CASE WHEN ${contacts.status} = 'new' THEN 0 ELSE 1 END`,
+				desc(contacts.createdAt)
+			)
+			.limit(ADMIN_LIST_LIMIT),
 		db
 			.select()
 			.from(userWaitlist)

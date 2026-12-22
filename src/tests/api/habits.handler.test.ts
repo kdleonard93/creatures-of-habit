@@ -6,7 +6,7 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
-import { habitStreak, creature, dailyHabitTracker, habit, habitCategory, habitCompletion } from '$lib/server/db/schema';
+import { habitStreak, creature, habit, habitCategory, habitCompletion } from '$lib/server/db/schema';
 import { toDateOnly, addDays, getWeekday } from '$lib/shared/streaks/schedule';
 import { eq } from 'drizzle-orm';
 
@@ -236,7 +236,7 @@ describe('habits API handlers (real)', () => {
 		expect((await response.json()).error).toBe('Invalid JSON body');
 	});
 
-	it('completing a habit awards XP, increments the streak, and marks the tracker', async () => {
+	it('completing a habit awards XP, increments the streak, and records completion', async () => {
 		const created = await POST(
 			createRequestEvent({
 				method: 'POST',
@@ -273,12 +273,51 @@ describe('habits API handlers (real)', () => {
 			.where(eq(habitStreak.habitId, createdHabit.id));
 		expect(streak.currentStreak).toBe(1);
 
-		const tracker = await testDb.db
+		const completions = await testDb.db
 			.select()
-			.from(dailyHabitTracker)
-			.where(eq(dailyHabitTracker.habitId, createdHabit.id));
-		expect(tracker).toHaveLength(1);
-		expect(tracker[0].completed).toBe(true);
+			.from(habitCompletion)
+			.where(eq(habitCompletion.habitId, createdHabit.id));
+		expect(completions).toHaveLength(1);
+	});
+
+	it('rejects endDate before startDate and deduplicates/sorts customFrequency days', async () => {
+		const badDates = await POST(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/habits',
+				user,
+				body: {
+					title: 'Invalid range',
+					difficulty: 'easy',
+					frequency: 'daily',
+					startDate: '2026-05-10',
+					endDate: '2026-05-01'
+				}
+			})
+		);
+		expect(badDates.status).toBe(400);
+		expect((await badDates.json()).error).toMatch(/end date/i);
+
+		const customRes = await POST(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/habits',
+				user,
+				body: {
+					title: 'Sorted custom',
+					difficulty: 'medium',
+					frequency: 'custom',
+					startDate: '2026-05-01',
+					customFrequency: { days: [5, 1, 1, 3, 5] }
+				}
+			})
+		);
+		expect(customRes.status).toBe(200);
+
+		const listRes = await GET(createRequestEvent({ method: 'GET', url: '/api/habits', user }));
+		const listBody = await listRes.json();
+		const created = listBody.habits.find((h: { title: string }) => h.title === 'Sorted custom');
+		expect(created.customFrequency).toEqual([1, 3, 5]);
 	});
 
 	it('completing the same habit twice in a day is rejected', async () => {

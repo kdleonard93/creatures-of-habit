@@ -1,14 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature } from '../db/fixtures';
-import { answerQuestion } from '$lib/server/services/questService';
+import { answerQuestion, getDailyQuest } from '$lib/server/services/questService';
 import {
 	questInstances,
 	questQuestions,
 	questTemplates,
 	questAnswers,
 	creature,
-	creatureStats
+	creatureStats,
+	creatureEquipment
 } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -18,7 +19,8 @@ import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
  *
  * `answerQuestion` takes an injectable random function, so these tests drive
  * the roll directly and assert the pass/fail outcome without relying on
- * `Math.random`. Stat 12 vs threshold 10 gives a chance of 12/22 ~ 0.545.
+ * `Math.random`. For a human warrior with base strength 12, effective strength
+ * is 14 (12 + 1 race + 1 class), giving 50% + (14 - 10) * 5% = 70% vs threshold 10.
  */
 describe('questService answerQuestion stat checks (deterministic)', () => {
 	let testDb: TestDb;
@@ -129,7 +131,7 @@ describe('questService answerQuestion stat checks (deterministic)', () => {
 			questions[0].id,
 			'A',
 			owner.id,
-			() => 0.7
+			() => 0.75
 		);
 		// The choice was still correct; only the stat check failed.
 		expect(result.correct).toBe(true);
@@ -221,5 +223,65 @@ describe('questService answerQuestion stat checks (deterministic)', () => {
 			.from(creatureStats)
 			.where(eq(creatureStats.creatureId, creatureRow.id));
 		expect(statsRow.statBoostPoints).toBe(20);
+	});
+
+	it('rolls stat checks using effective stats (race, class, and equipped gear only)', async () => {
+		const created = await seedQuest(0, 10);
+		// Human (+1 str) + Warrior (+1 str) + equipped common-sword (+1 str) = effective 13.
+		// Unequipped common-mace (+1 str) must be ignored.
+		await testDb.db.insert(creatureEquipment).values([
+			{ creatureId: created.id, slot: 'weapon', itemId: 'common-sword', equipped: 1 },
+			{ creatureId: created.id, slot: 'weapon', itemId: 'common-mace', equipped: 0 }
+		]);
+		// Against threshold 14: base 10 would be 30%, effective 13 is 45%, effective 14 would be 50%.
+		questions = await seedQuestions(questId, { difficultyThreshold: 14 });
+
+		// Roll 0.40 passes under effective 13 (45%), proving race/class/gear bonuses apply.
+		await answerQuestion(questId, questions[0].id, 'A', owner.id, () => 0.4);
+		// Roll 0.48 fails under effective 13 (45%), proving unequipped gear is ignored.
+		await answerQuestion(questId, questions[1].id, 'A', owner.id, () => 0.48);
+
+		const answers = await testDb.db
+			.select()
+			.from(questAnswers)
+			.where(eq(questAnswers.questInstanceId, questId));
+		expect(answers.find((a) => a.questionId === questions[0].id)?.passedStatCheck).toBe(true);
+		expect(answers.find((a) => a.questionId === questions[1].id)?.passedStatCheck).toBe(false);
+	});
+
+	it('anchors generated question difficultyThreshold to template difficulty rather than player stats', async () => {
+		const created = await seedCreature(testDb.db, owner.id);
+		await testDb.db.insert(creatureStats).values({
+			creatureId: created.id,
+			strength: 8,
+			dexterity: 8,
+			constitution: 8,
+			intelligence: 8,
+			wisdom: 8,
+			charisma: 8,
+			statBoostPoints: 0
+		});
+		await testDb.db.insert(questTemplates).values({
+			title: 'Dragon Peak',
+			description: 'A hard mountain climb',
+			setting: 'mountain',
+			difficulty: 'hard'
+		});
+
+		const generated = await getDailyQuest(owner.id, {
+			timeZone: 'UTC',
+			aiOptions: { config: { apiKey: '' } }
+		});
+		const generatedQuestions = await testDb.db
+			.select()
+			.from(questQuestions)
+			.where(eq(questQuestions.questInstanceId, generated.id));
+
+		expect(generatedQuestions).toHaveLength(5);
+		// Hard base threshold is 18 (+/-2 -> 16..20), independent of the player's 8 base stats.
+		for (const q of generatedQuestions) {
+			expect(q.difficultyThreshold).toBeGreaterThanOrEqual(16);
+			expect(q.difficultyThreshold).toBeLessThanOrEqual(20);
+		}
 	});
 });

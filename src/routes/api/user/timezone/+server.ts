@@ -4,7 +4,7 @@ import { db } from '$lib/server/db';
 import { user } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { logger } from '$lib/utils/logger';
-import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
 
 /**
@@ -12,12 +12,12 @@ import { captureServerException } from '$lib/server/observability';
  * the user's local day while storage stays UTC. See C-3.
  */
 export const POST: RequestHandler = async (event) => {
-	await rateLimit(event, RateLimitPresets.API);
-
 	const session = await event.locals.auth();
 	if (!session?.user) {
 		return json({ error: 'Unauthorized' }, { status: 401 });
 	}
+
+	await rateLimit(event, RateLimitPresets.API, perUserKey('timezone'));
 
 	let body: unknown;
 	try {

@@ -22,12 +22,12 @@
 		{
 			question: 'How do I earn and spend stat points?',
 			answer:
-				'You can spend Stat Boost Points earned from quests and Level Points earned every 5 creature levels (levels 5, 10, 15, and so on) from the Quests page. Each base stat caps at 15 before racial and class bonuses.'
+				'You can spend Stat Boost Points earned from quests and Level Points earned every 5 creature levels (levels 5, 10, 15, and so on) from the Quests page. Base stats cap at 15 during character creation, and each level raises every base stat cap by +1 (15 + level) before racial, class, and gear bonuses.'
 		},
 		{
 			question: 'Does the app use my local timezone?',
 			answer:
-				'Yes. Your browser timezone is synced automatically when you sign in so habit schedules, streaks, and daily progress reset at your local midnight.'
+				'Yes. Your browser timezone is synced automatically when you sign in so habit schedules, streaks, daily progress, daily quests, and companion nudges all follow your local day.'
 		},
 		{
 			question: 'How can I contact support or request account deletion?',

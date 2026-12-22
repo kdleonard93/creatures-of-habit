@@ -1,4 +1,4 @@
-import { runDailyTrackerCleanup } from './cleanup';
+import { building } from '$app/environment';
 import { runAuthCleanup } from './authCleanup';
 import { runHabitNudgesTask } from './habitNudges';
 import { logger } from '$lib/utils/logger';
@@ -84,6 +84,7 @@ export class TaskScheduler {
 			const interval = setInterval(() => {
 				void this.executeTask(task);
 			}, task.interval);
+			interval.unref?.();
 
 			this.intervals.push(interval);
 		}
@@ -124,20 +125,14 @@ export class TaskScheduler {
 export const taskScheduler = new TaskScheduler();
 
 // Register default tasks
-// Daily cleanup (every 24 hours)
-taskScheduler.registerTask(
-	'daily-tracker-cleanup',
-	() => runDailyTrackerCleanup(30),
-	24 * 60 * 60 * 1000
-);
-
 // Daily auth cleanup (expired sessions, password reset tokens, verification tokens)
 taskScheduler.registerTask(
 	'auth-cleanup',
 	async () => {
 		await runAuthCleanup();
 	},
-	24 * 60 * 60 * 1000
+	24 * 60 * 60 * 1000,
+	{ runOnStart: true }
 );
 
 // Hourly AI habit nudges for users whose local hour matches HABIT_NUDGE_HOUR
@@ -157,7 +152,7 @@ taskScheduler.registerTask(
  */
 export function initializeScheduler(): void {
 	// Never start background intervals during builds or unit tests.
-	if (process.env.VITEST) {
+	if (building || process.env.VITEST) {
 		return;
 	}
 	// Explicit opt-out (for example staging builds running under NODE_ENV=production).
@@ -168,6 +163,9 @@ export function initializeScheduler(): void {
 	// Only start the scheduler in production or when explicitly enabled
 	if (process.env.NODE_ENV === 'production' || process.env.ENABLE_SCHEDULER === 'true') {
 		taskScheduler.start();
+		process.once('sveltekit:shutdown', () => {
+			taskScheduler.stop();
+		});
 		logger.info('Task scheduler initialized');
 	} else {
 		logger.info('Task scheduler not started (not in production)');

@@ -56,12 +56,31 @@ function baseProperties(): Record<string, unknown> {
 	};
 }
 
+const REDACTED_TOKEN_ROUTE_PREFIXES = ['/reset-password/', '/verify-email/'];
+
+/** Redact credential-bearing path segments before writing to logs or telemetry. */
+export function sanitizePathname(pathname: string, routeId?: string | null): string {
+	if (routeId === '/reset-password/[token]') {
+		return '/reset-password/[redacted]';
+	}
+	if (routeId === '/verify-email/[token]') {
+		return '/verify-email/[redacted]';
+	}
+	for (const prefix of REDACTED_TOKEN_ROUTE_PREFIXES) {
+		if (pathname.startsWith(prefix)) {
+			return `${prefix}[redacted]`;
+		}
+	}
+	return pathname;
+}
+
 function requestProperties(event: RequestEvent | null): Record<string, unknown> {
 	if (!event) return {};
+	const routeId = event.route?.id ?? undefined;
 	return {
-		route: event.route?.id ?? undefined,
+		route: routeId,
 		method: event.request?.method,
-		path: event.url?.pathname
+		path: event.url?.pathname ? sanitizePathname(event.url.pathname, routeId) : undefined
 	};
 }
 

@@ -1,38 +1,32 @@
 import { eq } from 'drizzle-orm';
+import type { LayoutServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { habit, userPreferences, type Session, type User } from '$lib/server/db/schema';
+import { habit, userPreferences } from '$lib/server/db/schema';
+import {
+	DEFAULT_NOTIFICATION_PREFERENCES,
+	resolveNotificationPreferences,
+	type NotificationPreferences
+} from '$lib/shared/notifications';
 
-type AuthResult = {
-	user: User;
-	session: Session;
-} | null;
+export type ReminderPreferences = NotificationPreferences;
 
-type Locals = {
-	auth: () => Promise<AuthResult>;
-};
-
-export interface ReminderPreferences {
-	reminderNotifications: boolean;
-	emailNotifications: boolean;
-	pushNotifications: boolean;
-	inAppNotifications: boolean;
-}
-
-const DEFAULT_REMINDER_PREFERENCES: ReminderPreferences = {
-	reminderNotifications: true,
-	emailNotifications: false,
-	pushNotifications: false,
-	inAppNotifications: true
-};
-
-export const load = async ({ locals }: { locals: Locals }) => {
+export const load: LayoutServerLoad = async ({ locals }) => {
 	const auth = await locals.auth();
 
 	if (!auth?.user) {
 		return {
 			user: null,
-			session: null,
-			reminderPreferences: DEFAULT_REMINDER_PREFERENCES,
+			reminderPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
+			activeHabitIds: [] as string[],
+			archivedHabitIds: [] as string[]
+		};
+	}
+
+	// Unverified users cannot access protected APIs (inbox/habits); skip unnecessary DB reads.
+	if (!auth.user.emailVerified) {
+		return {
+			user: auth.user,
+			reminderPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
 			activeHabitIds: [] as string[],
 			archivedHabitIds: [] as string[]
 		};
@@ -56,14 +50,7 @@ export const load = async ({ locals }: { locals: Locals }) => {
 			.where(eq(habit.userId, auth.user.id))
 	]);
 
-	const reminderPreferences: ReminderPreferences = prefsRow
-		? {
-				reminderNotifications: prefsRow.reminderNotifications === 1,
-				emailNotifications: prefsRow.emailNotifications === 1,
-				pushNotifications: prefsRow.pushNotifications === 1,
-				inAppNotifications: prefsRow.inAppNotifications === 1
-			}
-		: DEFAULT_REMINDER_PREFERENCES;
+	const reminderPreferences = resolveNotificationPreferences(prefsRow);
 
 	const activeHabitIds: string[] = [];
 	const archivedHabitIds: string[] = [];
@@ -77,7 +64,6 @@ export const load = async ({ locals }: { locals: Locals }) => {
 
 	return {
 		user: auth.user,
-		session: auth.session,
 		reminderPreferences,
 		activeHabitIds,
 		archivedHabitIds

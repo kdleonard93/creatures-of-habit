@@ -31,6 +31,11 @@ if (!process.env.POSTHOG_CLI_API_KEY) {
 }
 
 if (!process.env.POSTHOG_CLI_PROJECT_ID) {
+	// Ensure hidden source maps emitted by vite build are never left publicly served.
+	const removed = removeSourceMaps(CLIENT_DIR);
+	if (removed > 0) {
+		console.log(`Removed ${removed} source map file(s) from ${CLIENT_DIR}.`);
+	}
 	console.error('POSTHOG_CLI_PROJECT_ID is required to upload source maps.');
 	process.exit(1);
 }

@@ -198,11 +198,16 @@ describe('/quests/+page.svelte (rendered)', () => {
 		await waitFor(() => {
 			const statusBanner = screen.getByRole('status');
 			expect(statusBanner).toHaveTextContent('Question 1 passed!');
+			expect(statusBanner).toHaveTextContent('Stat check passed');
 			expect(statusBanner).toHaveTextContent(
 				'Your measured step finds solid masonry <and> keeps your boots dry.'
 			);
 			expect(screen.getByText('A lantern fork splits the road ahead.')).toBeInTheDocument();
 		});
+		// Answering a non-final question consumes nextQuestion directly without refetching /daily or /progress.
+		const calledUrls = vi.mocked(globalThis.fetch).mock.calls.map(([url]) => String(url));
+		expect(calledUrls.filter((u) => u === '/api/quests/daily')).toHaveLength(1);
+		expect(calledUrls.filter((u) => u === '/api/quests/q-1/progress')).toHaveLength(1);
 	});
 
 	it('finishes timezone synchronization before requesting /api/quests/daily', async () => {
@@ -463,5 +468,60 @@ describe('/quests/+page.svelte (rendered)', () => {
 		await waitFor(() => {
 			expect(screen.getByText('Resynced Question 2')).toBeInTheDocument();
 		});
+	});
+
+	it('renders a single QuestTimer and hides the redundant creature stats card when quest is completed', async () => {
+		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			if (url === '/api/quests/daily') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'q-done',
+							title: 'Completed Trial',
+							description: 'Already finished today.',
+							narrative: 'The vault stands open.',
+							difficulty: 'medium',
+							status: 'completed',
+							currentQuestion: 5,
+							totalQuestions: 5,
+							correctAnswers: 4,
+							statChecksPassed: 5,
+							expRewardBase: 50,
+							expRewardBonus: 100
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			return Promise.resolve(
+				new Response(
+					JSON.stringify({
+						strength: 12,
+						dexterity: 10,
+						constitution: 10,
+						intelligence: 10,
+						wisdom: 10,
+						charisma: 10,
+						statBoostPoints: 2,
+						availableLevelPoints: 0,
+						totalAvailablePoints: 2,
+						level: 2,
+						baseStatCap: 17
+					}),
+					{ status: 200 }
+				)
+			);
+		}) as unknown as typeof fetch;
+
+		render(QuestsPage);
+
+		await waitFor(() => {
+			expect(screen.getByText('Completed Trial')).toBeInTheDocument();
+		});
+
+		expect(screen.getByText('5/5 stat checks passed')).toBeInTheDocument();
+		expect(screen.getAllByText(/Next quest in/i)).toHaveLength(1);
+		expect(screen.getByText('Stat Points')).toBeInTheDocument();
+		expect(screen.queryByText('Your Creature Stats')).not.toBeInTheDocument();
 	});
 });

@@ -24,6 +24,10 @@
 	} from '@lucide/svelte';
 </script>
 
+<svelte:head>
+	<title>Features | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-10">
 	<!-- Hero Section -->
 	<div class="mx-auto max-w-2xl space-y-4 text-center">
@@ -180,21 +184,21 @@
 			<CardHeader>
 				<div class="flex items-center gap-2">
 					<Smartphone class="h-6 w-6 text-hard" />
-					<CardTitle class="text-lg">Multi-Platform Access</CardTitle>
+					<CardTitle class="text-lg">Responsive Web App</CardTitle>
 				</div>
 			</CardHeader>
 			<CardContent>
 				<p class="text-sm text-muted-foreground mb-4">
-					Access your habits anywhere with web and desktop applications.
+					Track habits and complete daily quests cleanly across desktop and mobile browsers.
 				</p>
 				<div class="space-y-2">
 					<div class="flex items-center gap-2 text-xs">
 						<div class="h-2 w-2 rounded-full bg-success"></div>
-						<span>Responsive web app</span>
+						<span>Mobile and desktop friendly</span>
 					</div>
 					<div class="flex items-center gap-2 text-xs">
 						<div class="h-2 w-2 rounded-full bg-accent"></div>
-						<span>Native desktop app (Tauri)</span>
+						<span>Automatic local timezone sync</span>
 					</div>
 				</div>
 			</CardContent>
@@ -258,7 +262,7 @@
 						</li>
 						<li class="flex items-center gap-2">
 							<CheckCircle class="h-4 w-4 text-success" />
-							Local data backup options
+							Session-isolated accounts with email verification
 						</li>
 					</ul>
 				</div>
@@ -327,10 +331,10 @@
 				<div class="p-4 rounded-lg bg-muted/30 border border-muted">
 					<div class="flex items-center gap-2 mb-2">
 						<Bell class="h-5 w-5 text-accent" />
-						<h4 class="font-semibold">Push Notifications</h4>
+						<h4 class="font-semibold">Mobile Push Notifications</h4>
 					</div>
 					<p class="text-sm text-muted-foreground">
-						Browser and mobile push notifications for habit reminders.
+						Background mobile web push notifications even when your browser tab is closed.
 					</p>
 				</div>
 			</div>

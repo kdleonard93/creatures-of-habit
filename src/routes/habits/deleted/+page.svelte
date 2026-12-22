@@ -6,11 +6,19 @@
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
 	import { notificationManager, removeSavedReminder } from '$lib/notifications/NotificationManager';
+	import { extractApiError } from '$lib/client/habitActions';
+	import { parseSqliteUtcTimestamp } from '$lib/utils/date';
 
 	const { data } = $props<{ data: PageData }>();
 
 	let pendingPermanentDelete = $state<{ id: string; title: string } | null>(null);
 	let isDeleting = $state(false);
+	let restoringIds = $state<Record<string, boolean>>({});
+
+	function formatDeletedDate(value: string): string {
+		const parsed = parseSqliteUtcTimestamp(value);
+		return parsed ? parsed.toLocaleDateString() : '';
+	}
 
 	function requestPermanentDelete(habitId: string, habitTitle: string) {
 		pendingPermanentDelete = { id: habitId, title: habitTitle };
@@ -27,7 +35,7 @@
 			});
 
 			if (!response.ok) {
-				throw new Error('Failed to delete habit');
+				throw new Error(await extractApiError(response, 'Failed to delete habit'));
 			}
 
 			notificationManager.clearNotification(`habit-reminder-${target.id}`);
@@ -43,6 +51,9 @@
 	}
 
 	async function restoreHabit(habitId: string, habitTitle: string) {
+		if (restoringIds[habitId]) return;
+		restoringIds = { ...restoringIds, [habitId]: true };
+
 		try {
 			const response = await fetch(`/api/habits/${habitId}`, {
 				method: 'PUT',
@@ -53,13 +64,17 @@
 			});
 
 			if (!response.ok) {
-				throw new Error('Failed to restore habit');
+				throw new Error(await extractApiError(response, 'Failed to restore habit'));
 			}
 
 			toast.success(`${habitTitle} restored`);
 			await invalidateAll();
 		} catch (error) {
 			toast.error(`Error restoring habit: ${error instanceof Error ? error.message : error}`);
+		} finally {
+			const next = { ...restoringIds };
+			delete next[habitId];
+			restoringIds = next;
 		}
 	}
 </script>
@@ -94,7 +109,7 @@
 							<p class="mt-1 line-clamp-2 text-sm text-muted-foreground">{habit.description}</p>
 						{/if}
 						<div class="mt-2 font-mono text-xs text-muted-foreground tabular-nums">
-							Deleted on {new Date(habit.updatedAt).toLocaleDateString()}
+							Deleted on {formatDeletedDate(habit.updatedAt)}
 						</div>
 					</div>
 
@@ -102,15 +117,17 @@
 						<Button
 							variant="outline"
 							size="sm"
+							disabled={Boolean(restoringIds[habit.id])}
 							onclick={() => restoreHabit(habit.id, habit.title)}
 							class="flex flex-1 items-center justify-center gap-1.5 sm:flex-none"
 						>
 							<RotateCcw class="h-3.5 w-3.5" />
-							Restore
+							{restoringIds[habit.id] ? 'Restoring...' : 'Restore'}
 						</Button>
 						<Button
 							variant="destructive"
 							size="sm"
+							disabled={Boolean(restoringIds[habit.id])}
 							onclick={() => requestPermanentDelete(habit.id, habit.title)}
 							class="flex flex-1 items-center justify-center gap-1.5 sm:flex-none"
 						>

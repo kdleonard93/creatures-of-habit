@@ -100,7 +100,11 @@ export function getAiConfig(overrides?: Partial<AiClientConfig>): AiClientConfig
 	const rawBaseUrl =
 		(overrides?.baseUrl ?? process.env.AI_BASE_URL ?? '').trim() || DEFAULT_AI_BASE_URL;
 	const baseUrl = rawBaseUrl.replace(/\/+$/, '');
-	const timeoutMs = overrides?.timeoutMs ?? DEFAULT_AI_TIMEOUT_MS;
+	const rawTimeout = overrides?.timeoutMs;
+	const timeoutMs =
+		typeof rawTimeout === 'number' && Number.isFinite(rawTimeout) && rawTimeout > 0
+			? rawTimeout
+			: DEFAULT_AI_TIMEOUT_MS;
 	const rawEffort = (overrides?.reasoningEffort ?? process.env.AI_REASONING_EFFORT ?? '')
 		.trim()
 		.toLowerCase();

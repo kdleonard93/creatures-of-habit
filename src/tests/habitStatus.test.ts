@@ -139,6 +139,20 @@ describe('habit status (schedule based)', () => {
 			expect(status.nextActiveDate).toBeNull();
 			expect(status.availabilityMessage).toBe('No upcoming dates');
 		});
+
+		it('returns no nextActiveDate and reports No upcoming dates when next scheduled date falls past endDate', () => {
+			// Weekly Monday habit ending Thursday Jan 8: checked on Tuesday Jan 6 (before endDate),
+			// next Monday Jan 12 is past endDate.
+			const endingBeforeNext = {
+				frequency: 'weekly' as const,
+				startDate: '2026-01-05',
+				endDate: '2026-01-08'
+			};
+			const status = getHabitStatus(endingBeforeNext, null, false, TUESDAY);
+			expect(status.isActiveToday).toBe(false);
+			expect(status.nextActiveDate).toBeNull();
+			expect(status.availabilityMessage).toBe('No upcoming dates');
+		});
 	});
 
 	describe('time zone', () => {

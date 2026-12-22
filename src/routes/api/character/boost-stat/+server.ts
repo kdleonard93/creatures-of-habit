@@ -1,61 +1,67 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { z } from 'zod';
 import { spendStatBoostPoints, QuestError } from '$lib/server/services/questService';
 import { logger } from '$lib/utils/logger';
-import { rateLimit, RateLimitPresets } from '$lib/server/rateLimit';
+import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { captureServerException } from '$lib/server/observability';
 
+const boostStatSchema = z.object({
+	stat: z.string().trim().min(1, 'Stat and points are required'),
+	points: z
+		.number({ invalid_type_error: 'Points must be a positive whole number' })
+		.int('Points must be a positive whole number')
+		.positive('Points must be a positive whole number'),
+	source: z
+		.enum(['auto', 'boost', 'level'], {
+			errorMap: () => ({ message: 'Source must be "auto", "boost", or "level"' })
+		})
+		.default('auto')
+});
+
 export const POST: RequestHandler = async (event) => {
-    await rateLimit(event, RateLimitPresets.API);
+	const session = await event.locals.auth();
+	if (!session?.user) {
+		return json({ error: 'Unauthorized' }, { status: 401 });
+	}
 
-    try {
-        const session = await event.locals.auth();
-        if (!session?.user) {
-            return json({ error: 'Unauthorized' }, { status: 401 });
-        }
+	await rateLimit(event, RateLimitPresets.API, perUserKey('boost-stat'));
 
-        let body: unknown;
-        try {
-            body = await event.request.json();
-        } catch {
-            return json({ error: 'Invalid JSON body' }, { status: 400 });
-        }
+	let body: unknown;
+	try {
+		body = await event.request.json();
+	} catch {
+		return json({ error: 'Invalid JSON body' }, { status: 400 });
+	}
 
-        const { stat, points, source } = (body ?? {}) as {
-            stat?: unknown;
-            points?: unknown;
-            source?: unknown;
-        };
+	const raw = (body ?? {}) as Record<string, unknown>;
+	if (raw.stat === undefined || raw.stat === null || raw.points === undefined || raw.points === null) {
+		return json({ error: 'Stat and points are required' }, { status: 400 });
+	}
 
-        if (!stat || !points) {
-            return json({ error: 'Stat and points are required' }, { status: 400 });
-        }
+	const parsed = boostStatSchema.safeParse(raw);
+	if (!parsed.success) {
+		return json({ error: parsed.error.issues[0]?.message ?? 'Invalid request body' }, { status: 400 });
+	}
 
-        if (typeof points !== 'number' || !Number.isInteger(points) || points <= 0) {
-            return json({ error: 'Points must be a positive whole number' }, { status: 400 });
-        }
+	try {
+		const result = await spendStatBoostPoints(
+			session.user.id,
+			parsed.data.stat,
+			parsed.data.points,
+			parsed.data.source
+		);
 
-        if (source !== undefined && source !== 'boost' && source !== 'level') {
-            return json({ error: 'Source must be "boost" or "level"' }, { status: 400 });
-        }
+		return json(result);
+	} catch (error) {
+		if (error instanceof QuestError) {
+			return json({ error: error.message }, { status: error.statusCode });
+		}
 
-        const result = await spendStatBoostPoints(
-            session.user.id,
-            stat as string,
-            points,
-            (source as 'boost' | 'level' | undefined) ?? 'boost'
-        );
-        
-        return json(result);
-    } catch (error) {
-        if (error instanceof QuestError) {
-            return json({ error: error.message }, { status: error.statusCode });
-        }
-
-        logger.error('Error boosting stat:', {
-            error: error instanceof Error ? error.message : String(error)
-        });
-        captureServerException(error, { operation: 'character.boost_stat' });
-        return json({ error: 'Internal server error' }, { status: 500 });
-    }
+		logger.error('Error boosting stat', {
+			error: error instanceof Error ? error.message : String(error)
+		});
+		captureServerException(error, { operation: 'character.boost_stat' });
+		return json({ error: 'Internal server error' }, { status: 500 });
+	}
 };

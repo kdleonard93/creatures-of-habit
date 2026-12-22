@@ -14,16 +14,10 @@
 	import ThemePicker from '$lib/components/ThemePicker.svelte';
 	import { toast } from 'svelte-sonner';
 	import { toastActionError } from '$lib/client/formToast';
+	import { resolveNotificationPreferences } from '$lib/shared/notifications';
 	import type { PageData } from './$types';
 
 	const { data } = $props<{ data: PageData }>();
-
-	const DEFAULT_NOTIFICATIONS = {
-		email: false,
-		push: false,
-		inApp: true,
-		reminders: true
-	};
 
 	let passwordLoading = $state(false);
 	let notificationLoading = $state(false);
@@ -31,22 +25,12 @@
 	let newPassword = $state('');
 	let confirmPassword = $state('');
 
-	function getNotificationState(value: number | undefined, defaultValue: boolean): boolean {
-		return value !== undefined ? !!value : defaultValue;
-	}
+	const resolvedPreferences = $derived(resolveNotificationPreferences(data.preferences));
 
-	let emailNotifications = $derived(
-		getNotificationState(data.preferences?.emailNotifications, DEFAULT_NOTIFICATIONS.email)
-	);
-	let pushNotifications = $derived(
-		getNotificationState(data.preferences?.pushNotifications, DEFAULT_NOTIFICATIONS.push)
-	);
-	let inAppNotifications = $derived(
-		getNotificationState(data.preferences?.inAppNotifications, DEFAULT_NOTIFICATIONS.inApp)
-	);
-	let reminderNotifications = $derived(
-		getNotificationState(data.preferences?.reminderNotifications, DEFAULT_NOTIFICATIONS.reminders)
-	);
+	let emailNotifications = $derived(resolvedPreferences.emailNotifications);
+	let pushNotifications = $derived(resolvedPreferences.pushNotifications);
+	let inAppNotifications = $derived(resolvedPreferences.inAppNotifications);
+	let reminderNotifications = $derived(resolvedPreferences.reminderNotifications);
 
 	let passwordsMatch = $derived(newPassword === confirmPassword);
 	let canSubmitPassword = $derived(
@@ -203,7 +187,7 @@
 	</Card>
 
 	<!-- Password Change Section -->
-	<Card>
+	<Card id="password">
 		<CardHeader class="border-b border-border/70 pb-4">
 			<CardTitle class="text-xl">Change Password</CardTitle>
 			<CardDescription>Update your account password</CardDescription>
@@ -237,6 +221,7 @@
 						id="currentPassword"
 						name="currentPassword"
 						type="password"
+						autocomplete="current-password"
 						bind:value={currentPassword}
 						required
 					/>
@@ -248,6 +233,7 @@
 						id="newPassword"
 						name="newPassword"
 						type="password"
+						autocomplete="new-password"
 						bind:value={newPassword}
 						required
 					/>
@@ -259,6 +245,7 @@
 						id="confirmPassword"
 						name="confirmPassword"
 						type="password"
+						autocomplete="new-password"
 						bind:value={confirmPassword}
 						required
 					/>

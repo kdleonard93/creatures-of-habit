@@ -18,7 +18,7 @@
 		choiceB: string;
 		requiredStat: string;
 		difficultyThreshold: number;
-		order: number;
+		questionNumber?: number;
 	}
 
 	type QuestUserStats = CreatureStats & { baseStats?: CreatureStats };
@@ -39,9 +39,8 @@
 		isAnswering?: boolean;
 	}>();
 
-	// Server stat checks roll against base stats; prefer baseStats when present.
-	const statSource = $derived(userStats.baseStats ?? userStats);
-	const userStatValue = $derived(statSource[question.requiredStat as keyof CreatureStats] || 0);
+	// Server stat checks roll against effective stats (base + race + class + equipped gear).
+	const userStatValue = $derived(userStats[question.requiredStat as keyof CreatureStats] || 0);
 	const successChance = $derived(
 		calculateStatCheckChance(userStatValue, question.difficultyThreshold) * 100
 	);

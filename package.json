@@ -1,6 +1,6 @@
 {
 	"name": "creatures-of-habit",
-	"version": "0.1.1",
+	"version": "0.2.0",
 	"type": "module",
 	"packageManager": "pnpm@10.28.2",
 	"scripts": {
@@ -15,9 +15,7 @@
 		"test:unit": "vitest",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
-		"test:rate-limit": "tsx scripts/test-rate-limiting.ts",
 		"test:rate-limit:unit": "vitest src/tests/server/rateLimit.test.ts",
-		"test:notifications": "tsx scripts/test-notifications.ts",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",

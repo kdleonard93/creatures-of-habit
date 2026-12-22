@@ -1,9 +1,8 @@
 <script lang="ts">
-	import type { HabitData } from '$lib/types';
 	import { Progress } from '$lib/components/ui/progress';
 
 	interface DashboardData {
-		habits: Array<HabitData & { completedToday: boolean }>;
+		habits?: unknown[];
 		progressStats: {
 			total: number;
 			completed: number;

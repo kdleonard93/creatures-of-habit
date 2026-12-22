@@ -36,6 +36,20 @@
       "when": 1797788158389,
       "tag": "0004_db_constraint_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797841224917,
+      "tag": "0005_notification_dismissed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1797872784022,
+      "tag": "0006_schema_hygiene",
+      "breakpoints": true
     }
   ]
 }

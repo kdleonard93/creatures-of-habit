@@ -18,8 +18,54 @@ export interface StreakState {
 	longestStreak: number;
 }
 
+const MAX_CACHED_FORMATTERS = 64;
+const dateOnlyFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getDateOnlyFormatter(timeZone: string): Intl.DateTimeFormat {
+	let formatter = dateOnlyFormatterCache.get(timeZone);
+	if (!formatter) {
+		formatter = new Intl.DateTimeFormat('en-CA', {
+			timeZone,
+			year: 'numeric',
+			month: '2-digit',
+			day: '2-digit'
+		});
+		if (dateOnlyFormatterCache.size >= MAX_CACHED_FORMATTERS) {
+			const oldestKey = dateOnlyFormatterCache.keys().next().value;
+			if (oldestKey !== undefined) {
+				dateOnlyFormatterCache.delete(oldestKey);
+			}
+		}
+		dateOnlyFormatterCache.set(timeZone, formatter);
+	}
+	return formatter;
+}
+
+/**
+ * Parse a JSON-encoded custom weekday array from DB storage into a sorted,
+ * deduplicated list of weekday numbers (0 = Sunday .. 6 = Saturday).
+ */
+export function parseCustomDays(raw: string | null | undefined): number[] | null {
+	if (!raw) return null;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return null;
+		const normalized = Array.from(
+			new Set(
+				parsed.filter(
+					(value): value is number =>
+						typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 6
+				)
+			)
+		).sort((a, b) => a - b);
+		return normalized;
+	} catch {
+		return null;
+	}
+}
+
 export function toUtcDate(dateStr: string): Date {
-	const [year, month, day] = dateStr.split('-').map(Number);
+	const [year, month, day] = dateStr.slice(0, 10).split('-').map(Number);
 	return new Date(Date.UTC(year, month - 1, day));
 }
 
@@ -33,12 +79,7 @@ export function getDateOnlyInTimeZone(date: Date, timeZone?: string): string {
 		return toDateOnly(date);
 	}
 	try {
-		return new Intl.DateTimeFormat('en-CA', {
-			timeZone,
-			year: 'numeric',
-			month: '2-digit',
-			day: '2-digit'
-		}).format(date);
+		return getDateOnlyFormatter(timeZone).format(date);
 	} catch {
 		return toDateOnly(date);
 	}

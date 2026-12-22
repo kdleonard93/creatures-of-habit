@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { rateLimit, RateLimitPresets, clearRateLimitStore, formatRetryAfter } from '../../lib/server/rateLimit';
+import { MemoryCache } from '../../lib/server/cache/MemoryCache';
 import type { RequestEvent } from '@sveltejs/kit';
 
 // Mock SvelteKit error function
@@ -131,26 +132,53 @@ describe('Rate Limiting Middleware', () => {
 	});
 
 	describe('getClientIP function', () => {
-		it('should extract IP from x-forwarded-for header when TRUST_PROXY is true', async () => {
-			// Mock environment variable
+		it('should prefer x-real-ip over x-forwarded-for when TRUST_PROXY is true', async () => {
 			const originalEnv = process.env.TRUST_PROXY;
 			process.env.TRUST_PROXY = 'true';
+			try {
+				// Both visitors share the same edge hop in x-forwarded-for, but x-real-ip distinguishes them.
+				const event1 = createMockEvent('/test', '127.0.0.1', {
+					'x-real-ip': '198.51.100.10',
+					'x-forwarded-for': '203.0.113.1, 10.0.0.1'
+				});
+				const event2 = createMockEvent('/test', '127.0.0.1', {
+					'x-real-ip': '198.51.100.20',
+					'x-forwarded-for': '203.0.113.1, 10.0.0.1'
+				});
 
-			const event1 = createMockEvent('/test', '127.0.0.1', {
-				'x-forwarded-for': '192.168.1.100, 10.0.0.1'
-			});
-			const event2 = createMockEvent('/test', '127.0.0.1', {
-				'x-forwarded-for': '192.168.1.200, 10.0.0.1'
-			});
-			
-			const config = { maxRequests: 1, windowMs: 60000 };
+				const config = { maxRequests: 1, windowMs: 60000 };
 
-			await expect(rateLimit(event1, config)).resolves.not.toThrow();
-			// Different forwarded IP should be treated as different client
-			await expect(rateLimit(event2, config)).resolves.not.toThrow();
+				await expect(rateLimit(event1, config)).resolves.not.toThrow();
+				await expect(rateLimit(event2, config)).resolves.not.toThrow();
+			} finally {
+				if (originalEnv === undefined) delete process.env.TRUST_PROXY;
+				else process.env.TRUST_PROXY = originalEnv;
+			}
+		});
 
-			// Restore environment
-			process.env.TRUST_PROXY = originalEnv;
+		it('should fall back to the leftmost valid x-forwarded-for IP when x-real-ip is absent', async () => {
+			const originalEnv = process.env.TRUST_PROXY;
+			process.env.TRUST_PROXY = 'true';
+			try {
+				const event1 = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '192.168.1.100, 10.0.0.1'
+				});
+				const event2 = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '192.168.1.200, 10.0.0.1'
+				});
+				const repeat = createMockEvent('/test', '127.0.0.1', {
+					'x-forwarded-for': '192.168.1.100, 10.0.0.2'
+				});
+
+				const config = { maxRequests: 1, windowMs: 60000 };
+
+				await expect(rateLimit(event1, config)).resolves.not.toThrow();
+				await expect(rateLimit(event2, config)).resolves.not.toThrow();
+				await expect(rateLimit(repeat, config)).rejects.toThrow();
+			} finally {
+				if (originalEnv === undefined) delete process.env.TRUST_PROXY;
+				else process.env.TRUST_PROXY = originalEnv;
+			}
 		});
 
 		it('should use x-real-ip header when x-forwarded-for is not available', async () => {
@@ -197,6 +225,26 @@ describe('Rate Limiting Middleware', () => {
 			await expect(rateLimit(event2, config)).rejects.toThrow();
 
 			process.env.TRUST_PROXY = originalEnv;
+		});
+	});
+
+	describe('capacity handling', () => {
+		it('fails closed without evicting live counters when cache is full in reject mode', async () => {
+			const cache = new MemoryCache(60_000, 1, { onFull: 'reject' });
+			const config = { maxRequests: 1, windowMs: 60_000 };
+
+			const first = createMockEvent('/login', '192.168.1.1');
+			const second = createMockEvent('/contact', '192.168.1.2');
+
+			await expect(rateLimit(first, config, undefined, cache)).resolves.not.toThrow();
+			// Distinct key fails closed with 429 instead of evicting first's live counter.
+			await expect(rateLimit(second, config, undefined, cache)).rejects.toMatchObject({
+				status: 429
+			});
+			// Original exhausted counter is still intact and rejected.
+			await expect(rateLimit(first, config, undefined, cache)).rejects.toMatchObject({
+				status: 429
+			});
 		});
 	});
 

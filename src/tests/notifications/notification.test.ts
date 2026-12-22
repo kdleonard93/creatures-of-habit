@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { toast } from 'svelte-sonner';
 import {
 	computeNextReminderDelayMs,
-	NotificationManager
+	NotificationManager,
+	updateSavedReminderTitle
 } from '../../lib/notifications/NotificationManager';
-import type { NotificationPlugin } from '../../lib/notifications/NotificationManager';
 import { get } from 'svelte/store';
 import { notifications } from '../../lib/notifications/NotificationStore';
 import type { NotificationBackend, NotificationCategory, NotificationChannel } from '../../lib/types';
@@ -149,31 +149,64 @@ describe('NotificationManager', () => {
         MockNotification.permission = 'granted';
     });
 
-    it('should work with plugins', async () => {
-        const emailPlugin: NotificationPlugin = { send: () => {} };
-        
-        // Spy on plugin method
-        const emailSpy = vi.spyOn(emailPlugin, 'send');
-        
-        // Register plugin
-        notificationManager.registerPlugin(emailPlugin);
-        
-        // Show notifications
-        await showTestNotification('test-7', 'Email Plugin Test', 'email', 'Email Plugin Test');
-        await showTestNotification('test-8', 'In-App Test', 'in-app', 'In-App Test');
-        
-        // Plugin should be called for both notifications
-        expect(emailSpy).toHaveBeenCalledTimes(2);
-        expect(emailSpy).toHaveBeenCalledWith(expect.objectContaining({
-            id: 'test-7',
-            message: 'Email Plugin Test',
-            type: 'email'
-        }));
-        expect(emailSpy).toHaveBeenCalledWith(expect.objectContaining({
-            id: 'test-8',
-            message: 'In-App Test',
-            type: 'in-app'
-        }));
+    it('reschedules repeating daily reminders for the next day and passes explicit habitTitle to email backend', async () => {
+        vi.setSystemTime(new Date(2026, 11, 20, 18, 0, 0, 0));
+        localStorage.clear();
+        const backend: NotificationBackend = { sendEmail: vi.fn().mockResolvedValue(undefined) };
+        const manager = new NotificationManager(backend);
+        manager.setPreferences({
+            reminderNotifications: true,
+            emailNotifications: true,
+            pushNotifications: false,
+            inAppNotifications: true
+        });
+
+        localStorage.setItem(
+            'reminder_h-daily',
+            JSON.stringify({ time: '18:05', habitTitle: 'Evening Walk', ownerId: 'user-a' })
+        );
+
+        expect(manager.restoreSavedReminders('user-a', new Set(['h-daily']))).toBe(1);
+
+        // Day 1 trigger at 18:05
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+        expect(backend.sendEmail).toHaveBeenCalledTimes(1);
+        expect(backend.sendEmail).toHaveBeenLastCalledWith(
+            'Habit Reminder',
+            'Time to complete your habit: Evening Walk',
+            'reminder',
+            'Evening Walk'
+        );
+
+        // Day 2 trigger 24 hours later (recurring without page reload)
+        await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+        expect(backend.sendEmail).toHaveBeenCalledTimes(2);
+
+        // Clearing cancels future recurrences
+        manager.clearNotification('habit-reminder-h-daily');
+        await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+        expect(backend.sendEmail).toHaveBeenCalledTimes(2);
+        localStorage.clear();
+    });
+
+    it('updates saved reminder habit title in localStorage when a habit is renamed', () => {
+        localStorage.clear();
+        localStorage.setItem(
+            'reminder_h-rename',
+            JSON.stringify({ time: '09:30', habitTitle: 'Old Name', ownerId: 'user-a' })
+        );
+
+        updateSavedReminderTitle('h-rename', 'New Name', 'user-a');
+        expect(JSON.parse(localStorage.getItem('reminder_h-rename')!)).toEqual({
+            time: '09:30',
+            habitTitle: 'New Name',
+            ownerId: 'user-a'
+        });
+
+        // Does not touch another user's reminder
+        updateSavedReminderTitle('h-rename', 'Wrong Owner', 'user-b');
+        expect(JSON.parse(localStorage.getItem('reminder_h-rename')!).habitTitle).toBe('New Name');
+        localStorage.clear();
     });
 
     it('still shows in-app and browser notifications when email delivery fails or is disabled', async () => {
