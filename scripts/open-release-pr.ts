@@ -60,11 +60,12 @@ export function buildReleasePrBody(params: {
 	const migrationChecklist =
 		migrationFiles.length > 0
 			? [
-					'- [ ] Pull the merged release locally (`git checkout master && git pull --ff-only origin master`) so `migrations/` has the release SQL',
-					'- [ ] Run `pnpm db:check-drift --remote` (preflight duplicate/schema check before writes)',
-					'- [ ] Run `pnpm db:backup --remote`',
-					'- [ ] Run `pnpm db:migrate:remote`',
-					'- [ ] Run `pnpm db:check-drift --remote` (confirm `No drift`)'
+					'- [ ] Confirm this release only adds schema (no `DROP` or `RENAME`). If it removes or renames anything, split that cleanup into a separate release to run after the deploy.',
+					'- [ ] Before merging, on an up-to-date local `staging` (same `migrations/` as this PR), run:',
+					'  - [ ] `pnpm db:check-drift --remote` (preflight duplicate/schema check before writes)',
+					'  - [ ] `pnpm db:backup --remote`',
+					'  - [ ] `pnpm db:migrate:remote`',
+					'  - [ ] `pnpm db:check-drift --remote` (confirm `No drift`)'
 				]
 			: ['- [ ] No remote DB migration required for this release'];
 
@@ -85,8 +86,8 @@ export function buildReleasePrBody(params: {
 		'',
 		'- [ ] Verified on Railway `staging` (desktop + mobile)',
 		'- [ ] CI checks green (`Check & Lint`, `Test`, `Build`)',
-		'- [ ] Merge using **Create a merge commit** (do not squash `staging` -> `master`)',
 		...migrationChecklist,
+		'- [ ] Merge using **Create a merge commit** (do not squash `staging` -> `master`)',
 		'- [ ] Create matching GitHub Release tag on `master`'
 	].join('\n');
 }
