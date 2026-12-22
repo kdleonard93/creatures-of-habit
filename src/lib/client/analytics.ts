@@ -1,5 +1,5 @@
 // Every call is a no-op until initAnalytics() runs with a project key.
-import posthog from 'posthog-js';
+import posthog, { type CaptureResult } from 'posthog-js';
 import { getPostHogKey, posthogConfig } from '$lib/plugins/PostHog';
 
 const release = (import.meta.env.VITE_APP_RELEASE as string | undefined) || undefined;
@@ -8,13 +8,34 @@ const environment =
 
 let ready = false;
 
+/** Password reset and email verification links carry a live token in the path. */
+function redactTokens<T>(value: T): T {
+	if (value === undefined) return value;
+	return JSON.parse(
+		JSON.stringify(value).replace(
+			/(\/(?:reset-password|verify-email)\/)[^/?#"\\]+/g,
+			'$1[redacted]'
+		)
+	);
+}
+
+export function redactTokenUrls(event: CaptureResult | null): CaptureResult | null {
+	if (!event) return event;
+	return {
+		...event,
+		properties: redactTokens(event.properties),
+		$set: redactTokens(event.$set),
+		$set_once: redactTokens(event.$set_once)
+	};
+}
+
 export function initAnalytics(): void {
 	if (ready || typeof window === 'undefined') return;
 
 	const key = getPostHogKey();
 	if (!key) return;
 
-	posthog.init(key, posthogConfig);
+	posthog.init(key, { ...posthogConfig, before_send: redactTokenUrls });
 	posthog.register({ environment, ...(release ? { release } : {}) });
 	ready = true;
 }

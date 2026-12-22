@@ -5,18 +5,27 @@
   import Progress from "$lib/components/ui/progress/progress.svelte";
   import Label from "$lib/components/ui/label/label.svelte";
   import { CreatureClass, CreatureRace } from "$lib/types";
-  import type { RegistrationData, CreatureStats } from "$lib/types";
+  import type { CreatureRaceType, RegistrationData, CreatureStats } from "$lib/types";
   import { raceDefinitions } from "$lib/data/races";
   import { classIcons } from "$lib/assets/classIcons";
   import { raceIcons } from "$lib/assets/raceIcons";
   import PasswordStrengthIndicator from "$lib/components/PasswordStrengthIndicator.svelte";
   import {
     allocateStatPoints,
+    getTotalStatPoints,
     INITIAL_STAT_POINTS,
     STAT_MIN,
     STAT_MAX,
   } from "$lib/shared/stats";
+  import { validateNewPassword } from "$lib/shared/validation/password";
   import { toast } from "svelte-sonner";
+
+  type AvailabilityField = "email" | "username";
+
+  const TAKEN_MESSAGES: Record<AvailabilityField, string> = {
+    email: "👎 This email is already registered. Please use a different email or try logging in.",
+    username: "👎 This username is already taken. Please choose a different username.",
+  };
 
   // State management with runes
   let currentStep = $state(1);
@@ -24,10 +33,9 @@
   const totalSteps = 3;
   let statsWarning = $state("");
   let statsWarningConfirmed = $state(false);
-  let isCheckingEmail = $state(false);
-  let isCheckingUsername = $state(false);
-  let emailAvailable = $state<boolean | null>(null);
-  let usernameAvailable = $state<boolean | null>(null);
+  let checking = $state<Record<AvailabilityField, boolean>>({ email: false, username: false });
+  // null means "not checked yet" or "the check failed", so Next will try again.
+  let available = $state<Record<AvailabilityField, boolean | null>>({ email: null, username: null });
 
   let formData = $state<RegistrationData>({
     email: "",
@@ -53,16 +61,8 @@
     general: "",
   });
 
-  // Calculate initial remaining stat points based on current stats
-  // Use the same calculation as allocateStatPoints for consistency
   let remainingStatPoints = $derived(
-    INITIAL_STAT_POINTS - 
-    (formData.creature.stats.strength - STAT_MIN) -
-    (formData.creature.stats.dexterity - STAT_MIN) -
-    (formData.creature.stats.constitution - STAT_MIN) -
-    (formData.creature.stats.intelligence - STAT_MIN) -
-    (formData.creature.stats.wisdom - STAT_MIN) -
-    (formData.creature.stats.charisma - STAT_MIN)
+    INITIAL_STAT_POINTS - getTotalStatPoints(formData.creature.stats)
   );
 
   // Update the stat modification function
@@ -75,17 +75,18 @@
     }
   }
 
-  let errors = $state({
+  const emptyErrors = () => ({
     email: "",
     username: "",
     password: "",
     confirmPassword: "",
     age: "",
     creature: "",
-    background: "",
     customBackground: "",
     general: "",
   });
+
+  let errors = $state(emptyErrors());
 
   let completionPercentage = $derived((currentStep / totalSteps) * 100);
 
@@ -107,72 +108,45 @@
     CreatureRace.DWARF,
   ];
 
-  function validateEmail(email: string): boolean {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
+  /** Format problem to show for a field, or an empty string when it looks right. */
+  function getFormatError(field: AvailabilityField): string {
+    if (field === "email") {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email)
+        ? ""
+        : "Please enter a valid email address";
+    }
+    if (formData.username.length < 3) {
+      return "Username must be at least 3 characters";
+    }
+    return /^[a-zA-Z0-9_-]{3,30}$/.test(formData.username)
+      ? ""
+      : "Use up to 30 letters, numbers, hyphens, or underscores";
   }
 
   function validateCurrentStep(): boolean {
-    // Reset errors
-    errors = {
-      email: "",
-      username: "",
-      password: "",
-      confirmPassword: "",
-      age: "",
-      creature: "",
-      background: "",
-      customBackground: "",
-      general: "",
-    };
+    errors = emptyErrors();
 
     switch (currentStep) {
       case 1:
-        // Check if validation is still in progress
-        if (isCheckingEmail || isCheckingUsername) {
+        if (checking.email || checking.username) {
           errors.general = "Please wait for validation to complete";
           return false;
         }
-        
-        if (!validateEmail(formData.email)) {
-          errors.email = "Please enter a valid email address";
-          return false;
+
+        for (const field of ["email", "username"] as const) {
+          errors[field] = getFormatError(field);
+          if (!errors[field] && available[field] === false) {
+            errors[field] = TAKEN_MESSAGES[field];
+          }
+          if (!errors[field] && available[field] === null) {
+            errors[field] = `Could not check this ${field}. Please wait a moment and try again.`;
+          }
+          if (errors[field]) return false;
         }
-        
-        // If email validation has been performed and failed, prevent proceeding
-        if (emailAvailable === false) {
-          errors.email = "👎 This email is already registered. Please use a different email or try logging in.";
-          return false;
-        }
-        
-        // If email validation hasn't been performed yet, prevent proceeding
-        if (formData.email && emailAvailable === null) {
-          errors.email = "👎 Email is unavailable.";
-          return false;
-        }
-        
-        if (formData.username.length < 3) {
-          errors.username = "Username must be at least 3 characters";
-          return false;
-        }
-        
-        // If username validation has been performed and failed, prevent proceeding
-        if (usernameAvailable === false) {
-          errors.username = "👎 This username is already taken. Please choose a different username.";
-          return false;
-        }
-        
-        // If username validation hasn't been performed yet, prevent proceeding
-        if (formData.username.length >= 3 && usernameAvailable === null) {
-          errors.username = "👎 Username is unavailable.";
-          return false;
-        }
-        
-        if (formData.password.length < 8) {
-          errors.password = "Password must be at least 8 characters";
-          return false;
-        }
-        
+
+        errors.password = validateNewPassword(formData.password) ?? "";
+        if (errors.password) return false;
+
         if (formData.password !== formData.confirmPassword) {
           errors.confirmPassword = "Passwords do not match";
           return false;
@@ -183,6 +157,10 @@
       case 2:
         if (!formData.age || formData.age < 13) {
           errors.age = "You must be at least 13 years old";
+          return false;
+        }
+        if (!Number.isInteger(formData.age) || formData.age > 120) {
+          errors.age = "Please enter your age as a whole number";
           return false;
         }
         return true;
@@ -196,11 +174,10 @@
           errors.creature = "Creature name must be at least 2 characters";
           return false;
         }
-        for (const [stat, value] of Object.entries(formData.creature.stats)) {
-          if (value < 8 || value > 15) {
-            errors.creature = `${stat} must be between 8 and 15`;
-            return false;
-          }
+        if (!/^[a-zA-Z0-9 '.,-]{2,50}$/.test(formData.creature.name)) {
+          errors.creature =
+            "Use up to 50 letters, numbers, spaces, apostrophes, periods, commas, or hyphens";
+          return false;
         }
         if (formData.creature.background === "custom") {
             if (!formData.creature.customBackground || formData.creature.customBackground.trim().length < 10) {
@@ -222,17 +199,7 @@
 
   async function handleSubmit(formData: RegistrationData) {
     try {
-      errors = {
-        email: "",
-        username: "",
-        password: "",
-        confirmPassword: "",
-        age: "",
-        creature: "",
-        background: "",
-        customBackground: "",
-        general: "",
-      };
+      errors = emptyErrors();
 
       const response = await fetch("/api/register", {
         method: "POST",
@@ -250,26 +217,24 @@
         return;
       }
       
-      // Handle specific errors - use lowercase for more robust matching
-      if (data.error) {
-        if (data.error.toLowerCase().includes("email already exists") || 
-            data.error.toLowerCase().includes("email in use") ||
-            data.error.toLowerCase().includes("email already registered")) {
-          errors.email = "👎 This email is already registered. Please use a different email or try logging in.";
-          toast.error('Email already registered', { duration: 4000 });
-        } 
-        else if (data.error.toLowerCase().includes("username is already taken") ||
-                data.error.toLowerCase().includes("username already taken")) {
-          errors.username = "👎 This username is already taken. Please choose a different username.";
-          toast.error('Username already taken', { duration: 4000 });
-        } 
-        else {
-          errors.general = data.error || "Registration failed";
-          toast.error('Registration failed: ' + data.error, { duration: 4000 });
-        }
+      const message = String(data.error ?? "");
+      const takenField = message.includes("email already exists")
+        ? "email"
+        : message.includes("username is already taken")
+          ? "username"
+          : null;
+
+      if (takenField) {
+        // Taken while the user was on a later step, so go back to where the field is shown.
+        currentStep = 1;
+        available[takenField] = false;
+        errors[takenField] = TAKEN_MESSAGES[takenField];
+        toast.error(`That ${takenField} is already taken`, { duration: 4000 });
       } else {
-        errors.general = "Registration failed";
-        toast.error('Registration failed', { duration: 4000 });
+        errors.general = message || "Registration failed";
+        toast.error(message ? `Registration failed: ${message}` : "Registration failed", {
+          duration: 4000,
+        });
       }
     } catch (error) {
       console.error("Registration error:", error);
@@ -278,84 +243,60 @@
     }
   }
 
-  async function checkEmailAvailability() {
-    if (!formData.email || !validateEmail(formData.email)) {
-      errors.email = formData.email ? "Please enter a valid email address" : "";
-      emailAvailable = null;
-      return;
-    }
-    
-    isCheckingEmail = true;
-    errors.email = ""; 
-    emailAvailable = null;
-    
+  function resetAvailability(field: AvailabilityField): void {
+    available[field] = null;
+    checking[field] = false;
+    errors[field] = "";
+  }
+
+  async function checkAvailability(field: AvailabilityField): Promise<void> {
+    const value = formData[field];
+    resetAvailability(field);
+    if (!value) return;
+
+    errors[field] = getFormatError(field);
+    if (errors[field]) return;
+
+    checking[field] = true;
+    let isAvailable: boolean | null = null;
     try {
-      const response = await fetch(`/api/validate?type=email&value=${encodeURIComponent(formData.email)}`);
+      const response = await fetch(`/api/validate?type=${field}&value=${encodeURIComponent(value)}`);
       if (!response.ok) {
         throw new Error("API request failed");
       }
-      
-      const data = await response.json();
-      
-      if (!data.available) {
-        errors.email = '👎 This email is already registered. Please use a different email or try logging in.';
-        emailAvailable = false;
-      } else {
-        errors.email = ''; 
-        emailAvailable = true;
-      }
+      isAvailable = Boolean((await response.json()).available);
     } catch (error) {
-      console.error('Error checking email:', error);
-      errors.email = 'Error checking email availability';
-      emailAvailable = false;
-    } finally {
-      isCheckingEmail = false;
+      console.error(`Error checking ${field}:`, error);
+    }
+
+    // The user kept typing while this was in flight, so the answer is for an old value.
+    if (formData[field] !== value) return;
+
+    checking[field] = false;
+    available[field] = isAvailable;
+    if (isAvailable === false) {
+      errors[field] = TAKEN_MESSAGES[field];
+    } else if (isAvailable === null) {
+      errors[field] = `Could not check this ${field}. Please try again.`;
     }
   }
 
-  async function checkUsernameAvailability() {
-    if (!formData.username || formData.username.length < 3) {
-      errors.username = formData.username ? "Username must be at least 3 characters" : "";
-      usernameAvailable = null;
-      return;
-    }
-    
-    isCheckingUsername = true;
-    errors.username = ""; 
-    usernameAvailable = null;
-    
-    try {
-      const response = await fetch(`/api/validate?type=username&value=${encodeURIComponent(formData.username)}`);
-      if (!response.ok) {
-        throw new Error("API request failed");
-      }
-      
-      const data = await response.json();
-      
-      if (!data.available) {
-        errors.username = '👎 This username is already taken. Please choose a different username.';
-        usernameAvailable = false;
-      } else {
-        errors.username = '';
-        usernameAvailable = true;
-      }
-    } catch (error) {
-      console.error('Error checking username:', error);
-      errors.username = 'Error checking username availability';
-      usernameAvailable = false;
-    } finally {
-      isCheckingUsername = false;
+  function selectRace(race: CreatureRaceType): void {
+    if (formData.creature.race === race) return;
+    formData.creature.race = race;
+    // Preset backgrounds belong to a race; a custom story works for any of them.
+    if (formData.creature.background !== "custom") {
+      formData.creature.background = undefined;
     }
   }
 
   async function nextStep() {
     const requestedStep = currentStep;
     if (currentStep === 1) {
-      if (formData.email && validateEmail(formData.email) && emailAvailable === null && !isCheckingEmail) {
-        await checkEmailAvailability();
-      }
-      if (formData.username.length >= 3 && usernameAvailable === null && !isCheckingUsername) {
-        await checkUsernameAvailability();
+      for (const field of ["email", "username"] as const) {
+        if (available[field] === null && !checking[field]) {
+          await checkAvailability(field);
+        }
       }
     }
     if (currentStep !== requestedStep) {
@@ -376,12 +317,6 @@
       } else if (currentStep < totalSteps) {
         currentStep++;
       }
-    } else if (currentStep === 1 && (isCheckingEmail || isCheckingUsername)) {
-      // If we're on step 1 and validation is in progress, show a toast
-      toast.error('Please wait for validation to complete', { duration: 2000 });
-    } else if (currentStep === 1 && (emailAvailable === null || usernameAvailable === null)) {
-      // If validation hasn't been performed, show a toast
-      toast.error('Please verify email and username availability', { duration: 2000 });
     }
   }
 
@@ -413,6 +348,13 @@
     <Progress value={completionPercentage} class="w-full" />
   </div>
 
+  <form
+    novalidate
+    onsubmit={(event) => {
+      event.preventDefault();
+      void nextStep();
+    }}
+  >
   {#if currentStep === 1}
     <div class="space-y-4">
       <div class="space-y-1.5">
@@ -421,18 +363,18 @@
           id="email"
           type="email"
           bind:value={formData.email}
-          on:input={() => { emailAvailable = null; errors.email = ""; }}
-          on:blur={checkEmailAvailability}
+          on:input={() => resetAvailability("email")}
+          on:blur={() => checkAvailability("email")}
           placeholder="Enter your email"
-          class={errors.email ? "border-destructive" : emailAvailable === true ? "border-success" : ""}
+          class={errors.email ? "border-destructive" : available.email === true ? "border-success" : ""}
         />
-        {#if isCheckingEmail}
+        {#if checking.email}
           <p class="text-xs text-muted-foreground">
             <span class="inline-block animate-pulse">Checking availability...</span>
           </p>
         {:else if errors.email}
           <p class="text-xs font-medium text-destructive">{errors.email}</p>
-        {:else if emailAvailable === true}
+        {:else if available.email === true}
           <p class="text-xs font-medium text-success">Email is available!</p>
         {/if}
       </div>
@@ -442,18 +384,18 @@
           id="username"
           type="text"
           bind:value={formData.username}
-          on:input={() => { usernameAvailable = null; errors.username = ""; }}
-          on:blur={checkUsernameAvailability}
+          on:input={() => resetAvailability("username")}
+          on:blur={() => checkAvailability("username")}
           placeholder="Choose a username"
-          class={errors.username ? "border-destructive" : usernameAvailable === true ? "border-success" : ""}
+          class={errors.username ? "border-destructive" : available.username === true ? "border-success" : ""}
         />
-        {#if isCheckingUsername}
+        {#if checking.username}
           <p class="text-xs text-muted-foreground">
             <span class="inline-block animate-pulse">Checking availability...</span>
           </p>
         {:else if errors.username}
           <p class="text-xs font-medium text-destructive">{errors.username}</p>
-        {:else if usernameAvailable === true}
+        {:else if available.username === true}
           <p class="text-xs font-medium text-success">Username is available!</p>
         {/if}
       </div>
@@ -527,7 +469,8 @@
                 {formData.creature.race === creatureRace
                 ? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
                 : 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
-              onclick={() => (formData.creature.race = creatureRace)}
+              aria-pressed={formData.creature.race === creatureRace}
+              onclick={() => selectRace(creatureRace)}
             >
               {@html raceIcons[creatureRace]}
               <span class="capitalize">{creatureRace}</span>
@@ -545,6 +488,7 @@
               {formData.creature.class === creatureClass
                 ? 'border-primary bg-primary/15 text-foreground ring-1 ring-primary/40'
                 : 'border-border bg-surface/50 text-muted-foreground hover:border-foreground/25 hover:text-foreground'}"
+              aria-pressed={formData.creature.class === creatureClass}
               onclick={() => (formData.creature.class = creatureClass)}
             >
               {@html classIcons[creatureClass]}
@@ -577,6 +521,7 @@
                   variant="outline"
                   size="sm"
                   class="h-8 w-8 p-0 font-mono"
+                  aria-label={`Decrease ${stat}`}
                   disabled={value <= STAT_MIN}
                   on:click={() =>
                     modifyStat(stat as keyof CreatureStats, false)}
@@ -589,6 +534,7 @@
                   variant="outline"
                   size="sm"
                   class="h-8 w-8 p-0 font-mono"
+                  aria-label={`Increase ${stat}`}
                   disabled={value >= STAT_MAX || remainingStatPoints <= 0}
                   on:click={() => modifyStat(stat as keyof CreatureStats, true)}
                 >
@@ -610,6 +556,7 @@
                         {formData.creature.background === background.title
                   ? 'border-primary bg-primary/15 ring-1 ring-primary/40'
                   : 'border-border bg-surface/50 hover:border-foreground/25'}"
+                aria-pressed={formData.creature.background === background.title}
                 onclick={() => {
                   formData.creature.background = background.title;
                   formData.creature.customBackground = undefined;
@@ -625,6 +572,7 @@
                     {formData.creature.background === 'custom'
                         ? 'border-primary bg-primary/15 ring-1 ring-primary/40'
                         : 'border-border bg-surface/50 hover:border-foreground/25'}"
+                aria-pressed={formData.creature.background === "custom"}
                 onclick={() => {
                     formData.creature.background = "custom";
                 }}
@@ -666,11 +614,12 @@
 
   <div class="mt-6 flex justify-between border-t border-border/70 pt-5">
     <Button
+      type="button"
       variant="outline"
       on:click={previousStep}
       disabled={currentStep === 1}>Previous</Button
     >
-    <Button on:click={nextStep} disabled={isSubmitting}>
+    <Button type="submit" disabled={isSubmitting}>
       {#if isSubmitting}
         <div
           class="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"
@@ -681,4 +630,5 @@
       {/if}
     </Button>
   </div>
+  </form>
 </Card>

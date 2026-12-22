@@ -39,7 +39,7 @@
 </script>
 
 <svelte:head>
-	<title>Account Settings - Creatures of Habit</title>
+	<title>Account Settings | Creatures of Habit</title>
 </svelte:head>
 
 <div class="mx-auto max-w-3xl space-y-8">

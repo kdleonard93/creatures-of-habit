@@ -3,14 +3,14 @@ import { db } from '$lib/server/db';
 import { creature, creatureEquipment, creatureStats } from '$lib/server/db/schema';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { captureServerEvent } from '$lib/server/observability';
-import { equipmentCatalog, equipmentDefinitions } from '$lib/data/equipment';
+import { equipmentCatalog, equipmentDefinitions, getEquipmentBonuses } from '$lib/data/equipment';
 import {
 	buildEquipmentEquippedEvent,
 	buildEquipmentPurchasedEvent,
 	getTierSortOrder,
 	isEquipmentEligibleForClass
 } from '$lib/shared/economy';
-import { getEffectiveStats } from '$lib/shared/stats';
+import { DEFAULT_BASE_STATS, getEffectiveStats, pickCoreStats } from '$lib/shared/stats';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import type {
 	CreatureClassType,
@@ -31,15 +31,6 @@ export class EquipmentError extends Error {
 		this.name = 'EquipmentError';
 	}
 }
-
-const DEFAULT_BASE_STATS: CreatureStats = {
-	strength: 10,
-	dexterity: 10,
-	constitution: 10,
-	intelligence: 10,
-	wisdom: 10,
-	charisma: 10
-};
 
 export interface ShopCatalogItem extends Equipment {
 	owned: boolean;
@@ -64,7 +55,10 @@ export interface CharacterShopState {
 	catalog: ShopCatalogItem[];
 }
 
-type DbExecutor = Pick<typeof db, 'select'>;
+type CreatureRow = typeof creature.$inferSelect;
+type StatsRow = typeof creatureStats.$inferSelect;
+type OwnedRow = typeof creatureEquipment.$inferSelect;
+type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Serialize equipment mutations per user in-process so concurrent clicks
 // cleanly queue behind the active SQLite write transaction instead of racing into SQLITE_BUSY.
@@ -90,56 +84,38 @@ async function withUserEquipmentLock<T>(userId: string, work: () => Promise<T>):
 	}
 }
 
-async function computeCreatureEffectiveStats(
-	executor: DbExecutor,
-	creatureRow: { id: string; race: string; class: string }
-): Promise<{
-	baseStats: CreatureStats;
-	effectiveStats: CreatureStats;
-	ownedRows: Array<typeof creatureEquipment.$inferSelect>;
-}> {
-	// Run sequentially rather than Promise.all so calls inside a libSQL transaction
-	// never overlap active statements on the same SQLite connection.
-	const statsRows = await executor
-		.select()
-		.from(creatureStats)
-		.where(eq(creatureStats.creatureId, creatureRow.id))
-		.limit(1);
-	const ownedRows = await executor
-		.select()
-		.from(creatureEquipment)
-		.where(eq(creatureEquipment.creatureId, creatureRow.id));
-
-	const statRow = statsRows[0];
-	const baseStats: CreatureStats = statRow
-		? {
-				strength: statRow.strength,
-				dexterity: statRow.dexterity,
-				constitution: statRow.constitution,
-				intelligence: statRow.intelligence,
-				wisdom: statRow.wisdom,
-				charisma: statRow.charisma
-			}
-		: { ...DEFAULT_BASE_STATS };
-
-	const equippedBonuses = ownedRows
-		.filter((row) => row.equipped === 1)
-		.map((row) => ({
-			slot: row.slot,
-			bonuses: equipmentDefinitions[row.itemId]?.bonuses
-		}));
-
+/** Combine stored stats and owned gear into the stats and inventory shown to the player. */
+function buildLoadout(
+	creatureRow: CreatureRow,
+	statsRow: StatsRow | undefined,
+	ownedRows: OwnedRow[]
+): { baseStats: CreatureStats; effectiveStats: CreatureStats; inventory: EnhancedEquipment[] } {
+	const baseStats = pickCoreStats(statsRow ?? DEFAULT_BASE_STATS);
 	const effectiveStats = getEffectiveStats(
 		baseStats,
 		creatureRow.race as CreatureRaceType,
 		creatureRow.class as CreatureClassType,
-		equippedBonuses
+		getEquipmentBonuses(ownedRows.filter((row) => row.equipped === 1))
 	);
-
-	return { baseStats, effectiveStats, ownedRows };
+	return { baseStats, effectiveStats, inventory: enrichOwnedRows(ownedRows) };
 }
 
-function enrichOwnedRows(rows: Array<typeof creatureEquipment.$inferSelect>): EnhancedEquipment[] {
+/** Re-read stats and gear after a write, inside the same transaction. */
+async function loadLoadout(tx: Transaction, creatureRow: CreatureRow) {
+	// Run one at a time: statements inside a libSQL transaction share one connection.
+	const [statsRow] = await tx
+		.select()
+		.from(creatureStats)
+		.where(eq(creatureStats.creatureId, creatureRow.id))
+		.limit(1);
+	const ownedRows = await tx
+		.select()
+		.from(creatureEquipment)
+		.where(eq(creatureEquipment.creatureId, creatureRow.id));
+	return buildLoadout(creatureRow, statsRow, ownedRows);
+}
+
+function enrichOwnedRows(rows: OwnedRow[]): EnhancedEquipment[] {
 	return rows.map((row) => {
 		const details = equipmentDefinitions[row.itemId];
 		return {
@@ -159,32 +135,31 @@ function enrichOwnedRows(rows: Array<typeof creatureEquipment.$inferSelect>): En
  * Load a user's creature economy state, owned inventory, effective stats, and annotated shop catalog.
  */
 export async function getCharacterShopState(userId: string): Promise<CharacterShopState> {
-	// Read creature balance, stats, and inventory from one consistent database snapshot.
-	const { userCreature, baseStats, effectiveStats, ownedRows } = await db.transaction(
-		async (tx) => {
-			const [foundCreature] = await tx
-				.select()
-				.from(creature)
-				.where(eq(creature.userId, userId))
-				.limit(1);
+	// A batch reads one consistent snapshot without blocking writers. Do not use
+	// db.transaction here: the libSQL driver always opens it as a write transaction.
+	const [creatureRows, statsRows, equipmentRows] = await db.batch([
+		db.select().from(creature).where(eq(creature.userId, userId)).limit(1),
+		db
+			.select({ stats: creatureStats })
+			.from(creatureStats)
+			.innerJoin(creature, eq(creature.id, creatureStats.creatureId))
+			.where(eq(creature.userId, userId))
+			.limit(1),
+		db
+			.select({ owned: creatureEquipment })
+			.from(creatureEquipment)
+			.innerJoin(creature, eq(creature.id, creatureEquipment.creatureId))
+			.where(eq(creature.userId, userId))
+	]);
 
-			if (!foundCreature) {
-				throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
-			}
-
-			const statsData = await computeCreatureEffectiveStats(tx, foundCreature);
-			return {
-				userCreature: foundCreature,
-				...statsData
-			};
-		},
-		{ behavior: 'deferred' }
-	);
-
-	const ownedMap = new Map<string, typeof creatureEquipment.$inferSelect>();
-	for (const row of ownedRows) {
-		ownedMap.set(row.itemId, row);
+	const userCreature = creatureRows[0];
+	if (!userCreature) {
+		throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
 	}
+
+	const ownedRows = equipmentRows.map((row) => row.owned);
+	const loadout = buildLoadout(userCreature, statsRows[0]?.stats, ownedRows);
+	const ownedMap = new Map(ownedRows.map((row) => [row.itemId, row]));
 
 	const creatureClass = userCreature.class as CreatureClassType;
 	const gold = userCreature.gold ?? 0;
@@ -220,9 +195,7 @@ export async function getCharacterShopState(userId: string): Promise<CharacterSh
 			experience: userCreature.experience ?? 0,
 			gold
 		},
-		baseStats,
-		effectiveStats,
-		inventory: enrichOwnedRows(ownedRows),
+		...loadout,
 		catalog
 	};
 }
@@ -243,107 +216,97 @@ export async function purchaseEquipment(userId: string, itemId: string) {
 	const outcome = await withUserEquipmentLock(userId, () =>
 		db.transaction(
 			async (tx) => {
-			const [userCreature] = await tx
-				.select()
-				.from(creature)
-				.where(eq(creature.userId, userId))
-				.limit(1);
+				const [userCreature] = await tx
+					.select()
+					.from(creature)
+					.where(eq(creature.userId, userId))
+					.limit(1);
 
-			if (!userCreature) {
-				throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
-			}
+				if (!userCreature) {
+					throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
+				}
 
-			const creatureClass = userCreature.class as CreatureClassType;
-			if (!isEquipmentEligibleForClass(item, creatureClass)) {
-				throw new EquipmentError(
-					`Your class cannot equip ${item.name}`,
-					400,
-					'CLASS_RESTRICTED'
-				);
-			}
+				const creatureClass = userCreature.class as CreatureClassType;
+				if (!isEquipmentEligibleForClass(item, creatureClass)) {
+					throw new EquipmentError(`Your class cannot equip ${item.name}`, 400, 'CLASS_RESTRICTED');
+				}
 
-			const existingItem = await tx
-				.select({ id: creatureEquipment.id })
-				.from(creatureEquipment)
-				.where(
-					and(
-						eq(creatureEquipment.creatureId, userCreature.id),
-						eq(creatureEquipment.itemId, item.id)
+				const existingItem = await tx
+					.select({ id: creatureEquipment.id })
+					.from(creatureEquipment)
+					.where(
+						and(
+							eq(creatureEquipment.creatureId, userCreature.id),
+							eq(creatureEquipment.itemId, item.id)
+						)
 					)
-				)
-				.limit(1);
+					.limit(1);
 
-			if (existingItem.length > 0) {
-				throw new EquipmentError('You already own this item', 409, 'ALREADY_OWNED');
-			}
-
-			const existingEquippedInSlot = await tx
-				.select({ id: creatureEquipment.id })
-				.from(creatureEquipment)
-				.where(
-					and(
-						eq(creatureEquipment.creatureId, userCreature.id),
-						eq(creatureEquipment.slot, item.slot),
-						eq(creatureEquipment.equipped, 1)
-					)
-				)
-				.limit(1);
-
-			const autoEquipped = existingEquippedInSlot.length === 0;
-
-			const [updatedCreature] = await tx
-				.update(creature)
-				.set({
-					gold: sql`${creature.gold} - ${item.price}`
-				})
-				.where(and(eq(creature.id, userCreature.id), gte(creature.gold, item.price)))
-				.returning({ gold: creature.gold });
-
-			if (!updatedCreature) {
-				throw new EquipmentError(
-					`Not enough gold (need ${item.price}, have ${userCreature.gold ?? 0})`,
-					400,
-					'INSUFFICIENT_GOLD'
-				);
-			}
-
-			let inserted: typeof creatureEquipment.$inferSelect;
-			try {
-				const [row] = await tx
-					.insert(creatureEquipment)
-					.values({
-						creatureId: userCreature.id,
-						slot: item.slot,
-						itemId: item.id,
-						equipped: autoEquipped ? 1 : 0,
-						acquiredAt: new Date().toISOString()
-					})
-					.returning();
-				inserted = row;
-			} catch (err) {
-				if (isUniqueConstraintError(err)) {
+				if (existingItem.length > 0) {
 					throw new EquipmentError('You already own this item', 409, 'ALREADY_OWNED');
 				}
-				throw err;
-			}
 
-			const { baseStats, effectiveStats, ownedRows } = await computeCreatureEffectiveStats(
-				tx,
-				userCreature
-			);
+				const existingEquippedInSlot = await tx
+					.select({ id: creatureEquipment.id })
+					.from(creatureEquipment)
+					.where(
+						and(
+							eq(creatureEquipment.creatureId, userCreature.id),
+							eq(creatureEquipment.slot, item.slot),
+							eq(creatureEquipment.equipped, 1)
+						)
+					)
+					.limit(1);
 
-			return {
-				item,
-				record: inserted,
-				gold: updatedCreature.gold,
-				autoEquipped,
-				baseStats,
-				effectiveStats,
-				inventory: enrichOwnedRows(ownedRows)
-			};
-		},
-		{ behavior: 'immediate' }
-	));
+				const autoEquipped = existingEquippedInSlot.length === 0;
+
+				const [updatedCreature] = await tx
+					.update(creature)
+					.set({
+						gold: sql`${creature.gold} - ${item.price}`
+					})
+					.where(and(eq(creature.id, userCreature.id), gte(creature.gold, item.price)))
+					.returning({ gold: creature.gold });
+
+				if (!updatedCreature) {
+					throw new EquipmentError(
+						`Not enough gold (need ${item.price}, have ${userCreature.gold ?? 0})`,
+						400,
+						'INSUFFICIENT_GOLD'
+					);
+				}
+
+				let inserted: typeof creatureEquipment.$inferSelect;
+				try {
+					const [row] = await tx
+						.insert(creatureEquipment)
+						.values({
+							creatureId: userCreature.id,
+							slot: item.slot,
+							itemId: item.id,
+							equipped: autoEquipped ? 1 : 0,
+							acquiredAt: new Date().toISOString()
+						})
+						.returning();
+					inserted = row;
+				} catch (err) {
+					if (isUniqueConstraintError(err)) {
+						throw new EquipmentError('You already own this item', 409, 'ALREADY_OWNED');
+					}
+					throw err;
+				}
+
+				return {
+					item,
+					record: inserted,
+					gold: updatedCreature.gold,
+					autoEquipped,
+					...(await loadLoadout(tx, userCreature))
+				};
+			},
+			{ behavior: 'immediate' }
+		)
+	);
 
 	const analytics = buildEquipmentPurchasedEvent({
 		itemId: item.id,
@@ -372,85 +335,75 @@ export async function setEquipmentEquipped(userId: string, itemId: string, equip
 	const outcome = await withUserEquipmentLock(userId, () =>
 		db.transaction(
 			async (tx) => {
-			const [userCreature] = await tx
-				.select()
-				.from(creature)
-				.where(eq(creature.userId, userId))
-				.limit(1);
+				const [userCreature] = await tx
+					.select()
+					.from(creature)
+					.where(eq(creature.userId, userId))
+					.limit(1);
 
-			if (!userCreature) {
-				throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
-			}
+				if (!userCreature) {
+					throw new EquipmentError('Character not found', 404, 'CREATURE_NOT_FOUND');
+				}
 
-			const [ownedRow] = await tx
-				.select()
-				.from(creatureEquipment)
-				.where(
-					and(
-						eq(creatureEquipment.creatureId, userCreature.id),
-						eq(creatureEquipment.itemId, item.id)
-					)
-				)
-				.limit(1);
-
-			if (!ownedRow) {
-				throw new EquipmentError('You do not own this item', 404, 'ITEM_NOT_OWNED');
-			}
-
-			const creatureClass = userCreature.class as CreatureClassType;
-			if (equip && !isEquipmentEligibleForClass(item, creatureClass)) {
-				throw new EquipmentError(
-					`Your class cannot equip ${item.name}`,
-					400,
-					'CLASS_RESTRICTED'
-				);
-			}
-
-			const wasEquipped = ownedRow.equipped === 1;
-			let changed = false;
-
-			if (equip && !wasEquipped) {
-				// Clear any currently equipped item in the target slot first.
-				await tx
-					.update(creatureEquipment)
-					.set({ equipped: 0 })
+				const [ownedRow] = await tx
+					.select()
+					.from(creatureEquipment)
 					.where(
 						and(
 							eq(creatureEquipment.creatureId, userCreature.id),
-							eq(creatureEquipment.slot, item.slot),
-							eq(creatureEquipment.equipped, 1)
+							eq(creatureEquipment.itemId, item.id)
 						)
-					);
+					)
+					.limit(1);
 
-				await tx
-					.update(creatureEquipment)
-					.set({ equipped: 1 })
-					.where(eq(creatureEquipment.id, ownedRow.id));
-				changed = true;
-			} else if (!equip && wasEquipped) {
-				await tx
-					.update(creatureEquipment)
-					.set({ equipped: 0 })
-					.where(eq(creatureEquipment.id, ownedRow.id));
-				changed = true;
-			}
+				if (!ownedRow) {
+					throw new EquipmentError('You do not own this item', 404, 'ITEM_NOT_OWNED');
+				}
 
-			const { baseStats, effectiveStats, ownedRows } = await computeCreatureEffectiveStats(
-				tx,
-				userCreature
-			);
+				const creatureClass = userCreature.class as CreatureClassType;
+				if (equip && !isEquipmentEligibleForClass(item, creatureClass)) {
+					throw new EquipmentError(`Your class cannot equip ${item.name}`, 400, 'CLASS_RESTRICTED');
+				}
 
-			return {
-				item,
-				equipped: equip,
-				changed,
-				baseStats,
-				effectiveStats,
-				inventory: enrichOwnedRows(ownedRows)
-			};
-		},
-		{ behavior: 'immediate' }
-	));
+				const wasEquipped = ownedRow.equipped === 1;
+				let changed = false;
+
+				if (equip && !wasEquipped) {
+					// Clear any currently equipped item in the target slot first.
+					await tx
+						.update(creatureEquipment)
+						.set({ equipped: 0 })
+						.where(
+							and(
+								eq(creatureEquipment.creatureId, userCreature.id),
+								eq(creatureEquipment.slot, item.slot),
+								eq(creatureEquipment.equipped, 1)
+							)
+						);
+
+					await tx
+						.update(creatureEquipment)
+						.set({ equipped: 1 })
+						.where(eq(creatureEquipment.id, ownedRow.id));
+					changed = true;
+				} else if (!equip && wasEquipped) {
+					await tx
+						.update(creatureEquipment)
+						.set({ equipped: 0 })
+						.where(eq(creatureEquipment.id, ownedRow.id));
+					changed = true;
+				}
+
+				return {
+					item,
+					equipped: equip,
+					changed,
+					...(await loadLoadout(tx, userCreature))
+				};
+			},
+			{ behavior: 'immediate' }
+		)
+	);
 
 	if (outcome.changed) {
 		const analytics = buildEquipmentEquippedEvent({

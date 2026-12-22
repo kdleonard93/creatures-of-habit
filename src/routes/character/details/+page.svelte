@@ -27,7 +27,8 @@
 		getEffectiveStats,
 		getBaseStatCap,
 		getAvailableLevelPoints,
-		getTotalAvailableStatPoints
+		getTotalAvailableStatPoints,
+		pickCoreStats
 	} from '$lib/shared/stats';
 	import { getLevelFromXp } from '$lib/shared/xp/calculations';
 	import { Badge } from '$lib/components/ui/badge';
@@ -53,14 +54,7 @@
 	const inventoryCount = $derived(
 		typeof data.inventoryCount === 'number' ? data.inventoryCount : (data.equipment?.length ?? 0)
 	);
-	const baseStats = $derived<CreatureStats>({
-		strength: data.stats.strength,
-		dexterity: data.stats.dexterity,
-		constitution: data.stats.constitution,
-		intelligence: data.stats.intelligence,
-		wisdom: data.stats.wisdom,
-		charisma: data.stats.charisma
-	});
+	const baseStats = $derived(pickCoreStats(data.stats));
 	const raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
 	const classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
 

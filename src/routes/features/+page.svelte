@@ -135,7 +135,7 @@
 			</CardHeader>
 			<CardContent>
 				<p class="text-sm text-muted-foreground mb-4">
-					Complete story-driven quests to earn bonus XP and stat boost points.
+					Complete story-driven quests to earn bonus XP, Gold, and stat boost points.
 				</p>
 				<div class="space-y-2">
 					<div class="flex items-center gap-2 text-xs">
@@ -144,7 +144,7 @@
 					</div>
 					<div class="flex items-center gap-2 text-xs">
 						<div class="h-2 w-2 rounded-full bg-primary"></div>
-						<span>50 XP base +100 XP bonus for 3+ correct</span>
+						<span>50 XP + 15 Gold base, +100 XP + 25 Gold for 3+ correct</span>
 					</div>
 					<div class="flex items-center gap-2 text-xs">
 						<div class="h-2 w-2 rounded-full bg-accent"></div>
@@ -235,6 +235,10 @@
 						<li class="flex items-center gap-2">
 							<CheckCircle class="h-4 w-4 text-success" />
 							Stat allocation and character progression
+						</li>
+						<li class="flex items-center gap-2">
+							<CheckCircle class="h-4 w-4 text-success" />
+							Equipment Shop: spend Gold on gear that boosts your stats
 						</li>
 						<li class="flex items-center gap-2">
 							<CheckCircle class="h-4 w-4 text-success" />

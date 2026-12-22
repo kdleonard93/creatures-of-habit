@@ -389,11 +389,4 @@
 	.xp-gradient {
 		background-image: linear-gradient(90deg, hsl(var(--xp-from)), hsl(var(--xp-to)));
 	}
-	.tabular-nums {
-		font-variant-numeric: tabular-nums;
-	}
-}
-
-.capitalize {
-	text-transform: capitalize;
 }

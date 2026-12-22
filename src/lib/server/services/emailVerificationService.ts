@@ -163,17 +163,17 @@ export class EmailVerificationService {
 
         const emailValidation = emailSchema.safeParse(email);
         if (!emailValidation.success) {
-            return { success: false, error: emailValidation.error.errors[0].message };
+            return { success: false, error: emailValidation.error.issues[0].message };
         }
         
         const usernameValidation = usernameSchema.safeParse(username);
         if (!usernameValidation.success) {
-            return { success: false, error: usernameValidation.error.errors[0].message };
+            return { success: false, error: usernameValidation.error.issues[0].message };
         }
         
         const tokenValidation = tokenSchema.safeParse(token);
         if (!tokenValidation.success) {
-            return { success: false, error: tokenValidation.error.errors[0].message };
+            return { success: false, error: tokenValidation.error.issues[0].message };
         }
         
         try {
@@ -199,12 +199,12 @@ export class EmailVerificationService {
 
         const emailValidation = emailSchema.safeParse(email);
         if (!emailValidation.success) {
-            return { success: false, error: emailValidation.error.errors[0].message };
+            return { success: false, error: emailValidation.error.issues[0].message };
         }
         
         const usernameValidation = usernameSchema.safeParse(username);
         if (!usernameValidation.success) {
-            return { success: false, error: usernameValidation.error.errors[0].message };
+            return { success: false, error: usernameValidation.error.issues[0].message };
         }
         
         try {
@@ -230,17 +230,17 @@ export class EmailVerificationService {
 
         const emailValidation = emailSchema.safeParse(email);
         if (!emailValidation.success) {
-            return { success: false, error: emailValidation.error.errors[0].message };
+            return { success: false, error: emailValidation.error.issues[0].message };
         }
         
         const usernameValidation = usernameSchema.safeParse(username);
         if (!usernameValidation.success) {
-            return { success: false, error: usernameValidation.error.errors[0].message };
+            return { success: false, error: usernameValidation.error.issues[0].message };
         }
         
         const habitTitleValidation = habitTitleSchema.safeParse(habitTitle);
         if (!habitTitleValidation.success) {
-            return { success: false, error: habitTitleValidation.error.errors[0].message };
+            return { success: false, error: habitTitleValidation.error.issues[0].message };
         }
         
         try {

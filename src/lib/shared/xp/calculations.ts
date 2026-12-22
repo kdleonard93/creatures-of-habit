@@ -11,10 +11,6 @@ export function getXpRequiredForLevel(level: number): number {
 	return Math.floor(BASE_XP * (level - 1) ** GROWTH_EXPONENT);
 }
 
-export function getXpForLevelUp(level: number): number {
-	return getXpRequiredForLevel(level + 1) - getXpRequiredForLevel(level);
-}
-
 export function getLevelFromXp(xp: number): number {
 	if (!Number.isFinite(xp) || xp <= 0) return 1;
 

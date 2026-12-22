@@ -101,6 +101,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Dashboard | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-8">
 	<!-- Top Hero Row -->
 	<div class="grid grid-cols-1 items-center gap-6 lg:grid-cols-12">
@@ -115,7 +119,7 @@
 				Welcome back, {props.data.user.username}
 			</h1>
 			<p class="max-w-xl text-sm text-muted-foreground sm:text-base">
-				Check off today's habits to earn XP, build streaks, and grow your creature companion.
+				Check off today's habits to earn XP and Gold, build streaks, and grow your creature companion.
 			</p>
 
 			<!-- Quick Daily Loop Badges -->
@@ -125,7 +129,7 @@
 				>
 					<Flame class="h-3.5 w-3.5 text-medium" />
 					<span>Best streak:</span>
-					<strong class="font-mono tabular-nums">{bestActiveStreak}d</strong>
+					<strong class="font-mono tabular-nums">{bestActiveStreak}</strong>
 				</span>
 
 				<a

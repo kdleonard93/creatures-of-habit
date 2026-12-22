@@ -71,6 +71,10 @@
 	});
 </script>
 
+<svelte:head>
+	<title>Verify Your Email | Creatures of Habit</title>
+</svelte:head>
+
 <div class="flex items-center justify-center py-10">
 	<div class="w-full max-w-md rounded-2xl border border-border/90 bg-card p-8 shadow-card">
 		<!-- Icon -->

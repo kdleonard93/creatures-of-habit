@@ -71,50 +71,6 @@ export function isEquipmentEligibleForClass(
 	return item.classRestrictions.includes(creatureClass);
 }
 
-export type PurchaseCheckResult =
-	| { ok: true }
-	| {
-			ok: false;
-			reason: 'ALREADY_OWNED' | 'CLASS_RESTRICTED' | 'INSUFFICIENT_GOLD';
-			message: string;
-	  };
-
-/** Shared purchase validation used by both the server transaction and shop UI. */
-export function canPurchaseEquipment(params: {
-	item: Equipment;
-	creatureClass: CreatureClassType;
-	gold: number;
-	ownedItemIds: ReadonlySet<string>;
-}): PurchaseCheckResult {
-	const { item, creatureClass, gold, ownedItemIds } = params;
-
-	if (ownedItemIds.has(item.id)) {
-		return {
-			ok: false,
-			reason: 'ALREADY_OWNED',
-			message: 'You already own this item'
-		};
-	}
-
-	if (!isEquipmentEligibleForClass(item, creatureClass)) {
-		return {
-			ok: false,
-			reason: 'CLASS_RESTRICTED',
-			message: `Your class cannot equip ${item.name}`
-		};
-	}
-
-	if (gold < item.price) {
-		return {
-			ok: false,
-			reason: 'INSUFFICIENT_GOLD',
-			message: `Not enough gold (need ${item.price}, have ${gold})`
-		};
-	}
-
-	return { ok: true };
-}
-
 export function formatGold(amount: number): string {
 	const safe = Number.isFinite(amount) ? Math.max(0, Math.floor(amount)) : 0;
 	return safe.toLocaleString('en-US');

@@ -103,6 +103,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Your Habits | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-6">
 	<div
 		class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end"
@@ -110,7 +114,7 @@
 		<div class="space-y-1">
 			<h1 class="font-display text-3xl font-bold tracking-tight text-foreground">Your Habits</h1>
 			<p class="text-sm text-muted-foreground">
-				Manage your active routines, track streaks, and earn XP on completion.
+				Manage your active routines, track streaks, and earn XP and Gold on completion.
 			</p>
 		</div>
 		<div class="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">

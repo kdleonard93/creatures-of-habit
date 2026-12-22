@@ -7,6 +7,7 @@ import { rateLimit, RateLimitPresets, getClientIP } from '$lib/server/rateLimit'
 import { isUniqueConstraintError } from '$lib/server/db/errors';
 import { z } from 'zod';
 import { captureServerException } from '$lib/server/observability';
+import { logger } from '$lib/utils/logger';
 
 /**
  * Server-side validation for waitlist submissions. `website` is the honeypot and
@@ -39,28 +40,19 @@ export const POST: RequestHandler = async (event) => {
         const validatedData = waitlistSchema.parse(data);
         const email = validatedData.email;
 
-        // Honeypot: a bot filled the hidden field. Pretend success, store nothing.
-        if (validatedData.website) {
+        // A negative elapsed time means the visitor's clock runs fast, not that they are a bot.
+        const elapsedMs =
+            validatedData.renderedAt === undefined ? null : Date.now() - validatedData.renderedAt;
+        const submittedTooFast = elapsedMs !== null && elapsedMs >= 0 && elapsedMs < MIN_SUBMIT_MS;
+
+        // Bots fill the hidden honeypot field or post instantly. Pretend success, store nothing.
+        if (validatedData.website || submittedTooFast) {
             return json({
                 success: true,
                 message: 'Thanks for joining the waitlist! We\'ll notify you when we launch.',
                 redirectTo: '/waitlist/thank-you'
             });
         }
-
-        // Time-to-submit: a bot posts instantly. Skip the store but stay quiet.
-        if (
-            validatedData.renderedAt !== undefined &&
-            Date.now() - validatedData.renderedAt < MIN_SUBMIT_MS
-        ) {
-            return json({
-                success: true,
-                message: 'Thanks for joining the waitlist! We\'ll notify you when we launch.',
-                redirectTo: '/waitlist/thank-you'
-            });
-        }
-
-        console.info('Received waitlist submission:', { email: "REDACTED" });
 
         // Check if email already exists
         const existingEntry = await db.select()
@@ -96,8 +88,6 @@ export const POST: RequestHandler = async (event) => {
             status: 'new',
         }).returning();
 
-        console.info('Successfully added to waitlist:', { id: "REDACTED", email: "REDACTED" });
-
         return json({
             success: true,
             message: 'Thanks for joining the waitlist! We\'ll notify you when we launch.',
@@ -106,8 +96,6 @@ export const POST: RequestHandler = async (event) => {
         });
 
     } catch (error) {
-        console.error('Waitlist submission error:', error);
-
         if (error instanceof SyntaxError) {
             return json({
                 success: false,
@@ -134,6 +122,9 @@ export const POST: RequestHandler = async (event) => {
             });
         }
 
+        logger.error('Waitlist submission error', {
+            error: error instanceof Error ? error.message : String(error)
+        });
         captureServerException(error, { operation: 'waitlist.submit' });
         return json({
             success: false,

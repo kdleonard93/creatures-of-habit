@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { user, userPreferences } from '$lib/server/db/schema';
+import { passwordResetToken, user, userPreferences } from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { hashPassword, verifyPassword } from '$lib/utils/password';
 import { invalidateOtherSessionsAndReissueCookie } from '$lib/server/auth';
@@ -77,6 +77,9 @@ export const actions: Actions = {
 		const hashedPassword = await hashPassword(newPassword);
 		await db.transaction(async (tx) => {
 			await tx.update(user).set({ passwordHash: hashedPassword }).where(eq(user.id, userId));
+
+			// A reset link requested before this change must stop working too.
+			await tx.delete(passwordResetToken).where(eq(passwordResetToken.userId, userId));
 
 			// Sign out every OTHER session atomically while keeping the caller signed in.
 			await invalidateOtherSessionsAndReissueCookie(

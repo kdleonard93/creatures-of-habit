@@ -79,6 +79,10 @@
 	}
 </script>
 
+<svelte:head>
+	<title>Deleted Habits | Creatures of Habit</title>
+</svelte:head>
+
 <div class="space-y-6">
 	<div
 		class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end"

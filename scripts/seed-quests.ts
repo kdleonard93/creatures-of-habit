@@ -8,8 +8,9 @@ import { drizzle } from 'drizzle-orm/libsql';
 import { createScriptClient } from './lib/dbTarget';
 import * as schema from '../src/lib/server/db/schema';
 
-// Target the local database by default. Pass --remote to seed Turso.
-const { client } = createScriptClient();
+// Target the local database by default. Pass --staging or --remote to seed Turso;
+// DB_TARGET alone is ignored so a leftover env var cannot write to production.
+const { client } = createScriptClient(process.argv, { allowEnvTarget: false });
 const db = drizzle(client, { schema });
 
 const { questTemplates } = schema;
@@ -94,15 +95,15 @@ async function seedQuestTemplates(): Promise<void> {
         await db.insert(questTemplates).values(templates);
         console.log(`Seeded ${templates.length} quest templates successfully!`);
     } catch (error: any) {
-        if (error.code === 'SQLITE_ERROR' && error.message?.includes('no such table')) {
+        // Drizzle wraps the driver error, so the useful message is on `cause`.
+        const message = String(error?.cause?.message ?? error?.message);
+        if (message.includes('no such table')) {
             console.error('Database tables not found!');
-            console.error('Run: pnpm db:push');
-        } else if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
-            console.log('Quest templates already exist, skipping seed.');
+            console.error('Run: pnpm db:migrate');
         } else {
             console.error('Error seeding quest templates:', error);
-            process.exit(1);
         }
+        process.exit(1);
     }
 }
 

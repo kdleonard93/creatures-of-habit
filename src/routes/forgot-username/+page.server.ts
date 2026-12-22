@@ -20,9 +20,9 @@ export const actions = {
     await rateLimit(event, RateLimitPresets.PASSWORD_RESET);
 
     const formData = await event.request.formData();
-    const email = formData.get('email') as string | null;
+    const email = formData.get('email');
 
-    if (!email) {
+    if (typeof email !== 'string' || !email) {
       return fail(400, { message: 'Email is required' });
     }
     // Sanitize email

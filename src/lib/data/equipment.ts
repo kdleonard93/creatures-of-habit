@@ -954,3 +954,11 @@ export const equipmentDefinitions: Record<string, Equipment> = {
 };
 
 export const equipmentCatalog: Equipment[] = Object.values(equipmentDefinitions);
+
+/** Look up catalog bonuses for equipped rows, in the shape `getEffectiveStats` expects. */
+export function getEquipmentBonuses(equipped: Array<{ slot: string; itemId: string }>) {
+	return equipped.map(({ slot, itemId }) => ({
+		slot,
+		bonuses: equipmentDefinitions[itemId]?.bonuses
+	}));
+}

@@ -15,6 +15,10 @@
     let passwordsMatch = $derived(password === confirmPassword);
 </script>
 
+<svelte:head>
+    <title>Reset Password | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-md py-6">
     <Card>
         <CardHeader class="space-y-1">
@@ -46,7 +50,7 @@
                                 duration: 5000
                             });
                             // Redirect to login page
-                            goto(result.location);
+                            goto(result.location, { invalidateAll: true });
                         }
                     };
                 })}

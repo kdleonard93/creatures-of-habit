@@ -66,10 +66,11 @@
 	class="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-md supports-[backdrop-filter]:bg-background/75"
 >
 	<div class="container mx-auto px-4 sm:px-6">
-		<div class="flex h-16 items-center justify-between gap-4">
+		<div class="flex h-16 items-center justify-between gap-2 sm:gap-4">
 			<!-- Brand -->
 			<a
 				href={isAuthenticated ? '/dashboard' : '/'}
+				aria-label="Creatures of Habit"
 				class="group flex items-center gap-2.5 text-foreground transition-opacity hover:opacity-90"
 			>
 				<span
@@ -77,7 +78,12 @@
 				>
 					{@html svgLogo}
 				</span>
-				<span class="font-display text-lg font-bold tracking-tight sm:text-xl">
+				<!-- The Gold pill and bell need the room at the narrowest phone and tablet widths. -->
+				<span
+					class="font-display text-lg font-bold tracking-tight sm:text-xl {isVerified
+						? 'hidden sm:inline md:hidden lg:inline'
+						: ''}"
+				>
 					Creatures of Habit
 				</span>
 			</a>
@@ -89,7 +95,7 @@
 					<a
 						href={item.href}
 						aria-current={active ? 'page' : undefined}
-						class="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors {active
+						class="rounded-lg px-2 py-1.5 text-sm font-medium transition-colors lg:px-3 {active
 							? 'bg-primary/15 text-primary font-semibold'
 							: 'text-muted-foreground hover:bg-surface hover:text-foreground'}"
 					>
@@ -119,9 +125,15 @@
 				<div class="hidden items-center gap-2 md:flex">
 					{#if isAuthenticated}
 						<form action="/logout" method="POST" use:enhance>
-							<Button type="submit" variant="outline" size="sm" class="flex items-center gap-1.5">
+							<Button
+								type="submit"
+								variant="outline"
+								size="sm"
+								class="flex items-center gap-1.5"
+								aria-label="Logout"
+							>
 								<LogOut class="h-3.5 w-3.5" />
-								Logout
+								<span class="hidden lg:inline">Logout</span>
 							</Button>
 						</form>
 					{:else}

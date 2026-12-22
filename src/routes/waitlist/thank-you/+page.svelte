@@ -14,6 +14,10 @@
 
 </script>
 
+<svelte:head>
+    <title>Thank You | Creatures of Habit</title>
+</svelte:head>
+
 <div class="mx-auto max-w-2xl py-8 text-center">
     <!-- Success Icon -->
     <div class="mb-7 flex justify-center">

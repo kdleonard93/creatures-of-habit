@@ -7,7 +7,6 @@ import {
 	STAT_BOOST_POINT_CAP,
 	LEVEL_STAT_POINT_INTERVAL,
 	QUEST_DIFFICULTY_BASE_THRESHOLDS,
-	createInitialStats,
 	allocateStatPoints,
 	getBaseStatCap,
 	getTotalStatPoints,
@@ -33,6 +32,15 @@ const ALL_TEN: CreatureStats = {
 	charisma: 10
 };
 
+const FLOOR_STATS: CreatureStats = {
+	strength: STAT_MIN,
+	dexterity: STAT_MIN,
+	constitution: STAT_MIN,
+	intelligence: STAT_MIN,
+	wisdom: STAT_MIN,
+	charisma: STAT_MIN
+};
+
 describe('shared stats constants', () => {
 	it('exposes the approved model constants', () => {
 		expect(STAT_MIN).toBe(8);
@@ -42,19 +50,6 @@ describe('shared stats constants', () => {
 		expect(STAT_BOOST_POINT_CAP).toBe(20);
 		expect(LEVEL_STAT_POINT_INTERVAL).toBe(5);
 		expect(QUEST_DIFFICULTY_BASE_THRESHOLDS).toEqual({ easy: 10, medium: 14, hard: 18 });
-	});
-
-	it('creates initial stats at the floor with no points spent', () => {
-		const stats = createInitialStats();
-		expect(stats).toEqual({
-			strength: 8,
-			dexterity: 8,
-			constitution: 8,
-			intelligence: 8,
-			wisdom: 8,
-			charisma: 8
-		});
-		expect(getTotalStatPoints(stats)).toBe(0);
 	});
 
 	it('scales the base stat cap by level (15 + level)', () => {
@@ -70,7 +65,7 @@ describe('shared stats constants', () => {
 
 describe('allocateStatPoints', () => {
 	it('spends and refunds one point per step', () => {
-		let result = allocateStatPoints(createInitialStats(), 'strength', true);
+		let result = allocateStatPoints(FLOOR_STATS, 'strength', true);
 		expect(result.stats.strength).toBe(9);
 		expect(result.remainingPoints).toBe(INITIAL_STAT_POINTS - 1);
 
@@ -84,20 +79,20 @@ describe('allocateStatPoints', () => {
 	});
 
 	it('refuses to increment past CREATION_STAT_MAX', () => {
-		const maxed: CreatureStats = { ...createInitialStats(), strength: CREATION_STAT_MAX };
+		const maxed: CreatureStats = { ...FLOOR_STATS, strength: CREATION_STAT_MAX };
 		const result = allocateStatPoints(maxed, 'strength', true);
 		expect(result.stats.strength).toBe(CREATION_STAT_MAX);
 		expect(result.remainingPoints).toBe(INITIAL_STAT_POINTS - (CREATION_STAT_MAX - STAT_MIN));
 	});
 
 	it('refuses to decrement below the floor', () => {
-		const result = allocateStatPoints(createInitialStats(), 'strength', false);
+		const result = allocateStatPoints(FLOOR_STATS, 'strength', false);
 		expect(result.stats.strength).toBe(STAT_MIN);
 		expect(result.remainingPoints).toBe(INITIAL_STAT_POINTS);
 	});
 
 	it('refuses to spend the budget into negative remaining points', () => {
-		let stats: CreatureStats = { ...createInitialStats() };
+		let stats: CreatureStats = { ...FLOOR_STATS };
 		let remaining = INITIAL_STAT_POINTS;
 		const keys = Object.keys(stats) as (keyof CreatureStats)[];
 		for (const key of keys) {

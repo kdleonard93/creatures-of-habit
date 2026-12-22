@@ -116,6 +116,15 @@ describe('POST /api/waitlist (real handler)', () => {
 		expect(stored[0].referralSource).toHaveLength(200);
 	});
 
+	it('stores signups from visitors whose clock runs fast', async () => {
+		const response = await POST(
+			request({ email: 'ada@example.com', renderedAt: Date.now() + 5 * 60_000 }, '10.0.0.20')
+		);
+
+		expect(response.status).toBe(200);
+		expect(await rows()).toHaveLength(1);
+	});
+
 	it('silently accepts a filled honeypot without storing', async () => {
 		const response = await POST(
 			request(

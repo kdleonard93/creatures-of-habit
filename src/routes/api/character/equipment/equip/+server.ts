@@ -8,7 +8,7 @@ import { logger } from '$lib/utils/logger';
 
 const equipSchema = z.object({
 	itemId: z.string().trim().min(1, 'Item ID is required').max(100, 'Invalid item ID'),
-	equipped: z.boolean({ invalid_type_error: 'equipped must be a boolean' })
+	equipped: z.boolean('equipped must be a boolean')
 });
 
 export const POST: RequestHandler = async (event) => {

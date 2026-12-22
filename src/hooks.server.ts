@@ -36,8 +36,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	// Apply security headers to resolved responses (includes nonce in CSP)
 	setSecurityHeaders(event);
 
+	// Use the matched route for access checks. SvelteKit decodes paths before routing but
+	// `url.pathname` stays encoded, so `/api/%68abits` would slip past a pathname check.
+	const routePath = event.route.id ?? event.url.pathname;
+
 	// Defense-in-depth: block all /api/dev/* routes outside local development before auth/routing.
-	if (!dev && (event.url.pathname === '/api/dev' || event.url.pathname.startsWith('/api/dev/'))) {
+	if (!dev && (routePath === '/api/dev' || routePath.startsWith('/api/dev/'))) {
 		return applySecurityHeaders(json({ error: 'Not found' }, { status: 404 }), event);
 	}
 
@@ -70,7 +74,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const currentUser = event.locals.user;
 	if (currentUser) {
-		const gate = getVerificationGate(event.url.pathname, currentUser.emailVerified);
+		const gate = getVerificationGate(routePath, currentUser.emailVerified);
 		if (gate === 'api') {
 			return applySecurityHeaders(
 				json({ error: 'Email verification required' }, { status: 403 }),

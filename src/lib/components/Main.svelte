@@ -168,7 +168,7 @@
 					</div>
 					<CardTitle>XP & Leveling</CardTitle>
 					<CardDescription>
-						Earn experience points for every completed habit and level up your creature companion.
+						Earn XP and Gold for every completed habit and level up your creature companion.
 					</CardDescription>
 				</CardHeader>
 			</Card>
@@ -190,7 +190,7 @@
 					</div>
 					<CardTitle>Character Progression</CardTitle>
 					<CardDescription>
-						Customize your creature with 4 races, 8 classes, equipment bonuses, and 6 core stats.
+						Customize your creature with 4 races, 8 classes, gear from the Equipment Shop, and 6 core stats.
 					</CardDescription>
 				</CardHeader>
 			</Card>
@@ -201,7 +201,7 @@
 					</div>
 					<CardTitle>Daily Quests</CardTitle>
 					<CardDescription>
-						Take on 5-question narrative encounters with stat checks for bonus XP and stat points.
+						Take on 5-question narrative encounters with stat checks for bonus XP, Gold, and stat points.
 					</CardDescription>
 				</CardHeader>
 			</Card>
@@ -257,7 +257,7 @@
 				</div>
 				<h3 class="font-display text-xl font-semibold text-foreground">Complete Tasks</h3>
 				<p class="mt-2 text-sm leading-relaxed text-muted-foreground">
-					Check off habits as you finish them in real life to earn XP and extend your streak.
+					Check off habits as you finish them in real life to earn XP and Gold and extend your streak.
 				</p>
 			</Card>
 			<Card class="p-6 text-center">

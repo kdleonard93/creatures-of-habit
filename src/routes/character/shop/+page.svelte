@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { dev } from '$app/environment';
-	import { invalidateAll } from '$app/navigation';
+	import { refreshPageData } from '$lib/client/invalidate';
 	import type { PageData } from './$types';
 	import type {
 		CreatureStats,
@@ -132,14 +132,6 @@
 		}
 	}
 
-	function safeInvalidateAll() {
-		try {
-			void Promise.resolve(invalidateAll()).catch(() => {});
-		} catch {
-			// Outside SvelteKit router context (isolated component tests).
-		}
-	}
-
 	async function buyItem(itemId: string) {
 		if (busyItemId !== null) return;
 		busyItemId = itemId;
@@ -176,7 +168,7 @@
 					? `Purchased and equipped ${result.item.name}!`
 					: `Purchased ${result.item.name}! Equip it anytime from your inventory.`
 			);
-			safeInvalidateAll();
+			refreshPageData();
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Failed to purchase item');
 		} finally {
@@ -217,7 +209,7 @@
 			toast.success(
 				result.equipped ? `Equipped ${result.item.name}` : `Unequipped ${result.item.name}`
 			);
-			safeInvalidateAll();
+			refreshPageData();
 		} catch (err) {
 			toast.error(err instanceof Error ? err.message : 'Failed to update equipment');
 		} finally {
@@ -228,7 +220,7 @@
 	onMount(() => {
 		if (!dev) return;
 		const onDevAction = () => {
-			safeInvalidateAll();
+			refreshPageData();
 		};
 		window.addEventListener('dev:toolbar-action', onDevAction);
 		return () => {
@@ -358,6 +350,7 @@
 								size="sm"
 								class="w-full"
 								disabled={busyItemId !== null}
+								aria-label={`Unequip ${equippedItem.name}`}
 								on:click={() => toggleEquip(equippedItem.itemId, false)}
 							>
 								{busyItemId === equippedItem.itemId ? 'Updating...' : 'Unequip'}
@@ -381,7 +374,7 @@
 					<CardTitle class="text-xl">Your Inventory</CardTitle>
 					<CardDescription>Swap owned gear into your active slots at any time</CardDescription>
 				</div>
-				<Badge variant="secondary" class="font-mono">{inventory.length} items</Badge>
+				<Badge variant="secondary" class="font-mono">{inventory.length} {inventory.length === 1 ? 'item' : 'items'}</Badge>
 			</div>
 		</CardHeader>
 		<CardContent class="pt-5">
@@ -428,6 +421,7 @@
 										size="sm"
 										class="w-full gap-1.5"
 										disabled={busyItemId !== null}
+										aria-label={`Unequip ${item.name}`}
 										on:click={() => toggleEquip(item.itemId, false)}
 									>
 										<Check class="h-3.5 w-3.5 text-success" />
@@ -439,6 +433,7 @@
 										size="sm"
 										class="w-full"
 										disabled={busyItemId !== null}
+										aria-label={`Equip ${item.name}`}
 										on:click={() => toggleEquip(item.itemId, true)}
 									>
 										{busyItemId === item.itemId ? 'Equipping...' : 'Equip'}
@@ -476,6 +471,7 @@
 							size="sm"
 							variant={selectedSlot === slotOption ? 'default' : 'outline'}
 							class="capitalize"
+							aria-pressed={selectedSlot === slotOption}
 							on:click={() => (selectedSlot = slotOption as 'all' | EquipmentSlot)}
 						>
 							{slotOption}
@@ -558,6 +554,7 @@
 										size="sm"
 										variant="outline"
 										disabled={busyItemId !== null}
+										aria-label={`Equip ${item.name}`}
 										on:click={() => toggleEquip(item.id, true)}
 									>
 										{busyItemId === item.id ? 'Equipping...' : 'Equip'}
@@ -577,6 +574,7 @@
 										variant="default"
 										class="gap-1.5"
 										disabled={busyItemId !== null}
+										aria-label={`Buy ${item.name}`}
 										on:click={() => buyItem(item.id)}
 									>
 										<Sparkles class="h-3.5 w-3.5" />

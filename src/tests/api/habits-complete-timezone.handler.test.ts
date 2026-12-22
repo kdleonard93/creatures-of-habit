@@ -72,4 +72,24 @@ describe('habit completion uses the user time zone', () => {
 		expect(completion.completedAt).toBe('2026-01-06');
 		expect(streak.lastCompletedAt).toBe('2026-01-06');
 	});
+
+	it('does not move last_completed_at backwards after traveling west', async () => {
+		const user = await seedUser(testDb.db, { timezone: 'America/Chicago' });
+		await seedCreature(testDb.db, user.id);
+		const habit = await seedHabit(testDb.db, user.id, { startDate: '2026-01-01' });
+		await testDb.db.insert(habitStreak).values({
+			habitId: habit.id,
+			userId: user.id,
+			currentStreak: 7,
+			longestStreak: 7,
+			lastCompletedAt: '2026-01-06'
+		});
+
+		const { response, completion, streak } = await completeAndRead(habit.id, user);
+
+		expect(response.status).toBe(200);
+		expect(completion.completedAt).toBe('2026-01-05');
+		expect(streak.currentStreak).toBe(7);
+		expect(streak.lastCompletedAt).toBe('2026-01-06');
+	});
 });

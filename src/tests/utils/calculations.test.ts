@@ -3,8 +3,7 @@ import {
   getXpRequiredForLevel, 
   getLevelFromXp, 
   getLevelProgress, 
-  calculateHabitXp,
-  getXpForLevelUp
+  calculateHabitXp
 } from '$lib/shared/xp/calculations';
 
 describe('XP Calculations', () => {
@@ -45,20 +44,6 @@ describe('XP Calculations', () => {
       
       expect(gap10to11).toBeGreaterThan(gap2to3);
       expect(gap20to21).toBeGreaterThan(gap10to11);
-    });
-  });
-
-  describe('getXpForLevelUp', () => {
-    it('should return the XP gap to reach the next level', () => {
-      expect(getXpForLevelUp(1)).toBe(25);  // 25 - 0
-      expect(getXpForLevelUp(2)).toBe(62);  // 87 - 25
-      expect(getXpForLevelUp(3)).toBe(93);  // 180 - 87
-    });
-
-    it('should always return positive values', () => {
-      for (let level = 1; level <= 50; level++) {
-        expect(getXpForLevelUp(level)).toBeGreaterThan(0);
-      }
     });
   });
 

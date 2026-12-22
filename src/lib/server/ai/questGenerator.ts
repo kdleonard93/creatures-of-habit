@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { CreatureStats } from '$lib/types';
 import {
 	AiClientError,
+	EMPTY_AI_USAGE,
 	getAiConfig,
 	requestStructuredJson,
 	type AiClientConfig,
@@ -323,12 +324,6 @@ export async function generateQuestContent(
 	options: QuestGenerationOptions = {}
 ): Promise<QuestGenerationSuccess> {
 	const messages = buildQuestMessages(input);
-	const emptyUsage: AiUsage = {
-		promptTokens: null,
-		completionTokens: null,
-		totalTokens: null,
-		costUsd: null
-	};
 
 	let response: Awaited<ReturnType<typeof requestStructuredJson>>;
 	try {
@@ -363,7 +358,7 @@ export async function generateQuestContent(
 				baseUrl: fallbackConfig.baseUrl,
 				httpStatus: null,
 				latencySeconds: 0,
-				usage: emptyUsage
+				usage: { ...EMPTY_AI_USAGE }
 			}
 		);
 	}

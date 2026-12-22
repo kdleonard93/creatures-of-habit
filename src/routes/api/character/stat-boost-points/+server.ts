@@ -4,27 +4,20 @@ import { db } from '$lib/server/db';
 import { creatureStats, creature, creatureEquipment } from '$lib/server/db/schema';
 import { and, eq } from 'drizzle-orm';
 import {
+	DEFAULT_BASE_STATS,
 	getAvailableLevelPoints,
 	getBaseStatCap,
 	getEffectiveStats,
 	getLevelStatPoints,
-	getTotalAvailableStatPoints
+	getTotalAvailableStatPoints,
+	pickCoreStats
 } from '$lib/shared/stats';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
-import { equipmentDefinitions } from '$lib/data/equipment';
-import type { CreatureRaceType, CreatureClassType, CreatureStats } from '$lib/types';
+import { getEquipmentBonuses } from '$lib/data/equipment';
+import type { CreatureRaceType, CreatureClassType } from '$lib/types';
 import { captureServerException } from '$lib/server/observability';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { logger } from '$lib/utils/logger';
-
-const DEFAULT_BASE_STATS: CreatureStats = {
-	strength: 10,
-	dexterity: 10,
-	constitution: 10,
-	intelligence: 10,
-	wisdom: 10,
-	charisma: 10
-};
 
 export const GET: RequestHandler = async (event) => {
 	const session = await event.locals.auth();
@@ -83,27 +76,13 @@ export const GET: RequestHandler = async (event) => {
 			statData = repaired;
 		}
 
-		const baseStats: CreatureStats = statData
-			? {
-					strength: statData.strength,
-					dexterity: statData.dexterity,
-					constitution: statData.constitution,
-					intelligence: statData.intelligence,
-					wisdom: statData.wisdom,
-					charisma: statData.charisma
-				}
-			: { ...DEFAULT_BASE_STATS };
-
-		const equipmentWithBonuses = equipment.map((item) => ({
-			slot: item.slot,
-			bonuses: equipmentDefinitions[item.itemId]?.bonuses
-		}));
+		const baseStats = pickCoreStats(statData ?? DEFAULT_BASE_STATS);
 
 		const effectiveStats = getEffectiveStats(
 			baseStats,
 			userCreature.race as CreatureRaceType,
 			userCreature.class as CreatureClassType,
-			equipmentWithBonuses
+			getEquipmentBonuses(equipment)
 		);
 
 		const level = userCreature.level ?? getLevelFromXp(userCreature.experience ?? 0);
@@ -126,12 +105,7 @@ export const GET: RequestHandler = async (event) => {
 			availableLevelPoints,
 			totalAvailablePoints,
 			baseStats,
-			strength: effectiveStats.strength,
-			dexterity: effectiveStats.dexterity,
-			constitution: effectiveStats.constitution,
-			intelligence: effectiveStats.intelligence,
-			wisdom: effectiveStats.wisdom,
-			charisma: effectiveStats.charisma
+			...effectiveStats
 		});
 	} catch (error) {
 		logger.error('Error getting stat boost points', {

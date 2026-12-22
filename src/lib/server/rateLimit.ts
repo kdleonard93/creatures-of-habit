@@ -46,9 +46,10 @@ export async function rateLimit(
 		statusCode = 429
 	} = config;
 
-	const key = keyGenerator 
-		? keyGenerator(event) 
-		: `${getClientIP(event)}:${event.url.pathname}`;
+	// Key on the matched route: `/login` and `/%6cogin` are the same page and must share a budget.
+	const key = keyGenerator
+		? keyGenerator(event)
+		: `${getClientIP(event)}:${event.route.id ?? event.url.pathname}`;
 
 	const now = Date.now();
     
