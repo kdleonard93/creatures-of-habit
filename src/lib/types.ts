@@ -134,29 +134,6 @@ export interface ContactFormData {
 export type HabitFrequency = 'daily' | 'weekly' | 'custom';
 export type HabitDifficulty = 'easy' | 'medium' | 'hard';
 
-export interface Notifications {
-	id: string;
-	message: string;
-	type: NotificationType;
-	subject: string;
-	timestamp: Date;
-	browserNotification?: Notification;
-	category?: NotificationCategory;
-}
-
-export interface NotificationBackend {
-    sendEmail(
-        subject: string,
-        message: string,
-        category?: NotificationCategory,
-        habitTitle?: string
-    ): Promise<void>;
-}
-
-export type NotificationChannel = 'email' | 'push' | 'in-app';
-export type NotificationCategory = 'reminder' | 'achievement' | 'system' | 'quest';
-export type NotificationType = NotificationChannel;
-
 export interface WaitlistData {
     title: string;
     description: string;
@@ -174,6 +151,8 @@ export type EmailOptions = {
 	to: string;
 	subject: string;
 	replyTo?: string;
+	/** Lets a retry reuse the same key so the provider never delivers the email twice. */
+	idempotencyKey?: string;
 } & ({ html: string; text?: string } | { text: string; html?: string });
 
 export interface EmailProvider {

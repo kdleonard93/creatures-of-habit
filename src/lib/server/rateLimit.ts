@@ -179,11 +179,6 @@ export const RateLimitPresets = {
 		windowMs: 15 * 60 * 1000,
 		message: 'Too many password change attempts.'
 	},
-	NOTIFICATION: {
-		maxRequests: 10,
-		windowMs: 60 * 60 * 1000,
-		message: 'Too many notifications sent.'
-	},
 	QUEST: {
 		maxRequests: 60,
 		windowMs: 15 * 60 * 1000,

@@ -1,6 +1,5 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
-import { notificationManager } from '$lib/notifications/NotificationManager';
 
 export async function extractApiError(response: Response, fallback: string): Promise<string> {
 	try {
@@ -61,13 +60,36 @@ export async function archiveHabitAction(habitId: string, habitTitle: string): P
 			throw new Error(await extractApiError(response, 'Failed to delete habit'));
 		}
 
-		// Cancel any active reminder timer while archived, preserving localStorage for restore.
-		notificationManager.clearNotification(`habit-reminder-${habitId}`);
 		toast.success(`${habitTitle} moved to deleted habits`);
 		await invalidateAll();
 		return true;
 	} catch (error) {
 		toast.error(`Error deleting habit: ${error instanceof Error ? error.message : error}`);
+		return false;
+	}
+}
+
+/** Save a daily reminder time (`HH:MM`), or pass null to remove it. */
+export async function setHabitReminderAction(
+	habitId: string,
+	time: string | null
+): Promise<boolean> {
+	try {
+		const response = await fetch(`/api/habits/${habitId}/reminder`, {
+			method: 'PUT',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ time })
+		});
+
+		if (!response.ok) {
+			throw new Error(await extractApiError(response, 'Failed to update reminder'));
+		}
+
+		toast.success(time ? `Reminder set for ${time}` : 'Reminder removed');
+		await invalidateAll();
+		return true;
+	} catch (error) {
+		toast.error(error instanceof Error ? error.message : 'Failed to update reminder');
 		return false;
 	}
 }

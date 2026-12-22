@@ -225,7 +225,8 @@ export class EmailVerificationService {
     async sendHabitReminderEmail(
         email: string,
         username: string,
-        habitTitle: string
+        habitTitle: string,
+        idempotencyKey?: string
     ): Promise<{ success: boolean; error?: string }> {
 
         const emailValidation = emailSchema.safeParse(email);
@@ -254,7 +255,8 @@ export class EmailVerificationService {
                 from: `${APP_NAME} <${SENDER_EMAIL}>`,
                 to: email,
                 subject: `Reminder: ${sanitizedHabitTitle} - ${APP_NAME}`,
-                html: htmlContent
+                html: htmlContent,
+                idempotencyKey
             });
         } catch (error) {
             console.error('Failed to send habit reminder email:', error);

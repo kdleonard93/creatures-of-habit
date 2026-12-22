@@ -101,6 +101,13 @@ export type HabitWriteInput = z.infer<typeof habitWriteSchema>;
 /** The archive/restore branch accepts only a single, boolean `isArchived`. */
 export const habitArchiveSchema = z.object({ isArchived: z.boolean() });
 
+export const habitReminderSchema = z.object({
+	time: z
+		.string()
+		.regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Reminder time must be in HH:MM format')
+		.nullable()
+});
+
 /** The first human-readable validation message, for a 400 response body. */
 export function firstZodMessage(error: z.ZodError): string {
 	return error.issues[0]?.message ?? 'Invalid habit data';

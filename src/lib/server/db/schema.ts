@@ -120,11 +120,15 @@ export const habit = sqliteTable('habit', {
     isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
     startDate: text('start_date').notNull(),
     endDate: text('end_date'), 
+    reminderTime: text('reminder_time'), // HH:MM in the user's time zone
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
     updatedAt: text('updated_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
         userArchivedIdx: index('idx_habit_user_archived').on(table.userId, table.isArchived),
+        reminderTimeIdx: index('idx_habit_reminder_time')
+            .on(table.reminderTime)
+            .where(sql`${table.reminderTime} IS NOT NULL`),
     };
 });
 

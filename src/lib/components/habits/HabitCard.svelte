@@ -21,6 +21,7 @@
 		nextActiveDate: string | null;
 		currentStreak?: number;
 		longestStreak?: number;
+		reminderTime?: string | null;
 	}
 
 	interface Props {
@@ -215,7 +216,7 @@
 
 		{#if showReminder}
 			<div class="w-full">
-				<HabitReminder habitId={habit.id} habitTitle={habit.title} />
+				<HabitReminder habitId={habit.id} reminderTime={habit.reminderTime ?? null} />
 			</div>
 		{/if}
 	</div>

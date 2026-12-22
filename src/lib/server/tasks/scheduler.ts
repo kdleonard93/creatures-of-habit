@@ -1,6 +1,7 @@
 import { building } from '$app/environment';
 import { runAuthCleanup } from './authCleanup';
 import { runHabitNudgesTask } from './habitNudges';
+import { runHabitRemindersTask } from './habitReminders';
 import { logger } from '$lib/utils/logger';
 import { captureServerException } from '$lib/server/observability';
 
@@ -51,7 +52,7 @@ export class TaskScheduler {
 		}
 		task.running = true;
 		try {
-			logger.info(`Running scheduled task: ${task.name}`);
+			logger.debug(`Running scheduled task: ${task.name}`);
 			task.lastRun = new Date();
 			await task.fn();
 		} catch (error) {
@@ -143,6 +144,19 @@ taskScheduler.registerTask(
 		logger.info('Habit nudges task finished', { ...summary });
 	},
 	60 * 60 * 1000,
+	{ runOnStart: true }
+);
+
+// Runs twice a minute so timer drift can never skip a reminder's exact minute.
+taskScheduler.registerTask(
+	'habit-reminders',
+	async () => {
+		const summary = await runHabitRemindersTask();
+		if (summary.notificationsCreated > 0 || summary.emailsSent > 0) {
+			logger.info('Habit reminders task finished', { ...summary });
+		}
+	},
+	30 * 1000,
 	{ runOnStart: true }
 );
 

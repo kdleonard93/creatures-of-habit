@@ -16,6 +16,7 @@ const EXPECTED: Record<string, string[]> = {
 	creature: ['gold'],
 	creature_stats: ['level_stat_points_spent'],
 	creature_equipment: ['acquired_at'],
+	habit: ['reminder_time'],
 	contacts: ['status', 'flagged'],
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
@@ -35,6 +36,7 @@ const EXPECTED: Record<string, string[]> = {
 const REQUIRED_INDEXES = [
 	'unique_habit_completion_day',
 	'idx_habit_user_archived',
+	'idx_habit_reminder_time',
 	'idx_habit_completion_user_date',
 	'idx_session_user',
 	'idx_session_expires',
