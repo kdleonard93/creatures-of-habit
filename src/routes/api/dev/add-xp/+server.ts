@@ -12,10 +12,11 @@ import { logger } from '$lib/utils/logger';
 const addXpSchema = z
 	.object({
 		amount: z.number().int().min(-10000).max(100000).default(0),
-		boostPoints: z.number().int().min(-STAT_BOOST_POINT_CAP).max(STAT_BOOST_POINT_CAP).default(0)
+		boostPoints: z.number().int().min(-STAT_BOOST_POINT_CAP).max(STAT_BOOST_POINT_CAP).default(0),
+		gold: z.number().int().min(-100000).max(100000).default(0)
 	})
-	.refine((data) => data.amount !== 0 || data.boostPoints !== 0, {
-		message: 'Provide a non-zero XP amount or boostPoints delta'
+	.refine((data) => data.amount !== 0 || data.boostPoints !== 0 || data.gold !== 0, {
+		message: 'Provide a non-zero XP amount, boostPoints, or gold delta'
 	});
 
 export const POST: RequestHandler = async (event) => {
@@ -50,13 +51,17 @@ export const POST: RequestHandler = async (event) => {
 			const previousLevel = userCreature.level ?? getLevelFromXp(previousExperience);
 			const nextExperience = Math.max(0, previousExperience + parsed.data.amount);
 			const nextLevel = getLevelFromXp(nextExperience);
+			const previousGold = userCreature.gold ?? 0;
+			const nextGold = Math.max(0, previousGold + parsed.data.gold);
 
-			if (parsed.data.amount !== 0) {
+			if (parsed.data.amount !== 0 || parsed.data.gold !== 0) {
 				await tx
 					.update(creature)
 					.set({
-						experience: nextExperience,
-						level: nextLevel
+						...(parsed.data.amount !== 0
+							? { experience: nextExperience, level: nextLevel }
+							: {}),
+						...(parsed.data.gold !== 0 ? { gold: nextGold } : {})
 					})
 					.where(eq(creature.id, userCreature.id));
 			}
@@ -102,6 +107,8 @@ export const POST: RequestHandler = async (event) => {
 				experience: nextExperience,
 				previousLevel,
 				level: nextLevel,
+				previousGold,
+				gold: nextGold,
 				previousBoostPoints,
 				statBoostPoints: nextBoostPoints
 			};
@@ -136,6 +143,16 @@ export const POST: RequestHandler = async (event) => {
 			} else {
 				const sign = appliedBoost > 0 ? '+' : '';
 				parts.push(`${sign}${appliedBoost} Boost Pt (total ${outcome.statBoostPoints})`);
+			}
+		}
+
+		if (parsed.data.gold !== 0) {
+			const appliedGold = outcome.gold - outcome.previousGold;
+			if (appliedGold === 0) {
+				parts.push(`Gold unchanged (${outcome.gold}g)`);
+			} else {
+				const sign = appliedGold > 0 ? '+' : '';
+				parts.push(`${sign}${appliedGold} Gold (total ${outcome.gold}g)`);
 			}
 		}
 

@@ -50,6 +50,13 @@
       "when": 1797872784022,
       "tag": "0006_schema_hygiene",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797913337371,
+      "tag": "0007_gold_and_equipment_shop",
+      "breakpoints": true
     }
   ]
 }

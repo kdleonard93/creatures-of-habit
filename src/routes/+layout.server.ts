@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { LayoutServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { habit, userPreferences } from '$lib/server/db/schema';
+import { creature, habit, userPreferences } from '$lib/server/db/schema';
 import {
 	DEFAULT_NOTIFICATION_PREFERENCES,
 	resolveNotificationPreferences,
@@ -16,6 +16,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	if (!auth?.user) {
 		return {
 			user: null,
+			creatureGold: 0,
 			reminderPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
 			activeHabitIds: [] as string[],
 			archivedHabitIds: [] as string[]
@@ -26,13 +27,14 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 	if (!auth.user.emailVerified) {
 		return {
 			user: auth.user,
+			creatureGold: 0,
 			reminderPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
 			activeHabitIds: [] as string[],
 			archivedHabitIds: [] as string[]
 		};
 	}
 
-	const [prefsRow, userHabits] = await Promise.all([
+	const [prefsRow, userHabits, creatureRow] = await Promise.all([
 		db
 			.select({
 				reminderNotifications: userPreferences.reminderNotifications,
@@ -47,7 +49,13 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 		db
 			.select({ id: habit.id, isArchived: habit.isArchived })
 			.from(habit)
-			.where(eq(habit.userId, auth.user.id))
+			.where(eq(habit.userId, auth.user.id)),
+		db
+			.select({ gold: creature.gold })
+			.from(creature)
+			.where(eq(creature.userId, auth.user.id))
+			.limit(1)
+			.then((rows) => rows[0])
 	]);
 
 	const reminderPreferences = resolveNotificationPreferences(prefsRow);
@@ -64,6 +72,7 @@ export const load: LayoutServerLoad = async ({ locals }) => {
 
 	return {
 		user: auth.user,
+		creatureGold: creatureRow?.gold ?? 0,
 		reminderPreferences,
 		activeHabitIds,
 		archivedHabitIds

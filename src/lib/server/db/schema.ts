@@ -27,6 +27,7 @@ export const creature = sqliteTable('creature', {
     customBackground: text('custom_background'),
     experience: integer('experience', { mode: 'number' }).notNull().default(0),
     level: integer('level', { mode: 'number' }).default(1),
+    gold: integer('gold', { mode: 'number' }).notNull().default(0),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
 }, (table) => {
     return {
@@ -59,14 +60,17 @@ export const creatureEquipment = sqliteTable('creature_equipment', {
     creatureId: text('creature_id')
         .notNull()
         .references(() => creature.id, { onDelete: 'cascade' }),
-    slot: text('slot').notNull(), // 'weapon', 'armor', etc.
+    slot: text('slot').notNull(), // 'weapon', 'armor', 'accessory'
     itemId: text('item_id').notNull(),
     equipped: integer('equipped').notNull().default(1),
+    acquiredAt: text('acquired_at'),
 }, (table) => {
     return {
         uniqueCreatureEquipmentSlot: uniqueIndex('unique_creature_equipment_slot')
             .on(table.creatureId, table.slot)
             .where(sql`${table.equipped} = 1`),
+        uniqueCreatureEquipmentItem: uniqueIndex('unique_creature_equipment_item')
+            .on(table.creatureId, table.itemId),
     };
 });
 

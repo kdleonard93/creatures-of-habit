@@ -32,12 +32,27 @@
 	import { getLevelFromXp } from '$lib/shared/xp/calculations';
 	import { Badge } from '$lib/components/ui/badge';
 	import { Button } from '$lib/components/ui/button';
-	import { Swords, Sword, Brain, Heart, Clover, Wand, Target } from '@lucide/svelte';
+	import { formatGold } from '$lib/shared/economy';
+	import {
+		Swords,
+		Sword,
+		Brain,
+		Heart,
+		Clover,
+		Wand,
+		Target,
+		Coins,
+		ShoppingBag
+	} from '@lucide/svelte';
 
 	const { data } = $props<{ data: PageData }>();
 
 	const creature = $derived(data.creature);
 	const creatureLevel = $derived(creature.level ?? getLevelFromXp(creature.experience));
+	const creatureGold = $derived(creature.gold ?? 0);
+	const inventoryCount = $derived(
+		typeof data.inventoryCount === 'number' ? data.inventoryCount : (data.equipment?.length ?? 0)
+	);
 	const baseStats = $derived<CreatureStats>({
 		strength: data.stats.strength,
 		dexterity: data.stats.dexterity,
@@ -215,6 +230,19 @@
 						<Heart class="h-3.5 w-3.5" fill="currentColor" />
 						{health} HP
 					</span>
+					<a
+						href="/character/shop"
+						class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1 font-mono text-xs font-semibold text-amber-700 tabular-nums transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 dark:text-amber-300"
+					>
+						<Coins class="h-3.5 w-3.5 text-amber-500" />
+						{formatGold(creatureGold)} Gold
+					</a>
+				</div>
+				<div class="pt-1">
+					<Button href="/character/shop" size="sm" variant="outline" class="gap-1.5">
+						<ShoppingBag class="h-3.5 w-3.5" />
+						Equipment Shop &amp; Inventory
+					</Button>
 				</div>
 			</div>
 
@@ -235,7 +263,10 @@
 			<CardContent class="space-y-4 pt-5">
 				<div class="space-y-3">
 					{#each Object.entries(effectiveStats) as [stat, value]}
-						{@const modifier = statModifiers[stat as keyof typeof effectiveStats]}
+						{@const statKey = stat as keyof typeof effectiveStats}
+						{@const baseValue = baseStats[statKey]}
+						{@const bonusDelta = value - baseValue}
+						{@const modifier = statModifiers[statKey]}
 						{@const IconComponent = getStatIcon(stat)}
 						<div class="rounded-xl border border-border/70 bg-surface/50 p-3.5">
 							<div class="flex items-center justify-between gap-2">
@@ -254,9 +285,14 @@
 									</span>
 								</div>
 							</div>
-							<p class="mt-1 text-xs {getStatTone(stat as keyof typeof effectiveStats)}">
-								{getStatDescription(stat as keyof typeof effectiveStats)}
-							</p>
+							<div class="mt-1 flex items-center justify-between gap-2 text-xs">
+								<span class={getStatTone(statKey)}>
+									{getStatDescription(statKey)}
+								</span>
+								<span class="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+									Base {baseValue}{#if bonusDelta > 0} <span class="text-success">+{bonusDelta}</span>{/if}
+								</span>
+							</div>
 						</div>
 					{/each}
 				</div>
@@ -405,9 +441,14 @@
 
 				<!-- Equipment -->
 				<div>
-					<h3 class="mb-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-						Equipment
-					</h3>
+					<div class="mb-2.5 flex items-center justify-between gap-2">
+						<h3 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+							Equipped Gear
+						</h3>
+						<span class="font-mono text-xs text-muted-foreground tabular-nums">
+							{inventoryCount} owned
+						</span>
+					</div>
 					<div class="space-y-2">
 						{#each characterEquipment as item}
 							<div
@@ -428,9 +469,13 @@
 								{/if}
 							</div>
 						{:else}
-							<p class="text-sm italic text-muted-foreground">No equipment found</p>
+							<p class="text-sm italic text-muted-foreground">No equipment equipped yet</p>
 						{/each}
 					</div>
+					<Button href="/character/shop" size="sm" variant="outline" class="mt-3 w-full gap-1.5">
+						<ShoppingBag class="h-3.5 w-3.5" />
+						Manage Inventory &amp; Buy Gear
+					</Button>
 				</div>
 
 				<!-- Skills -->

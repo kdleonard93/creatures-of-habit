@@ -16,6 +16,7 @@ import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { generateQuestQuestions as generateQuestionTemplates } from '$lib/utils/questHelpers';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
+import { buildGoldEarnedEvent, calculateQuestGold } from '$lib/shared/economy';
 import { captureServerEvent } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
 import { EMPTY_AI_USAGE, getAiConfig, isAiConfigured } from '$lib/server/ai/client';
@@ -592,7 +593,7 @@ export async function answerQuestion(
 	userId: string,
 	random: () => number = Math.random
 ) {
-	return await db.transaction(
+	const result = await db.transaction(
 		async (tx) => {
 		const [questInstance] = await tx
 			.select()
@@ -748,12 +749,18 @@ export async function answerQuestion(
 			throw new QuestError('Question has already been answered', 409, 'QUESTION_ALREADY_ANSWERED');
 		}
 
-		let rewards: { exp: number; statBoostPoints: number } | null = null;
+		let rewards: { exp: number; gold: number; statBoostPoints: number } | null = null;
+		let totalGoldAfterReward: number | null = null;
 
 		if (questComplete) {
 			const baseExp = questInstance.expRewardBase ?? 50;
 			const bonusExp = newCorrectAnswers >= 3 ? (questInstance.expRewardBonus ?? 100) : 0;
 			const totalExp = baseExp + bonusExp;
+			const goldEarned = calculateQuestGold(
+				newCorrectAnswers,
+				newStatChecksPassed,
+				totalQuestions
+			);
 
 			let statBoostPoints = 0;
 			if (newCorrectAnswers >= 3) {
@@ -766,7 +773,7 @@ export async function answerQuestion(
 			// Re-read creature & stats under the active write lock so concurrent habit XP
 			// or stat spends cannot be overwritten.
 			const [freshCreature] = await tx
-				.select({ id: creature.id, experience: creature.experience })
+				.select({ id: creature.id, experience: creature.experience, gold: creature.gold })
 				.from(creature)
 				.where(eq(creature.id, creatureRecord.id))
 				.limit(1);
@@ -774,13 +781,17 @@ export async function answerQuestion(
 			const newExperience = currentExperience + totalExp;
 			const newLevel = getLevelFromXp(newExperience);
 
-			await tx
+			const [updatedCreature] = await tx
 				.update(creature)
 				.set({
 					experience: newExperience,
-					level: newLevel
+					level: newLevel,
+					gold: sql`${creature.gold} + ${goldEarned}`
 				})
-				.where(eq(creature.id, creatureRecord.id));
+				.where(eq(creature.id, creatureRecord.id))
+				.returning({ gold: creature.gold });
+			totalGoldAfterReward =
+				updatedCreature?.gold ?? (freshCreature?.gold ?? creatureRecord.gold ?? 0) + goldEarned;
 
 			let creditedBoostPoints = 0;
 			if (statBoostPoints > 0) {
@@ -808,6 +819,7 @@ export async function answerQuestion(
 
 			rewards = {
 				exp: totalExp,
+				gold: goldEarned,
 				statBoostPoints: creditedBoostPoints
 			};
 		}
@@ -838,11 +850,25 @@ export async function answerQuestion(
 			statChecksPassed: newStatChecksPassed,
 			nextQuestion,
 			questComplete,
-			rewards
+			rewards,
+			totalGoldAfterReward
 		};
 		},
 		{ behavior: 'immediate' }
 	);
+
+	if (result.questComplete && result.rewards && result.rewards.gold > 0) {
+		const goldEvent = buildGoldEarnedEvent({
+			source: 'quest',
+			amount: result.rewards.gold,
+			totalGold: result.totalGoldAfterReward ?? result.rewards.gold,
+			questId
+		});
+		captureServerEvent(goldEvent.event, goldEvent.properties, userId);
+	}
+
+	const { totalGoldAfterReward: _unusedGold, ...publicResult } = result;
+	return publicResult;
 }
 
 /**

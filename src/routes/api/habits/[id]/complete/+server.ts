@@ -9,8 +9,9 @@ import {
 	habitFrequency,
 	notification
 } from '$lib/server/db/schema';
-import { and, desc, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { calculateHabitXp, getLevelFromXp } from '$lib/shared/xp/calculations';
+import { buildGoldEarnedEvent, calculateHabitGold } from '$lib/shared/economy';
 import {
 	computeStreakUpdate,
 	getDateOnlyInTimeZone,
@@ -100,9 +101,10 @@ export const POST: RequestHandler = async (event) => {
 			});
 
 			// Only award a streak bonus when the streak actually continues; a broken
-			// streak resets to 1, so the prior streak for XP is 0.
+			// streak resets to 1, so the prior streak for XP and Gold is 0.
 			const effectivePriorStreak = nextStreak.currentStreak - 1;
 			const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
+			const goldEarned = calculateHabitGold(habitData.difficulty, effectivePriorStreak);
 
 			const [completion] = await tx
 				.insert(habitCompletion)
@@ -153,22 +155,28 @@ export const POST: RequestHandler = async (event) => {
 			const newExperience = (currentCreature.experience || 0) + experienceEarned;
 			const newLevel = getLevelFromXp(newExperience);
 
-			await tx
+			const [updatedCreature] = await tx
 				.update(creature)
 				.set({
 					experience: newExperience,
-					level: newLevel
+					level: newLevel,
+					gold: sql`${creature.gold} + ${goldEarned}`
 				})
-				.where(eq(creature.id, currentCreature.id));
+				.where(eq(creature.id, currentCreature.id))
+				.returning({ gold: creature.gold });
+
+			const newGold = updatedCreature?.gold ?? (currentCreature.gold || 0) + goldEarned;
 
 			return {
 				habitDifficulty: habitData.difficulty,
 				completion,
 				experienceEarned,
+				goldEarned,
+				newGold,
 				newLevel,
 				previousLevel
 			};
-		});
+		}, { behavior: 'immediate' });
 
 		// Best-effort 24h nudge funnel attribution so analytics never block completion.
 		try {
@@ -230,6 +238,7 @@ export const POST: RequestHandler = async (event) => {
 					habit_id: habitId,
 					difficulty: result.habitDifficulty,
 					experience_earned: result.experienceEarned,
+					gold_earned: result.goldEarned,
 					new_level: result.newLevel,
 					leveled_up: result.newLevel > result.previousLevel,
 					nudged_within_24h: nudgedWithin24h,
@@ -239,6 +248,14 @@ export const POST: RequestHandler = async (event) => {
 				},
 				userId
 			);
+			const goldEvent = buildGoldEarnedEvent({
+				source: 'habit',
+				amount: result.goldEarned,
+				totalGold: result.newGold,
+				difficulty: result.habitDifficulty,
+				habitId
+			});
+			captureServerEvent(goldEvent.event, goldEvent.properties, userId);
 		} catch (analyticsError) {
 			logger.warn('Failed to capture habit completion analytics', {
 				habitId,
@@ -250,6 +267,8 @@ export const POST: RequestHandler = async (event) => {
 			success: true,
 			completion: result.completion,
 			experienceEarned: result.experienceEarned,
+			goldEarned: result.goldEarned,
+			newGold: result.newGold,
 			newLevel: result.newLevel,
 			previousLevel: result.previousLevel,
 			leveledUp: result.newLevel > result.previousLevel

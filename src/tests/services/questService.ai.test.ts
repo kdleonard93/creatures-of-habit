@@ -369,7 +369,7 @@ describe('AI quest generation, timezone quest_date, deduplication, and correctne
 
 		const r3 = await answerQuestion(instance.id, insertedQuestions[2].id, 'A', owner.id, () => 0);
 		expect(r3.questComplete).toBe(true);
-		expect(r3.rewards).toEqual({ exp: 150, statBoostPoints: 2 });
+		expect(r3.rewards).toEqual({ exp: 150, gold: 55, statBoostPoints: 2 });
 
 		const [completedQuest] = await testDb.db
 			.select()

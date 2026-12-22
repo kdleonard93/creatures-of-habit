@@ -92,7 +92,7 @@
 						<Sparkles class="h-3 w-3 text-primary" />
 						Progression
 					</p>
-					<div class="grid grid-cols-3 gap-1.5">
+					<div class="grid grid-cols-2 gap-1.5">
 						<Button
 							variant="outline"
 							size="sm"
@@ -119,6 +119,15 @@
 							on:click={() => runDevAction('boost-1', '/api/dev/add-xp', { boostPoints: 1 })}
 						>
 							+1 Boost
+						</Button>
+						<Button
+							variant="outline"
+							size="sm"
+							class="h-7 px-2 font-mono text-xs"
+							disabled={busyAction !== null}
+							on:click={() => runDevAction('gold-250', '/api/dev/add-xp', { gold: 250 })}
+						>
+							+250 Gold
 						</Button>
 					</div>
 				</div>

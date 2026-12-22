@@ -77,37 +77,35 @@ export interface RegistrationData {
 	general: string;
 }
 
+export type EquipmentTier = 'common' | 'uncommon' | 'rare' | 'epic';
+
 export interface Equipment {
 	id: string;
 	name: string;
 	slot: EquipmentSlot;
+	tier: EquipmentTier;
+	price: number;
+	description: string;
 	requirements?: Partial<CreatureStats>;
-	bonuses?: Partial<CreatureStats>;
+	bonuses: Partial<CreatureStats>;
 	classRestrictions?: CreatureClassType[];
 }
 
 export interface EquipmentRecord {
-    id: string;
-    creatureId: string;
-    slot: EquipmentSlot;
-    itemId: string;
-    equipped: number;
+	id: string;
+	creatureId: string;
+	slot: EquipmentSlot;
+	itemId: string;
+	equipped: number;
+	acquiredAt?: string | null;
 }
 
 export interface EnhancedEquipment extends EquipmentRecord {
-    name: string;
-    details?: Equipment;
+	name: string;
+	details?: Equipment;
 }
 
-export type EquipmentSlot =
-	| 'weapon'
-	| 'offhand'
-	| 'armor'
-	| 'helmet'
-	| 'gloves'
-	| 'boots'
-	| 'accessory1'
-	| 'accessory2';
+export type EquipmentSlot = 'weapon' | 'armor' | 'accessory';
 
 export interface HabitData {
 	title: string;
