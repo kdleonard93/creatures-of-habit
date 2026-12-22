@@ -78,7 +78,7 @@ export const actions: Actions = {
 		await db.transaction(async (tx) => {
 			await tx.update(user).set({ passwordHash: hashedPassword }).where(eq(user.id, userId));
 
-			// A reset link requested before this change must stop working too.
+			// Reset links already issued must stop working too.
 			await tx.delete(passwordResetToken).where(eq(passwordResetToken.userId, userId));
 
 			// Sign out every OTHER session atomically while keeping the caller signed in.

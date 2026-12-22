@@ -101,8 +101,10 @@ export const POST: RequestHandler = async (event) => {
 				});
 
 				// Only award a streak bonus when the streak actually continues; a broken
-				// streak resets to 1, so the prior streak for XP and Gold is 0.
-				const effectivePriorStreak = nextStreak.currentStreak - 1;
+				// streak resets to 1, so the prior streak for XP and Gold is 0. Completing an
+				// earlier day after traveling west keeps the streak but earns no bonus.
+				const isEarlierDay = lastCompletedDate !== null && lastCompletedDate > today;
+				const effectivePriorStreak = isEarlierDay ? 0 : nextStreak.currentStreak - 1;
 				const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
 				const goldEarned = calculateHabitGold(habitData.difficulty, effectivePriorStreak);
 
@@ -129,8 +131,7 @@ export const POST: RequestHandler = async (event) => {
 							currentStreak: nextStreak.currentStreak,
 							longestStreak: nextStreak.longestStreak,
 							// Never move backwards when the user has traveled west since completing.
-							lastCompletedAt:
-								lastCompletedDate && lastCompletedDate > today ? lastCompletedDate : today,
+							lastCompletedAt: isEarlierDay ? lastCompletedDate : today,
 							updatedAt: formatSqliteTimestamp()
 						})
 						.where(eq(habitStreak.habitId, habitData.id));

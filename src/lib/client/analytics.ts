@@ -8,15 +8,19 @@ const environment =
 
 let ready = false;
 
+// Browsers keep percent-encoded letters, and the router still serves /%72eset-password/<token>.
+const encodable = (segment: string) =>
+	[...segment].map((char) => `(?:${char}|%${char.charCodeAt(0).toString(16)})`).join('');
+
+const TOKEN_PATH = new RegExp(
+	`(/(?:${encodable('reset-password')}|${encodable('verify-email')})/)[^/?#"\\\\]+`,
+	'gi'
+);
+
 /** Password reset and email verification links carry a live token in the path. */
 function redactTokens<T>(value: T): T {
 	if (value === undefined) return value;
-	return JSON.parse(
-		JSON.stringify(value).replace(
-			/(\/(?:reset-password|verify-email)\/)[^/?#"\\]+/g,
-			'$1[redacted]'
-		)
-	);
+	return JSON.parse(JSON.stringify(value).replace(TOKEN_PATH, '$1[redacted]'));
 }
 
 export function redactTokenUrls(event: CaptureResult | null): CaptureResult | null {

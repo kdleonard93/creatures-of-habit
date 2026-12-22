@@ -5,6 +5,8 @@ import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
 import { habitCompletion, habitStreak } from '$lib/server/db/schema';
+import { calculateHabitXp } from '$lib/shared/xp/calculations';
+import { calculateHabitGold } from '$lib/shared/economy';
 import { eq } from 'drizzle-orm';
 
 /**
@@ -73,7 +75,7 @@ describe('habit completion uses the user time zone', () => {
 		expect(streak.lastCompletedAt).toBe('2026-01-06');
 	});
 
-	it('does not move last_completed_at backwards after traveling west', async () => {
+	it('keeps the streak without a bonus when completing an earlier day after traveling west', async () => {
 		const user = await seedUser(testDb.db, { timezone: 'America/Chicago' });
 		await seedCreature(testDb.db, user.id);
 		const habit = await seedHabit(testDb.db, user.id, { startDate: '2026-01-01' });
@@ -90,6 +92,10 @@ describe('habit completion uses the user time zone', () => {
 		expect(response.status).toBe(200);
 		expect(completion.completedAt).toBe('2026-01-05');
 		expect(streak.currentStreak).toBe(7);
+		expect(await response.json()).toMatchObject({
+			experienceEarned: calculateHabitXp(habit.difficulty, 0),
+			goldEarned: calculateHabitGold(habit.difficulty, 0)
+		});
 		expect(streak.lastCompletedAt).toBe('2026-01-06');
 	});
 });

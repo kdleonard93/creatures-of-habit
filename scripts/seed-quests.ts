@@ -10,7 +10,7 @@ import * as schema from '../src/lib/server/db/schema';
 
 // Target the local database by default. Pass --staging or --remote to seed Turso;
 // DB_TARGET alone is ignored so a leftover env var cannot write to production.
-const { client } = createScriptClient(process.argv, { allowEnvTarget: false });
+const { client, target } = createScriptClient(process.argv, { allowEnvTarget: false });
 const db = drizzle(client, { schema });
 
 const { questTemplates } = schema;
@@ -99,7 +99,8 @@ async function seedQuestTemplates(): Promise<void> {
         const message = String(error?.cause?.message ?? error?.message);
         if (message.includes('no such table')) {
             console.error('Database tables not found!');
-            console.error('Run: pnpm db:migrate');
+            // db:migrate reads DB_TARGET, so name the database this script used.
+            console.error(`Run: DB_TARGET=${target.name} pnpm db:migrate`);
         } else {
             console.error('Error seeding quest templates:', error);
         }
