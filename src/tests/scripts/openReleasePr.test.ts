@@ -36,16 +36,22 @@ describe('scripts/open-release-pr helpers', () => {
 		expect(body).toContain('- abc1234 Fix email layout');
 		expect(body).toContain('- def5678 Add staging db target');
 		expect(body).toContain('`migrations/0005_rest_mode.sql`');
-		const pullIdx = body.indexOf('git checkout master && git pull --ff-only origin master');
+		const beforeMergeIdx = body.indexOf('Before merging');
 		const preflightIdx = body.indexOf('pnpm db:check-drift --remote');
 		const backupIdx = body.indexOf('pnpm db:backup --remote');
 		const migrateIdx = body.indexOf('pnpm db:migrate:remote');
 		const postCheckIdx = body.lastIndexOf('pnpm db:check-drift --remote');
-		expect(pullIdx).toBeGreaterThan(-1);
-		expect(pullIdx).toBeLessThan(preflightIdx);
+		const mergeIdx = body.indexOf('Create a merge commit');
+		expect(beforeMergeIdx).toBeGreaterThan(-1);
+		expect(beforeMergeIdx).toBeLessThan(preflightIdx);
 		expect(preflightIdx).toBeLessThan(backupIdx);
 		expect(backupIdx).toBeLessThan(migrateIdx);
 		expect(migrateIdx).toBeLessThan(postCheckIdx);
+		expect(postCheckIdx).toBeLessThan(mergeIdx);
+		expect(body).not.toContain('Pull the merged release locally');
+		expect(body).toContain('only adds schema');
+		expect(body).toContain('separate release');
+		expect(body).not.toContain('skip the steps above');
 		expect(body).toContain('Create a merge commit');
 	});
 
