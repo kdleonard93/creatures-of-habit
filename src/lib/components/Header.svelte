@@ -8,11 +8,12 @@
 		SheetTitle,
 		SheetTrigger
 	} from '$lib/components/ui/sheet';
-	import { Menu, LogOut } from '@lucide/svelte';
+	import { Menu, LogOut, Coins } from '@lucide/svelte';
 	import { page } from '$app/stores';
 	import { svgLogo } from '$lib/assets/appLogo';
 	import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { formatGold } from '$lib/shared/economy';
 	import { enhance } from '$app/forms';
 
 	let menuOpen = $state(false);
@@ -47,10 +48,16 @@
 	const path = $derived($page.url.pathname);
 	const isAuthenticated = $derived(!!$page.data.user);
 	const isVerified = $derived(Boolean($page.data.user?.emailVerified));
+	const creatureGold = $derived(
+		typeof $page.data.creatureGold === 'number' ? $page.data.creatureGold : 0
+	);
 	const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
 
 	function isActive(href: string): boolean {
 		if (href === '/') return path === '/';
+		if (href === '/character/details') {
+			return path === '/character' || path.startsWith('/character/');
+		}
 		return path === href || path.startsWith(href + '/');
 	}
 </script>
@@ -91,8 +98,18 @@
 				{/each}
 			</nav>
 
-			<!-- Right Actions (Shared ThemeToggle + Notifications, responsive Auth/Menu) -->
+			<!-- Right Actions (Shared Gold Pill + ThemeToggle + Notifications, responsive Auth/Menu) -->
 			<div class="flex items-center gap-2">
+				{#if isVerified}
+					<a
+						href="/character/shop"
+						aria-label={`Gold balance: ${creatureGold}. Open equipment shop`}
+						class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 font-mono text-xs font-semibold text-amber-700 tabular-nums transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 dark:text-amber-300"
+					>
+						<Coins class="h-3.5 w-3.5 text-amber-500" />
+						<span>{formatGold(creatureGold)}</span>
+					</a>
+				{/if}
 				<ThemeToggle />
 				{#if isVerified}
 					<NotificationCenter />

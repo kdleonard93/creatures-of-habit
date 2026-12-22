@@ -13,7 +13,9 @@ import { parseSqliteUtcTimestamp } from '../src/lib/utils/date';
 
 const EXPECTED: Record<string, string[]> = {
 	user: ['is_admin', 'timezone'],
+	creature: ['gold'],
 	creature_stats: ['level_stat_points_spent'],
+	creature_equipment: ['acquired_at'],
 	contacts: ['status', 'flagged'],
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
@@ -47,6 +49,7 @@ const REQUIRED_INDEXES = [
 	'idx_notification_user_dismissed',
 	'unique_creature_user',
 	'unique_creature_equipment_slot',
+	'unique_creature_equipment_item',
 	'unique_habit_category_user_name',
 	'unique_habit_streak_habit',
 	'unique_quest_question_number'
@@ -72,6 +75,10 @@ const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
 		label: 'duplicate equipped creature_equipment(creature_id, slot) rows',
 		sql: 'SELECT creature_id, slot, count() AS c FROM creature_equipment WHERE equipped = 1 GROUP BY creature_id, slot HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate creature_equipment(creature_id, item_id) rows',
+		sql: 'SELECT creature_id, item_id, count() AS c FROM creature_equipment GROUP BY creature_id, item_id HAVING c > 1 LIMIT 5'
 	},
 	{
 		label: 'duplicate habit_category(user_id, name) rows',

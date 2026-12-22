@@ -249,6 +249,28 @@ describe('questService answerQuestion stat checks (deterministic)', () => {
 		expect(answers.find((a) => a.questionId === questions[1].id)?.passedStatCheck).toBe(false);
 	});
 
+	it('awards Gold on quest completion and persists it to creature.gold', async () => {
+		const created = await seedQuest(0, 14);
+		questions = await seedQuestions(questId, { difficultyThreshold: 10 });
+
+		// Answer 3 correct + 2 wrong, all 5 stat checks passing (roll 0 < min chance 0.15).
+		let finalResult;
+		for (let i = 0; i < 5; i++) {
+			const choice = i < 3 ? 'A' : 'B';
+			finalResult = await answerQuestion(questId, questions[i].id, choice, owner.id, () => 0);
+		}
+
+		expect(finalResult?.questComplete).toBe(true);
+		// Base 15 + 3+ correct bonus 25 + 5/5 stat checks bonus 15 = 55 Gold.
+		expect(finalResult?.rewards?.gold).toBe(55);
+
+		const [updatedCreature] = await testDb.db
+			.select()
+			.from(creature)
+			.where(eq(creature.id, created.id));
+		expect(updatedCreature.gold).toBe(55);
+	});
+
 	it('anchors generated question difficultyThreshold to template difficulty rather than player stats', async () => {
 		const created = await seedCreature(testDb.db, owner.id);
 		await testDb.db.insert(creatureStats).values({

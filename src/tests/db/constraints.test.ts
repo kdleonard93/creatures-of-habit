@@ -53,6 +53,7 @@ describe('database uniqueness constraints and indexes (D-2, D-6)', () => {
 		expect(names.has('idx_contacts_created_at')).toBe(true);
 		expect(names.has('unique_creature_user')).toBe(true);
 		expect(names.has('unique_creature_equipment_slot')).toBe(true);
+		expect(names.has('unique_creature_equipment_item')).toBe(true);
 		expect(names.has('unique_habit_category_user_name')).toBe(true);
 		expect(names.has('unique_habit_streak_habit')).toBe(true);
 		expect(names.has('unique_quest_question_number')).toBe(true);
@@ -106,6 +107,16 @@ describe('database uniqueness constraints and indexes (D-2, D-6)', () => {
 				slot: 'weapon',
 				itemId: 'steel-sword',
 				equipped: 1
+			})
+		).rejects.toThrow();
+
+		// A duplicate copy of an already-owned itemId for the same creature is rejected.
+		await expect(
+			testDb.db.insert(creatureEquipment).values({
+				creatureId: created.id,
+				slot: 'weapon',
+				itemId: 'training-sword',
+				equipped: 0
 			})
 		).rejects.toThrow();
 	});
@@ -243,6 +254,65 @@ describe('database uniqueness constraints and indexes (D-2, D-6)', () => {
 			await expect(
 				mem.execute(
 					"INSERT INTO habit_category (id, user_id, name) VALUES ('cat-new-dup', 'u1', 'Health')"
+				)
+			).rejects.toThrow();
+		} finally {
+			mem.close();
+		}
+	});
+
+	it('migration 0007 deduplicates duplicate (creature_id, item_id) rows keeping equipped copy first', async () => {
+		const mem = createClient({ url: 'file::memory:' });
+		try {
+			await mem.execute('PRAGMA foreign_keys = ON');
+			const migrationsDir = join(process.cwd(), 'migrations');
+			for (const file of [
+				'0000_boring_toxin.sql',
+				'0001_overjoyed_scrambler.sql',
+				'0002_loving_brother_voodoo.sql',
+				'0003_notification_dedupe_key.sql',
+				'0004_db_constraint_hardening.sql',
+				'0005_notification_dismissed_at.sql',
+				'0006_schema_hygiene.sql'
+			]) {
+				const sqlText = readFileSync(join(migrationsDir, file), 'utf8');
+				for (const stmt of splitStatements(sqlText)) {
+					await mem.execute(stmt);
+				}
+			}
+
+			await mem.execute(
+				"INSERT INTO user (id, email, username, password_hash) VALUES ('u1', 'a@example.com', 'alice', 'hash')"
+			);
+			await mem.execute(
+				"INSERT INTO creature (id, user_id, name, class, race) VALUES ('c1', 'u1', 'Ember', 'warrior', 'human')"
+			);
+			// Duplicate item_id rows: one unequipped inserted first, one equipped inserted second.
+			await mem.execute(
+				"INSERT INTO creature_equipment (id, creature_id, slot, item_id, equipped) VALUES ('eq-unequipped', 'c1', 'weapon', 'common-sword', 0)"
+			);
+			await mem.execute(
+				"INSERT INTO creature_equipment (id, creature_id, slot, item_id, equipped) VALUES ('eq-equipped', 'c1', 'weapon', 'common-sword', 1)"
+			);
+
+			const migration0007 = readFileSync(
+				join(migrationsDir, '0007_gold_and_equipment_shop.sql'),
+				'utf8'
+			);
+			for (const stmt of splitStatements(migration0007)) {
+				await mem.execute(stmt);
+			}
+
+			const remaining = await mem.execute(
+				"SELECT id, equipped FROM creature_equipment WHERE creature_id = 'c1'"
+			);
+			expect(remaining.rows).toHaveLength(1);
+			expect(String(remaining.rows[0].id)).toBe('eq-equipped');
+			expect(Number(remaining.rows[0].equipped)).toBe(1);
+
+			await expect(
+				mem.execute(
+					"INSERT INTO creature_equipment (id, creature_id, slot, item_id, equipped) VALUES ('eq-dup', 'c1', 'weapon', 'common-sword', 0)"
 				)
 			).rejects.toThrow();
 		} finally {

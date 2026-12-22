@@ -481,7 +481,7 @@ describe('quest endpoints (real handlers)', () => {
 			}
 
 			expect(lastBody?.questComplete).toBe(true);
-			expect(lastBody?.rewards).toEqual({ exp: 150, statBoostPoints: 2 });
+			expect(lastBody?.rewards).toEqual({ exp: 150, gold: 55, statBoostPoints: 2 });
 
 			const [questRow] = await testDb.db
 				.select()

@@ -8,6 +8,7 @@ import {
 	user,
 	creature,
 	creatureStats,
+	creatureEquipment,
 	userPreferences,
 	session,
 	emailVerificationToken
@@ -166,6 +167,17 @@ describe('POST /api/register (real handler)', () => {
 			.where(eq(creatureStats.creatureId, createdCreature.id));
 		expect(createdStats.strength).toBe(12);
 		expect(createdStats.statBoostPoints).toBe(0);
+
+		const startingEquipment = await testDb.db
+			.select()
+			.from(creatureEquipment)
+			.where(eq(creatureEquipment.creatureId, createdCreature.id));
+		expect(startingEquipment).toHaveLength(2);
+		expect(startingEquipment.every((item) => item.equipped === 1)).toBe(true);
+		expect(startingEquipment.map((item) => item.itemId).sort()).toEqual([
+			'common-armor',
+			'common-sword'
+		]);
 
 		const [createdPrefs] = await testDb.db
 			.select()

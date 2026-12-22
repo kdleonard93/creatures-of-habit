@@ -194,6 +194,43 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			expect(unchanged.message).toContain('Boost Pts unchanged (total 20/20)');
 		});
 
+		it('adds and clamps Gold deltas via /api/dev/add-xp', async () => {
+			envState.dev = true;
+			const user = await seedUser(testDb.db, { emailVerified: true });
+			const seededCreature = await seedCreature(testDb.db, user.id, { gold: 25 });
+
+			const addRes = await postAddXp(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/add-xp',
+					user,
+					body: { gold: 250 }
+				})
+			);
+			expect(addRes.status).toBe(200);
+			const added = await addRes.json();
+			expect(added.gold).toBe(275);
+			expect(added.message).toContain('+250 Gold');
+
+			const clampRes = await postAddXp(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/add-xp',
+					user,
+					body: { gold: -1000 }
+				})
+			);
+			expect(clampRes.status).toBe(200);
+			const clamped = await clampRes.json();
+			expect(clamped.gold).toBe(0);
+
+			const [dbCreature] = await testDb.db
+				.select()
+				.from(creature)
+				.where(eq(creature.id, seededCreature.id));
+			expect(dbCreature.gold).toBe(0);
+		});
+
 		it('lazily initializes missing creatureStats when adding boost points', async () => {
 			envState.dev = true;
 			const user = await seedUser(testDb.db, { emailVerified: true });

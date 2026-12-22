@@ -29,11 +29,16 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 
 		const result = (await response.json()) as {
 			experienceEarned: number;
+			goldEarned?: number;
 			newLevel: number;
 			previousLevel: number;
 		};
 
-		toast.success(`Gained ${result.experienceEarned} XP!`);
+		const rewardMessage =
+			typeof result.goldEarned === 'number' && result.goldEarned > 0
+				? `Gained ${result.experienceEarned} XP and ${result.goldEarned} Gold!`
+				: `Gained ${result.experienceEarned} XP!`;
+		toast.success(rewardMessage);
 		if (result.newLevel > result.previousLevel) {
 			toast.success(`Level up! Now level ${result.newLevel}`);
 		}

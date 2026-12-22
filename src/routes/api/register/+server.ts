@@ -12,6 +12,7 @@ import type { RegistrationData } from '$lib/types';
 import { CreatureClass as CreatureClassEnum, CreatureRace as CreatureRaceEnum } from '$lib/types';
 import { sendVerificationEmail } from '$lib/server/services/emailVerificationService';
 import { INITIAL_STAT_POINTS } from '$lib/shared/stats';
+import { classDefinitions } from '$lib/data/classes';
 
 import { z } from 'zod';
 import { passwordSchema } from '$lib/shared/validation/password';
@@ -114,6 +115,21 @@ export const POST: RequestHandler = async (event) => {
         charisma: validatedData.creature.stats.charisma,
         statBoostPoints: 0
       });
+
+      // Grant class starting equipment so new creatures begin with their starter gear equipped
+      const startingGear = classDefinitions[validatedData.creature.class]?.startingEquipment ?? [];
+      if (startingGear.length > 0) {
+        const acquiredAt = new Date().toISOString();
+        await tx.insert(schema.creatureEquipment).values(
+          startingGear.map((item) => ({
+            creatureId: creature.id,
+            slot: item.slot,
+            itemId: item.itemId,
+            equipped: 1,
+            acquiredAt
+          }))
+        );
+      }
 
       // Create default user preferences with notifications enabled
       await tx.insert(schema.userPreferences).values({

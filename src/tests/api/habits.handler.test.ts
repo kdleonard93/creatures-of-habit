@@ -260,12 +260,15 @@ describe('habits API handlers (real)', () => {
 		const data = await response.json();
 		expect(data.success).toBe(true);
 		expect(data.experienceEarned).toBeGreaterThan(0);
+		expect(data.goldEarned).toBeGreaterThan(0);
+		expect(data.newGold).toBe(data.goldEarned);
 
 		const [updatedCreature] = await testDb.db
 			.select()
 			.from(creature)
 			.where(eq(creature.userId, user.id));
 		expect(updatedCreature.experience).toBe(data.experienceEarned);
+		expect(updatedCreature.gold).toBe(data.goldEarned);
 
 		const [streak] = await testDb.db
 			.select()

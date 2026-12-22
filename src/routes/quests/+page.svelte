@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { dev } from '$app/environment';
+	import { invalidateAll } from '$app/navigation';
 	import QuestCard from '$lib/components/quests/QuestCard.svelte';
 	import QuestQuestion from '$lib/components/quests/QuestQuestion.svelte';
 	import StatBoostPanel from '$lib/components/quests/StatBoostPanel.svelte';
@@ -329,7 +330,7 @@
 				statChecksPassed?: number;
 				nextQuestion?: SafeQuestQuestion | null;
 				questComplete?: boolean;
-				rewards?: { exp?: number; statBoostPoints?: number } | null;
+				rewards?: { exp?: number; gold?: number; statBoostPoints?: number } | null;
 			};
 			decodedResult = true;
 
@@ -360,16 +361,22 @@
 			if (isComplete) {
 				const rewards = result.rewards;
 				const totalExp = typeof rewards?.exp === 'number' ? rewards.exp : 0;
+				const goldEarned = typeof rewards?.gold === 'number' ? rewards.gold : 0;
 				const boostPts = rewards?.statBoostPoints ?? 0;
 				const finalNote = passed
 					? `Question ${answeredNumber} passed!`
 					: `Question ${answeredNumber} missed.`;
 
-				const rewardSummary =
-					boostPts > 0
-						? `${finalNote} Quest complete: earned ${totalExp} XP and +${boostPts} Stat Boost ${boostPts === 1 ? 'Point' : 'Points'}.`
-						: `${finalNote} Quest complete: earned ${totalExp} XP.`;
+				const rewardParts = [`${totalExp} XP`];
+				if (goldEarned > 0) {
+					rewardParts.push(`${goldEarned} Gold`);
+				}
+				if (boostPts > 0) {
+					rewardParts.push(`+${boostPts} Stat Boost ${boostPts === 1 ? 'Point' : 'Points'}`);
+				}
+				const rewardSummary = `${finalNote} Quest complete: earned ${rewardParts.join(', ')}.`;
 				toast.success(rewardSummary, { duration: 5000 });
+				safeInvalidateAll();
 
 				currentQuestion = null;
 				showQuestion = false;
@@ -413,9 +420,20 @@
 					(responseStatus >= 200 && responseStatus < 300 && !decodedResult));
 			if (shouldResync) {
 				await loadQuestData({ silent: true });
+				if (dailyQuest?.status === 'completed') {
+					safeInvalidateAll();
+				}
 			}
 		} finally {
 			isAnswering = false;
+		}
+	}
+
+	function safeInvalidateAll() {
+		try {
+			void Promise.resolve(invalidateAll()).catch(() => {});
+		} catch {
+			// Outside SvelteKit router context (for example isolated component tests).
 		}
 	}
 
