@@ -231,7 +231,7 @@ export async function reconcileAndSettleBossEncounters(exec: BossDb, userId: str
 				sql`UPDATE boss_encounter_day SET settled = 1 WHERE id = ${day.id} AND settled = 0 RETURNING planned_hits AS plannedHits, actual_hits AS actualHits`
 			);
 			if (settled) hearts = Math.max(0, hearts - calculateBossMissedHits(settled.plannedHits, settled.actualHits));
-			if (hearts <= 0 || (getBossWeekEnd(enc.weekStart) < today && bossHealth > 0)) {
+			if (hearts <= 0 || (day.day === getBossWeekEnd(enc.weekStart) && bossHealth > 0)) {
 				const actualHits = await sumActualHits(exec, enc.id);
 				const rewards = calculateBossRewards('lost', actualHits);
 				const [row] = await exec.all<EndedRow>(

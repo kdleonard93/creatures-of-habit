@@ -1024,6 +1024,52 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect(await testDb.db.select().from(bossEncounter)).toHaveLength(1);
 	});
 
+	it('credits Sunday recovery hits before closing the fight for the ended week', async () => {
+		setTime('2026-01-10T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		const [saturdayFreq] = await testDb.db
+			.insert(habitFrequency)
+			.values({ name: 'custom', days: JSON.stringify([6]) })
+			.returning();
+		const [sundayFreq] = await testDb.db
+			.insert(habitFrequency)
+			.values({ name: 'custom', days: JSON.stringify([0]) })
+			.returning();
+		const saturdayHabits = [];
+		for (let i = 0; i < 4; i++) {
+			saturdayHabits.push(
+				await seedHabit(testDb.db, userRecord.id, {
+					title: `Saturday ${i}`,
+					startDate: '2026-01-01',
+					frequencyId: saturdayFreq.id
+				})
+			);
+		}
+		const sundayHabit = await seedHabit(testDb.db, userRecord.id, {
+			title: 'Sunday',
+			startDate: '2026-01-01',
+			frequencyId: sundayFreq.id
+		});
+		expect((await startFight(userRecord)).status).toBe(200);
+		for (const habit of saturdayHabits.slice(0, 3)) {
+			expect((await complete(habit.id, userRecord)).status).toBe(200);
+		}
+		await testDb.db.insert(habitCompletion).values({
+			habitId: sundayHabit.id,
+			userId: userRecord.id,
+			completedAt: '2026-01-11',
+			experienceEarned: 20
+		});
+
+		setTime('2026-01-12T12:00:00Z');
+		const overview = await loadBossView(userRecord);
+		expect(overview.encounter).toMatchObject({
+			status: 'won',
+			bossHealth: 0,
+			rewards: { xp: 150, gold: 100 }
+		});
+	});
+
 	it('credits a completion saved by an older server exactly once and lets it win on Sunday', async () => {
 		setTime('2026-01-11T12:00:00Z');
 		const { user: userRecord } = await seedPlayer();

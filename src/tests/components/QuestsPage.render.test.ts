@@ -908,6 +908,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 				await screen.findByRole('button', { name: 'Start Weekly Boss Fight' })
 			);
 			expect(await screen.findByText(/This week has 4 planned hits/)).toBeInTheDocument();
+			expect(await screen.findByRole('alert')).toHaveTextContent('Not enough');
 			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
 		});
 

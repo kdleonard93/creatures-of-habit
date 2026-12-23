@@ -528,9 +528,10 @@
 			// Starting can settle and pay out last week's fight.
 			void reloadUserStats();
 		} catch (err) {
+			const message = err instanceof Error ? err.message : 'Failed to start boss fight';
 			// The plan or fight changed since this page loaded.
 			if (status === 400 || status === 409) await loadBoss();
-			else bossError = err instanceof Error ? err.message : 'Failed to start boss fight';
+			bossError = message;
 		} finally { startingBoss = false; }
 	}
 </script>
