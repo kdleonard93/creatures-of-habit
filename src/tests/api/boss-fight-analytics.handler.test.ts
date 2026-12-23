@@ -26,7 +26,8 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import { clearRateLimitStore } from '$lib/server/rateLimit';
-import { creatureStats, questTemplates } from '$lib/server/db/schema';
+import { eq } from 'drizzle-orm';
+import { bossEncounter, creatureStats, questTemplates } from '$lib/server/db/schema';
 
 describe('boss fight PostHog analytics', () => {
 	let testDb: TestDb;
@@ -136,7 +137,8 @@ describe('boss fight PostHog analytics', () => {
 				result: 'won',
 				planned_hits: 5,
 				actual_hits: 4,
-				story_source: 'fallback'
+				story_source: 'fallback',
+				skill_uses: 0
 			}
 		});
 
@@ -246,5 +248,96 @@ describe('boss fight PostHog analytics', () => {
 				(event) => event.event === 'gold_earned' && event.properties.source === 'boss'
 			)
 		).toHaveLength(0);
+	});
+
+	it('records boss_skill_used and includes skill uses in boss_fight_ended without PII', async () => {
+		const { user, habits } = await seedPlayer('skill@example.com', 'skilluser');
+		vi.resetModules();
+		const [{ POST: startBoss }, { POST: completeHabit }, { POST: useSkill }, { GET: getBoss }] =
+			await Promise.all([
+				import('../../routes/api/quests/boss/start/+server'),
+				import('../../routes/api/habits/[id]/complete/+server'),
+				import('../../routes/api/quests/boss/skill/+server'),
+				import('../../routes/api/quests/boss/+server')
+			]);
+		const startResponse = await startBoss(
+			createRequestEvent({ method: 'POST', url: '/api/quests/boss/start', user })
+		);
+		const started = await startResponse.json();
+		for (const habit of habits.slice(0, 2)) {
+			await completeHabit(
+				createRequestEvent({
+					method: 'POST',
+					url: `/api/habits/${habit.id}/complete`,
+					params: { id: habit.id },
+					user
+				})
+			);
+		}
+		await testDb.db
+			.update(bossEncounter)
+			.set({ bossHealth: 10 })
+			.where(eq(bossEncounter.userId, user.id));
+		const overview = await (
+			await getBoss(createRequestEvent({ method: 'GET', url: '/api/quests/boss', user }))
+		).json();
+		const preview = overview.encounter.skill;
+		mocks.capture.mockClear();
+
+		const response = await useSkill(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/quests/boss/skill',
+				user,
+				body: {
+					today: '2026-01-11',
+					uses: 0,
+					encounterId: started.encounter.id,
+					expectedDamage: preview.strikeDamage,
+					expectedRestoredMisses: preview.restoredMisses,
+					expectedRestoredHealth: preview.restoredHealth
+				}
+			})
+		);
+		expect(response.status).toBe(200);
+		expect((await response.json()).result).toBe('won');
+		const events = mocks.capture.mock.calls.map(([message]) => message);
+		const skillEvents = events.filter((event) => event.event === 'boss_skill_used');
+		expect(skillEvents).toHaveLength(1);
+		expect(skillEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				class: 'warrior',
+				skill: 'finishing_blow',
+				use_number: 1,
+				bonus_condition_met: true,
+				won: true
+			}
+		});
+		const endedEvents = events.filter((event) => event.event === 'boss_fight_ended');
+		expect(endedEvents).toHaveLength(1);
+		expect(endedEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				boss_key: started.encounter.bossKey,
+				result: 'won',
+				planned_hits: 5,
+				actual_hits: 2,
+				story_source: 'fallback',
+				skill_uses: 1
+			}
+		});
+		expect(
+			events.filter((event) => event.event === 'gold_earned' && event.properties.source === 'boss')
+		).toHaveLength(1);
+		const serialized = JSON.stringify(events);
+		expect(serialized).not.toContain('skill@example.com');
+		expect(serialized).not.toContain('skilluser');
+		expect(serialized).not.toContain('Secret Habit Title');
+		for (const event of skillEvents) {
+			for (const key of ['email', 'username', 'name']) {
+				expect(event.properties).not.toHaveProperty(key);
+			}
+		}
 	});
 });

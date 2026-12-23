@@ -218,6 +218,8 @@ export const bossEncounter = sqliteTable('boss_encounter', {
     hearts: integer('hearts').notNull(),
     heartsMax: integer('hearts_max').notNull(),
     playerHealthMax: integer('player_health_max').notNull().default(0),
+    skillUses: integer('skill_uses').notNull().default(0),
+    empoweredHits: integer('empowered_hits').notNull().default(0),
     status: text('status', { enum: ['active', 'won', 'lost'] }).notNull().default('active'),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
     endedAt: text('ended_at'),

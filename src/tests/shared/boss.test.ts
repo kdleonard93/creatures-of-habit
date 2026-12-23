@@ -140,7 +140,8 @@ describe('boss combat math', () => {
 				result: 'won',
 				plannedHits: 12,
 				actualHits: 9,
-				storySource: 'ai'
+				storySource: 'ai',
+				skillUses: 0
 			})
 		).toEqual({
 			event: 'boss_fight_ended',
@@ -149,7 +150,8 @@ describe('boss combat math', () => {
 				result: 'won',
 				planned_hits: 12,
 				actual_hits: 9,
-				story_source: 'ai'
+				story_source: 'ai',
+				skill_uses: 0
 			}
 		});
 	});

@@ -5,8 +5,24 @@
 	import { Progress } from '$lib/components/ui/progress';
 	import { getSvg } from '$lib/utils/icons';
 	import type { BossOverview } from '$lib/shared/boss';
-	import { Calendar, Heart, Swords, Target } from '@lucide/svelte';
-	const { boss, onStart, starting = false, error = '' } = $props<{ boss: BossOverview; onStart?: () => void; starting?: boolean; error?: string }>();
+	import { Calendar, Heart, Sparkles, Swords, Target } from '@lucide/svelte';
+	const {
+		boss,
+		onStart,
+		starting = false,
+		error = '',
+		onUseSkill,
+		usingSkill = false,
+		skillError = ''
+	} = $props<{
+		boss: BossOverview;
+		onStart?: () => void;
+		starting?: boolean;
+		error?: string;
+		onUseSkill?: () => void;
+		usingSkill?: boolean;
+		skillError?: string;
+	}>();
 	const encounter = $derived(boss.encounter);
 	const isActive = $derived(encounter?.status === 'active');
 	const isEnded = $derived(encounter !== null && encounter.status !== 'active');
@@ -58,6 +74,35 @@
 						<div class="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2"><Swords class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="font-mono tabular-nums">Today's hits: {encounter.todayHits.actual} / {encounter.todayHits.planned}</span></div>
 					</div>
 				</div>
+				{#if encounter.skill}
+					<div class="min-w-0 space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-4" data-testid="boss-skill">
+						<div class="flex min-w-0 flex-wrap items-start justify-between gap-2">
+							<div class="min-w-0 space-y-0.5">
+								<h4 class="flex items-center gap-1.5 font-display text-sm font-semibold text-foreground">
+									<Sparkles class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+									<span class="break-words">{encounter.skill.name}</span>
+								</h4>
+								<p class="break-words text-xs leading-relaxed text-muted-foreground">{encounter.skill.description}</p>
+							</div>
+							<span class="shrink-0 rounded-md border border-border/70 bg-card/60 px-2 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
+								Uses left: {encounter.skill.usesLeft} / {encounter.skill.maxUses}
+							</span>
+						</div>
+						<p class="break-words rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-sm text-foreground" data-testid="boss-skill-effect">{encounter.skill.effectText}</p>
+						<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+							<p class="min-w-0 break-words font-mono text-xs tabular-nums text-muted-foreground" data-testid="boss-skill-charge">
+								{#if encounter.skill.chargeMaxed}Charge: max charges earned{:else}Charge: {encounter.skill.chargeHits} / {encounter.skill.chargeCost} hits{/if}
+							</p>
+							<Button size="sm" onclick={() => onUseSkill?.()} disabled={!encounter.skill.canUse || usingSkill} aria-describedby={!encounter.skill.canUse ? 'boss-skill-status' : undefined} class="w-full hover:bg-primary sm:w-auto">{usingSkill ? 'Using Skill...' : 'Use Skill'}</Button>
+						</div>
+						{#if !encounter.skill.canUse}
+							<p id="boss-skill-status" class="break-words text-xs text-muted-foreground">{encounter.skill.disabledReason}</p>
+						{:else}
+							<p id="boss-skill-status" class="break-words text-xs font-medium text-success">Charge ready</p>
+						{/if}
+						{#if skillError}<p role="alert" class="break-words text-sm text-destructive">{skillError}</p>{/if}
+					</div>
+				{/if}
 			{:else if isEnded}
 				<div class="space-y-3">
 					<p class="break-words rounded-xl border border-border/80 bg-surface/70 p-3.5 text-sm leading-relaxed text-foreground/90">{encounter.story.intro}</p>

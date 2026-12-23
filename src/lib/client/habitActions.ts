@@ -18,14 +18,15 @@ export async function extractApiError(response: Response, fallback: string): Pro
 	return fallback;
 }
 
-function describeBossResult({ bossName, damage, remainingHealth, result, rewards }: BossCompletionResponse): string {
+function describeBossResult({ bossName, damage, remainingHealth, result, rewards, skillChargeReady }: BossCompletionResponse): string {
 	const payout =
 		rewards && (rewards.xp > 0 || rewards.gold > 0)
 			? `+${rewards.xp} XP and +${rewards.gold} Gold.`
 			: 'No boss rewards this time, but your habits still count.';
-	if (result === 'won') return `${bossName} takes ${damage} damage and is defeated! ${payout}`;
-	if (result === 'lost') return `Your fight with ${bossName} has ended. ${payout}`;
-	return `${bossName} takes ${damage} damage! ${remainingHealth} health left.`;
+	const charged = skillChargeReady ? ' Your class skill is charged.' : '';
+	if (result === 'won') return `${bossName} takes ${damage} damage and is defeated! ${payout}${charged}`;
+	if (result === 'lost') return `Your fight with ${bossName} has ended. ${payout}${charged}`;
+	return `${bossName} takes ${damage} damage! ${remainingHealth} health left.${charged}`;
 }
 
 export async function completeHabitAction(habitId: string): Promise<boolean> {

@@ -18,18 +18,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Combat Focus", "Endurance Training"],
-        abilities: [
-            {
-                name: "Warrior's Resolve",
-                description: "Gain bonus experience for completing physical exercise habits",
-                levelRequired: 1
-            },
-            {
-                name: "Battle Rhythm",
-                description: "After maintaining a streak for 5 days, gain increased rewards",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["strength", "constitution"]
     },
     [CreatureClass.WIZARD]: {
@@ -48,18 +36,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Meditation", "Arcane Studies"],
-        abilities: [
-            {
-                name: "Mental Clarity",
-                description: "Gain bonus experience for completing study and learning habits",
-                levelRequired: 1
-            },
-            {
-                name: "Focus Mastery",
-                description: "Meditation habits provide additional willpower regeneration",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["intelligence", "wisdom"]
     },
 
@@ -79,18 +55,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Unarmed Combat", "Physical Conditioning"],
-        abilities: [
-            {
-                name: "Iron Will",
-                description: "Gain increased rewards for completing difficult habits",
-                levelRequired: 1
-            },
-            {
-                name: "Momentum",
-                description: "Each consecutive day of completed habits increases reward bonus",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["strength", "constitution"]
     },
 
@@ -110,18 +74,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Meditation", "Community Support"],
-        abilities: [
-            {
-                name: "Inner Peace",
-                description: "Gain bonus rewards for completing wellness and mindfulness habits",
-                levelRequired: 1
-            },
-            {
-                name: "Healing Touch",
-                description: "Help other users recover from broken streaks once per day",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["wisdom", "charisma"]
     },
 
@@ -141,18 +93,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Stealth Practice", "Time Management"],
-        abilities: [
-            {
-                name: "Precision Focus",
-                description: "Gain bonus rewards for completing habits at exact scheduled times",
-                levelRequired: 1
-            },
-            {
-                name: "Shadow Discipline",
-                description: "Maintain streak bonuses even when completing habits late in the day",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["dexterity", "intelligence"]
     },
 
@@ -172,18 +112,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Precise Aim", "Goal Setting"],
-        abilities: [
-            {
-                name: "Perfect Shot",
-                description: "Bonus rewards for completing habits at the same time each day",
-                levelRequired: 1
-            },
-            {
-                name: "Long Shot",
-                description: "Increased rewards for long-term goals and extended streaks",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["dexterity", "wisdom"]
     },
 
@@ -203,18 +131,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["Experimentation", "Habit Analysis"],
-        abilities: [
-            {
-                name: "Catalyst",
-                description: "Chain multiple habits together for compound reward bonuses",
-                levelRequired: 1
-            },
-            {
-                name: "Transmutation",
-                description: "Convert failed habits into learning opportunities with reduced penalty",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["intelligence", "dexterity"]
     },
     
@@ -234,18 +150,6 @@ export const classDefinitions: Record<string, ClassAttributes> = {
             }
         ],
         startingSkills: ["System Design", "Efficiency Planning"],
-        abilities: [
-            {
-                name: "Systematic Approach",
-                description: "Gain bonus rewards for completing habits in optimal order",
-                levelRequired: 1
-            },
-            {
-                name: "Efficiency Expert",
-                description: "Reduce time requirements for habit completion while maintaining full benefits",
-                levelRequired: 5
-            }
-        ],
         primaryStats: ["intelligence", "constitution"]
     }
 };
