@@ -5,7 +5,6 @@
 	import { goto, invalidateAll } from '$app/navigation';
 	import type { PageData } from './$types';
 	import { toast } from 'svelte-sonner';
-	import { notificationManager, removeSavedReminder } from '$lib/notifications/NotificationManager';
 	import { extractApiError } from '$lib/client/habitActions';
 	import { parseSqliteUtcTimestamp } from '$lib/utils/date';
 
@@ -38,8 +37,6 @@
 				throw new Error(await extractApiError(response, 'Failed to delete habit'));
 			}
 
-			notificationManager.clearNotification(`habit-reminder-${target.id}`);
-			removeSavedReminder(target.id);
 			toast.success(`${target.title} permanently deleted`);
 			pendingPermanentDelete = null;
 			await invalidateAll();

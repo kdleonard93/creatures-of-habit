@@ -41,7 +41,9 @@ export class ResendEmailProvider implements EmailProvider {
 							...(options.replyTo !== undefined ? { replyTo: options.replyTo } : {})
 						};
 
-			const { error } = await this.resend.emails.send(payload);
+			const { error } = await (options.idempotencyKey
+				? this.resend.emails.send(payload, { idempotencyKey: options.idempotencyKey })
+				: this.resend.emails.send(payload));
 
 			// The Resend SDK resolves with `{ data, error }` instead of throwing on
 			// API level failures, so a present error must be surfaced. See

@@ -1,14 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
-import { notificationManager } from '$lib/notifications/NotificationManager';
 
 describe('NotificationCenter (rendered)', () => {
 	const originalFetch = globalThis.fetch;
 	const originalAnimate = Element.prototype.animate;
 
 	beforeEach(() => {
-		notificationManager.dismissAllNotifications();
 		if (!Element.prototype.animate) {
 			Element.prototype.animate = vi.fn().mockImplementation(() => {
 				const anim: {

@@ -104,7 +104,8 @@ export const actions: Actions = {
 
 		const data = await request.formData();
 		const emailNotifications = data.get('emailNotifications') === 'true' ? 1 : 0;
-		const pushNotifications = data.get('pushNotifications') === 'true' ? 1 : 0;
+		const pushRaw = data.get('pushNotifications');
+		const pushNotifications = pushRaw === 'true' ? 1 : 0;
 		const inAppRaw = data.get('inAppNotifications');
 		const hasInAppField = inAppRaw !== null;
 		const inAppNotifications = inAppRaw === 'true' ? 1 : 0;
@@ -125,8 +126,8 @@ export const actions: Actions = {
 				target: userPreferences.userId,
 				set: {
 					emailNotifications,
-					pushNotifications,
-					// Preserve an existing in-app opt-out when an older client tab omits the field.
+					// The form no longer sends push, and older client tabs omit in-app; keep saved choices.
+					...(pushRaw !== null ? { pushNotifications } : {}),
 					...(hasInAppField ? { inAppNotifications } : {}),
 					reminderNotifications,
 					updatedAt

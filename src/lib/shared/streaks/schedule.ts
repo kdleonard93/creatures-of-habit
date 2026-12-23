@@ -85,6 +85,20 @@ export function getDateOnlyInTimeZone(date: Date, timeZone?: string): string {
 	}
 }
 
+/** Returns 24-hour `HH:MM` for `date` in an IANA timezone, falling back to UTC. */
+export function getTimeInTimeZone(date: Date, timeZone: string): string {
+	try {
+		return new Intl.DateTimeFormat('en-GB', {
+			timeZone,
+			hour: '2-digit',
+			minute: '2-digit',
+			hourCycle: 'h23'
+		}).format(date);
+	} catch {
+		return date.toISOString().slice(11, 16);
+	}
+}
+
 export function addDays(dateStr: string, days: number): string {
 	const date = toUtcDate(dateStr);
 	date.setUTCDate(date.getUTCDate() + days);

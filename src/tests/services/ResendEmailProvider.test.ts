@@ -50,6 +50,15 @@ describe('ResendEmailProvider', () => {
 		expect(result.error).toContain('Invalid `from` field');
 	});
 
+	it('passes the idempotency key as a request option, not in the email payload', async () => {
+		mockSend.mockResolvedValue({ data: { id: 'email-1' }, error: null });
+
+		const provider = new ResendEmailProvider('test-key');
+		await provider.sendEmail({ ...options, idempotencyKey: 'reminder-1' });
+
+		expect(mockSend).toHaveBeenCalledWith(options, { idempotencyKey: 'reminder-1' });
+	});
+
 	it('returns a failure when Resend throws', async () => {
 		mockSend.mockRejectedValue(new Error('network down'));
 

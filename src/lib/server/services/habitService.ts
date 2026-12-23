@@ -61,6 +61,7 @@ export interface EnrichedHabit {
 	customFrequency: { days: number[] } | undefined;
 	startDate: string;
 	endDate: string | null;
+	reminderTime: string | null;
 	isActive: boolean;
 	createdAt: string;
 	completedToday: boolean;
@@ -155,6 +156,7 @@ export async function loadUserHabitsWithStatus(
 				customFrequency: habitFrequency.days,
 				startDate: habit.startDate,
 				endDate: habit.endDate,
+				reminderTime: habit.reminderTime,
 				isActive: habit.isActive,
 				createdAt: habit.createdAt
 			})

@@ -28,7 +28,6 @@
 	const resolvedPreferences = $derived(resolveNotificationPreferences(data.preferences));
 
 	let emailNotifications = $derived(resolvedPreferences.emailNotifications);
-	let pushNotifications = $derived(resolvedPreferences.pushNotifications);
 	let inAppNotifications = $derived(resolvedPreferences.inAppNotifications);
 	let reminderNotifications = $derived(resolvedPreferences.reminderNotifications);
 
@@ -82,7 +81,6 @@
 						if (result.type === 'error') {
 							toastActionError(result, "Notifications didn't update.");
 						} else if (result.type === 'success') {
-							// Refresh layout and page data so NotificationManager picks up the new preferences immediately.
 							await update({ reset: false });
 							toast.success('Notifications Updated Successfully.');
 						} else if (result.type === 'failure' && result.data) {
@@ -112,24 +110,6 @@
 							}}
 						/>
 						<input type="hidden" name="emailNotifications" value={String(emailNotifications)} />
-					</div>
-
-					<div class="flex items-center justify-between gap-4 p-4">
-						<div class="space-y-0.5">
-							<Label for="push-notifications" id="push-notifications-label">
-								Push Notifications
-							</Label>
-							<p class="text-xs text-muted-foreground">Receive real-time browser notifications</p>
-						</div>
-						<Switch
-							id="push-notifications"
-							aria-labelledby="push-notifications-label"
-							checked={pushNotifications}
-							onCheckedChange={(checked) => {
-								pushNotifications = checked;
-							}}
-						/>
-						<input type="hidden" name="pushNotifications" value={String(pushNotifications)} />
 					</div>
 
 					<div class="flex items-center justify-between gap-4 p-4">
