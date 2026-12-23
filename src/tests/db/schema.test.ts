@@ -14,6 +14,8 @@ describe('Database Schema', () => {
         expect(schema.user.createdAt).toBeDefined();
         expect(schema.user.activeDays).toBeDefined();
         expect(schema.user.lastActiveDate).toBeDefined();
+        expect(schema.user.rewardDate).toBeDefined();
+        expect(schema.user.rewardedCompletions).toBeDefined();
     });
 
     it('has the user_milestone table structure', () => {

@@ -71,6 +71,13 @@
       "when": 1797987572393,
       "tag": "0009_cool_dreadnoughts",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797994256922,
+      "tag": "0010_daily_reward_limit",
+      "breakpoints": true
     }
   ]
 }

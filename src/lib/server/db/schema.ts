@@ -15,6 +15,8 @@ export const user = sqliteTable('user', {
     timezone: text('timezone'),
     activeDays: integer('active_days', { mode: 'number' }).notNull().default(0),
     lastActiveDate: text('last_active_date'),
+    rewardDate: text('reward_date'),
+    rewardedCompletions: integer('rewarded_completions', { mode: 'number' }).notNull().default(0),
 });
 
 export const userMilestone = sqliteTable('user_milestone', {

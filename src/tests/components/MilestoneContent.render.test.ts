@@ -24,4 +24,17 @@ describe('milestone marketing copy', () => {
 		).toBeInTheDocument();
 		expect(screen.getByText(/Missing days never takes a milestone away/i)).toBeInTheDocument();
 	});
+
+	it('/how-to-play explains the daily habit reward limit', () => {
+		render(HowToPlayPage);
+
+		expect(
+			screen.queryByText(/Each habit you complete earns experience points/i)
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByText(
+				/The first 10 completed habits each local day pay XP and Gold\. Later completions that day still count for streaks and active days, but pay no habit XP or Gold\. Activity milestone Gold is still paid in full\./i
+			)
+		).toBeInTheDocument();
+	});
 });

@@ -570,7 +570,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			).toBe(4);
 		});
 
-		it('moves last_active_date back by the same number of calendar days', async () => {
+		it('moves last_active_date and reward_date back by the same number of calendar days', async () => {
 			envState.dev = true;
 			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
 			const userRecord = await seedUser(testDb.db, {
@@ -579,7 +579,9 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				emailVerified: true,
 				timezone: 'UTC',
 				activeDays: 5,
-				lastActiveDate: today
+				lastActiveDate: today,
+				rewardDate: today,
+				rewardedCompletions: 4
 			});
 			await seedCreature(testDb.db, userRecord.id);
 			await seedHabit(testDb.db, userRecord.id, { startDate: addDays(today, -1) });
@@ -599,16 +601,20 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				.from(user)
 				.where(eq(user.id, userRecord.id));
 			expect(updated.lastActiveDate).toBe(addDays(today, -2));
+			expect(updated.rewardDate).toBe(addDays(today, -2));
+			expect(updated.rewardedCompletions).toBe(4);
 			expect(updated.activeDays).toBe(5);
 		});
 
-		it('leaves last_active_date alone when no habit could be shifted', async () => {
+		it('leaves last_active_date and reward_date alone when no habit could be shifted', async () => {
 			envState.dev = true;
 			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
 			const userRecord = await seedUser(testDb.db, {
 				timezone: 'UTC',
 				activeDays: 5,
-				lastActiveDate: today
+				lastActiveDate: today,
+				rewardDate: today,
+				rewardedCompletions: 4
 			});
 			const [noDays] = await testDb.db
 				.insert(habitFrequency)
@@ -631,6 +637,8 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				.from(user)
 				.where(eq(user.id, userRecord.id));
 			expect(updated.lastActiveDate).toBe(today);
+			expect(updated.rewardDate).toBe(today);
+			expect(updated.rewardedCompletions).toBe(4);
 		});
 	});
 

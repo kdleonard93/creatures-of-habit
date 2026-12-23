@@ -89,6 +89,85 @@ describe('completeHabitAction milestone toast', () => {
 		).toHaveLength(1);
 	});
 
+	it('shows the daily limit message instead of Gained 0 XP and still shows milestone toasts', async () => {
+		const userRecord = await seedUser(testDb.db, {
+			timezone: 'UTC',
+			activeDays: 2,
+			lastActiveDate: '2026-01-09',
+			rewardDate: '2026-01-10',
+			rewardedCompletions: 10
+		});
+		await seedCreature(testDb.db, userRecord.id, { gold: 0 });
+		const walk = await seedHabit(testDb.db, userRecord.id, { startDate: '2026-01-01' });
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const match = url.match(/\/api\/habits\/([^/]+)\/complete/);
+			if (!match) throw new Error(`Unexpected fetch ${url}`);
+			return completeHabit(
+				createRequestEvent({
+					method: 'POST',
+					url,
+					params: { id: match[1] },
+					user: userRecord
+				})
+			);
+		}) as unknown as typeof fetch;
+
+		const result = await completeHabitAction(walk.id);
+		expect(result).toBe(true);
+
+		const messages = toastMocks.success.mock.calls.map(([message]) => String(message));
+		expect(messages.some((message) => /gained 0 xp/i.test(message))).toBe(false);
+		expect(
+			messages.some(
+				(message) =>
+					/habit completed/i.test(message) &&
+					/daily limit of 10 rewarded habits has been reached/i.test(message)
+			)
+		).toBe(true);
+		expect(
+			messages.some(
+				(message) => message.includes('Milestone unlocked') && message.includes('First Steps')
+			)
+		).toBe(true);
+
+		const [completion] = await testDb.db
+			.select()
+			.from(habitCompletion)
+			.where(eq(habitCompletion.habitId, walk.id));
+		expect(completion.experienceEarned).toBe(0);
+	});
+
+	it('shows earned XP and Gold for a rewarded completion', async () => {
+		const userRecord = await seedUser(testDb.db, { timezone: 'UTC' });
+		await seedCreature(testDb.db, userRecord.id, { gold: 0 });
+		const walk = await seedHabit(testDb.db, userRecord.id, {
+			difficulty: 'easy',
+			startDate: '2026-01-01'
+		});
+
+		globalThis.fetch = (async (input: string | URL | Request) => {
+			const url =
+				typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			const match = url.match(/\/api\/habits\/([^/]+)\/complete/);
+			if (!match) throw new Error(`Unexpected fetch ${url}`);
+			return completeHabit(
+				createRequestEvent({
+					method: 'POST',
+					url,
+					params: { id: match[1] },
+					user: userRecord
+				})
+			);
+		}) as unknown as typeof fetch;
+
+		await completeHabitAction(walk.id);
+
+		expect(toastMocks.success).toHaveBeenCalledWith(expect.stringContaining('Gained 10 XP and 5 Gold'));
+	});
+
 	it('formats large Gold amounts with separators', async () => {
 		globalThis.fetch = async () =>
 			Response.json({
