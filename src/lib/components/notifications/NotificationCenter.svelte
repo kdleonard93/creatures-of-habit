@@ -3,11 +3,7 @@
 	import { fly, scale } from 'svelte/transition';
 	import { Bell, Check, Sparkles, X } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
-	import { notifications } from '$lib/notifications/NotificationStore';
-	import HabitNotification from '$lib/components/habits/HabitNotification.svelte';
 	import { Button } from '$lib/components/ui/button';
-	import type { Notifications } from '$lib/types';
-	import { notificationManager } from '$lib/notifications/NotificationManager';
 
 	interface InboxNotification {
 		id: string;
@@ -20,7 +16,6 @@
 	}
 
 	let showPanel = $state(false);
-	let localNotifications = $state<Notifications[]>([]);
 	let inboxNotifications = $state<InboxNotification[]>([]);
 	let unreadCount = $state(0);
 	let inAppEnabled = $state(true);
@@ -37,17 +32,7 @@
 	let mutationEpoch = 0;
 	const pendingItemIds = new Set<string>();
 
-	const totalBadgeCount = $derived(unreadCount + localNotifications.length);
-	const hasAnyNotifications = $derived(
-		inboxNotifications.length > 0 || localNotifications.length > 0
-	);
-
-	$effect(() => {
-		const unsubscribe = notifications.subscribe((value) => {
-			localNotifications = value;
-		});
-		return () => unsubscribe();
-	});
+	const hasAnyNotifications = $derived(inboxNotifications.length > 0);
 
 	async function fetchInbox() {
 		if (typeof window === 'undefined') return;
@@ -111,10 +96,6 @@
 			event.preventDefault();
 			void closeAndRestoreFocus();
 		}
-	}
-
-	function dismissLocalNotification(id: string) {
-		notificationManager.dismissNotification(id);
 	}
 
 	async function runInboxMutation(options: {
@@ -270,8 +251,6 @@
 
 	async function clearAllNotifications() {
 		if (pendingMutations > 0 || isBulkMutating) return;
-		notificationManager.dismissAllNotifications();
-
 		if (inboxNotifications.length === 0 && unreadCount === 0) return;
 
 		const previousItems = [...inboxNotifications];
@@ -321,12 +300,12 @@
 			on:click={togglePanel}
 		>
 			<Bell class="h-4 w-4" />
-			{#if totalBadgeCount > 0}
+			{#if unreadCount > 0}
 				<span
 					class="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-bold text-primary-foreground"
 					in:scale={{ duration: 180 }}
 				>
-					{totalBadgeCount > 99 ? '99+' : totalBadgeCount}
+					{unreadCount > 99 ? '99+' : unreadCount}
 				</span>
 			{/if}
 		</Button>
@@ -394,10 +373,6 @@
 				{:else if !hasAnyNotifications}
 					<p class="py-6 text-center text-sm text-muted-foreground">No notifications yet</p>
 				{:else}
-					{#each localNotifications as item (item.id)}
-						<HabitNotification notification={item} onDismiss={dismissLocalNotification} />
-					{/each}
-
 					{#each inboxNotifications as item (item.id)}
 						{@const isUnread = !item.readAt}
 						<div

@@ -57,6 +57,13 @@
       "when": 1797913337371,
       "tag": "0007_gold_and_equipment_shop",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797978963512,
+      "tag": "0008_habit_reminder_time",
+      "breakpoints": true
     }
   ]
 }

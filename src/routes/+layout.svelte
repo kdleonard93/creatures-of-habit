@@ -11,13 +11,10 @@
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
 	import { initTheme, theme } from '$lib/client/theme';
 	import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
-	import { notificationManager } from '$lib/notifications/NotificationManager';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
 
 	let themeInitialized = false;
-	let restoredForUserId: string | null = null;
-	let restoredHabitStateKey: string | null = null;
 
 	$effect(() => {
 		if (!browser || themeInitialized) return;
@@ -46,50 +43,6 @@
 				void invalidateAll();
 			}
 		});
-	});
-
-	$effect(() => {
-		if (!browser) return;
-
-		const user = data.user;
-		if (!user || !user.emailVerified) {
-			// Cancel pending reminder timers and clear displayed notifications on sign-out
-			// or while an account awaits email verification.
-			if (restoredForUserId !== null) {
-				notificationManager.clearAllNotifications();
-				notificationManager.setPreferences(null);
-				restoredForUserId = null;
-				restoredHabitStateKey = null;
-			}
-			return;
-		}
-
-		notificationManager.setPreferences(data.reminderPreferences ?? null);
-
-		const activeIds = data.activeHabitIds ?? [];
-		const archivedIds = data.archivedHabitIds ?? [];
-		const habitStateKey = `${[...activeIds].sort().join(',')}|${[...archivedIds].sort().join(',')}`;
-
-		if (restoredForUserId !== user.id) {
-			if (restoredForUserId !== null) {
-				notificationManager.clearAllNotifications();
-			}
-			restoredForUserId = user.id;
-			restoredHabitStateKey = habitStateKey;
-			notificationManager.restoreSavedReminders(
-				user.id,
-				new Set(activeIds),
-				new Set([...activeIds, ...archivedIds])
-			);
-		} else if (restoredHabitStateKey !== habitStateKey) {
-			// Re-sync scheduling on same-user updates without pruning shared localStorage
-			// from a potentially stale snapshot, and without clobbering existing timers.
-			restoredHabitStateKey = habitStateKey;
-			notificationManager.restoreSavedReminders(user.id, new Set(activeIds), undefined, {
-				pruneMissing: false,
-				preserveExisting: true
-			});
-		}
 	});
 </script>
 

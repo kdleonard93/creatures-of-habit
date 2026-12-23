@@ -3,7 +3,6 @@
 	import type { PageData } from './$types';
 	import { goto } from '$app/navigation';
 	import type { HabitData } from '$lib/types';
-	import { updateSavedReminderTitle } from '$lib/notifications/NotificationManager';
 	import { extractApiError } from '$lib/client/habitActions';
 	import { getDateOnlyInTimeZone, parseCustomDays } from '$lib/shared/streaks/schedule';
 
@@ -23,7 +22,6 @@
 	});
 
 	async function handleSubmit(formData: HabitData) {
-		const submittedTitle = formData.title;
 		const body = JSON.stringify(formData);
 		const response = await fetch(`/api/habits/${data.habit.id}`, {
 			method: 'PUT',
@@ -37,7 +35,6 @@
 			throw new Error(await extractApiError(response, 'Failed to update habit'));
 		}
 
-		updateSavedReminderTitle(data.habit.id, submittedTitle, data.user?.id);
 		await goto('/habits');
 	}
 </script>

@@ -1,153 +1,81 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/svelte';
-import { readable } from 'svelte/store';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 
-// External boundaries only: page store, notification manager, and toast provider.
+// External boundaries only: SvelteKit navigation, toasts, and the network.
 const mocks = vi.hoisted(() => ({
-	scheduleNotification: vi.fn(),
-	clearNotification: vi.fn(),
+	invalidateAll: vi.fn(),
 	toastSuccess: vi.fn(),
-	toastError: vi.fn(),
-	userId: 'user-owner-1'
+	toastError: vi.fn()
 }));
 
-vi.mock('$app/stores', () => ({
-	page: readable({
-		data: {
-			user: { id: mocks.userId }
-		}
-	})
-}));
-
-vi.mock('$lib/notifications/NotificationManager', async (importOriginal) => {
-	const actual = await importOriginal<typeof import('$lib/notifications/NotificationManager')>();
-	return {
-		...actual,
-		notificationManager: {
-			scheduleNotification: mocks.scheduleNotification,
-			clearNotification: mocks.clearNotification
-		}
-	};
-});
-
+vi.mock('$app/navigation', () => ({ invalidateAll: mocks.invalidateAll }));
 vi.mock('svelte-sonner', () => ({
-	toast: {
-		success: mocks.toastSuccess,
-		error: mocks.toastError
-	}
+	toast: { success: mocks.toastSuccess, error: mocks.toastError }
 }));
 
 import HabitReminder from '$lib/components/habits/HabitReminder.svelte';
 
-const habitId = 'test-habit-123';
-const habitTitle = 'Test Habit';
-
-function timeInput(container: HTMLElement): HTMLInputElement {
-	const input = container.querySelector('input[type="time"]');
-	if (!input) throw new Error('time input not rendered');
-	return input as HTMLInputElement;
-}
+const habitId = 'habit-123';
 
 describe('HabitReminder (rendered)', () => {
+	let fetchMock: ReturnType<typeof vi.fn>;
+
 	beforeEach(() => {
 		vi.clearAllMocks();
-		localStorage.clear();
-		mocks.userId = 'user-owner-1';
+		fetchMock = vi.fn().mockImplementation(async () => new Response('{}', { status: 200 }));
+		vi.stubGlobal('fetch', fetchMock);
 	});
 
-	it('schedules a reminder owned by the signed-in user when a time is set', async () => {
-		const { container } = render(HabitReminder, {
-			props: { habitId, habitTitle }
-		});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
 
-		await fireEvent.input(timeInput(container), { target: { value: '09:00' } });
+	function expectSaved(time: string | null) {
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const [url, init] = fetchMock.mock.calls[0];
+		expect(url).toBe(`/api/habits/${habitId}/reminder`);
+		expect(init.method).toBe('PUT');
+		expect(JSON.parse(init.body)).toEqual({ time });
+	}
+
+	it('saves the selected time to the server and refreshes the page data', async () => {
+		render(HabitReminder, { props: { habitId, reminderTime: null } });
+
+		await fireEvent.input(screen.getByLabelText('Reminder time'), { target: { value: '09:00' } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Set Reminder' }));
 
-		expect(mocks.scheduleNotification).toHaveBeenCalledTimes(1);
-		expect(mocks.scheduleNotification).toHaveBeenCalledWith(
-			`habit-reminder-${habitId}`,
-			`Time to complete your habit: ${habitTitle}`,
-			'email',
-			'Habit Reminder',
-			expect.any(Number),
-			'reminder',
-			{ repeatTime: '09:00', habitTitle }
-		);
+		await waitFor(() => expect(mocks.invalidateAll).toHaveBeenCalledTimes(1));
+		expectSaved('09:00');
 		expect(mocks.toastSuccess).toHaveBeenCalledWith('Reminder set for 09:00');
-
-		expect(screen.getByText('Set for 09:00')).toBeInTheDocument();
-		expect(mocks.clearNotification).not.toHaveBeenCalled();
-
-		const saved = localStorage.getItem(`reminder_${habitId}`);
-		expect(saved).not.toBeNull();
-		expect(JSON.parse(saved as string)).toEqual({
-			time: '09:00',
-			habitTitle,
-			ownerId: 'user-owner-1'
-		});
 	});
 
-	it('shows an error and does not schedule when no time is selected', async () => {
-		render(HabitReminder, { props: { habitId, habitTitle } });
-
+	it('asks for a time instead of saving an empty one', async () => {
+		render(HabitReminder, { props: { habitId, reminderTime: null } });
 		await fireEvent.click(screen.getByRole('button', { name: 'Set Reminder' }));
 
 		expect(mocks.toastError).toHaveBeenCalledWith('Please select a time for the reminder');
-		expect(mocks.scheduleNotification).not.toHaveBeenCalled();
-		expect(mocks.toastSuccess).not.toHaveBeenCalled();
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('loads and re-schedules an owned reminder from localStorage, and removes it on request', async () => {
-		localStorage.setItem(
-			`reminder_${habitId}`,
-			JSON.stringify({ time: '08:30', habitTitle, ownerId: 'user-owner-1' })
-		);
-
-		render(HabitReminder, { props: { habitId, habitTitle } });
-
+	it('shows the saved time and removes it', async () => {
+		render(HabitReminder, { props: { habitId, reminderTime: '08:30' } });
 		expect(screen.getByText('Set for 08:30')).toBeInTheDocument();
-		expect(mocks.scheduleNotification).toHaveBeenCalledTimes(1);
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
-		expect(mocks.clearNotification).toHaveBeenCalledWith(`habit-reminder-${habitId}`);
-		expect(mocks.toastSuccess).toHaveBeenCalledWith('Reminder removed');
-		expect(localStorage.getItem(`reminder_${habitId}`)).toBeNull();
-		expect(screen.queryByText('Set for 08:30')).not.toBeInTheDocument();
+		await waitFor(() => expect(mocks.toastSuccess).toHaveBeenCalledWith('Reminder removed'));
+		expectSaved(null);
 	});
 
-	it('ignores unowned legacy reminders and reminders belonging to another user', () => {
-		localStorage.setItem(
-			`reminder_${habitId}`,
-			JSON.stringify({ time: '08:30', habitTitle, ownerId: 'other-user' })
+	it('shows the server error and keeps the reminder when removal fails', async () => {
+		fetchMock.mockResolvedValue(
+			new Response(JSON.stringify({ error: 'Habit not found' }), { status: 404 })
 		);
+		render(HabitReminder, { props: { habitId, reminderTime: '08:30' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
 
-		render(HabitReminder, { props: { habitId, habitTitle } });
-		expect(screen.queryByText('Set for 08:30')).not.toBeInTheDocument();
-		expect(mocks.scheduleNotification).not.toHaveBeenCalled();
-	});
-
-	it('syncs saved reminder title in localStorage when rendered with a renamed habit', () => {
-		localStorage.setItem(
-			`reminder_${habitId}`,
-			JSON.stringify({ time: '08:30', habitTitle: 'Old Habit Title', ownerId: 'user-owner-1' })
-		);
-
-		render(HabitReminder, { props: { habitId, habitTitle: 'Renamed Habit' } });
-
-		expect(JSON.parse(localStorage.getItem(`reminder_${habitId}`)!)).toEqual({
-			time: '08:30',
-			habitTitle: 'Renamed Habit',
-			ownerId: 'user-owner-1'
-		});
-		expect(mocks.scheduleNotification).toHaveBeenCalledWith(
-			`habit-reminder-${habitId}`,
-			'Time to complete your habit: Renamed Habit',
-			'email',
-			'Habit Reminder',
-			expect.any(Number),
-			'reminder',
-			{ repeatTime: '08:30', habitTitle: 'Renamed Habit' }
-		);
+		await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('Habit not found'));
+		expect(screen.getByText('Set for 08:30')).toBeInTheDocument();
+		expect(mocks.invalidateAll).not.toHaveBeenCalled();
 	});
 });

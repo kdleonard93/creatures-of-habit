@@ -12,6 +12,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && svelte-check --tsconfig ./tsconfig.test.json",
 		"check:tests": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.test.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"verify": "pnpm check && pnpm lint && pnpm format:check && TZ=UTC pnpm test && TZ=America/Chicago pnpm test && pnpm build && pnpm db:check && pnpm db:check-drift",
 		"test:unit": "vitest",
 		"test": "vitest run",
 		"test:coverage": "vitest run --coverage",
