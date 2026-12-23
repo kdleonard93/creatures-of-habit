@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
 import { and, asc, eq } from 'drizzle-orm';
+import BossFightCard from '$lib/components/quests/BossFightCard.svelte';
+import CharacterDetailsPage from '../../routes/character/details/+page.svelte';
+import { load as characterLoad } from '../../routes/character/details/+page.server';
 import { POST as startBossFightRoute } from '../../routes/api/quests/boss/start/+server';
 import { GET as bossGet } from '../../routes/api/quests/boss/+server';
 import { POST as updateTimezone } from '../../routes/api/user/timezone/+server';
@@ -26,7 +30,7 @@ import {
 	user,
 	userMilestone
 } from '$lib/server/db/schema';
-import { getLevelFromXp } from '$lib/shared/xp/calculations';
+import { getLevelFromXp, getXpRequiredForLevel } from '$lib/shared/xp/calculations';
 import type { CreatureStats } from '$lib/types';
 
 const BASE_STATS: CreatureStats = {
@@ -771,7 +775,7 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect(days.filter((day) => day.settled)).toHaveLength(2);
 	});
 
-	it('locks in effective health at the start and lets constitution decide who survives the same misses', async () => {
+	it('locks in the miss allowance at the start based on effective health', async () => {
 		setTime('2026-01-05T12:00:00Z');
 		const frail = await seedPlayer({ stats: { constitution: 6 } });
 		const sturdy = await seedPlayer({
@@ -809,6 +813,44 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 			playerHealthMax: 4
 		});
 		expect((await loadBossView(sturdy.user)).encounter).toMatchObject({ status: 'active' });
+	});
+
+	it('matches Character Details max HP during an active fight without giving back missed hits', async () => {
+		setTime('2026-01-05T12:00:00Z');
+		const { user: player, creature: hero } = await seedPlayer({
+			level: 3,
+			experience: getXpRequiredForLevel(3)
+		});
+		await testDb.db.update(creature).set({ class: 'cleric' }).where(eq(creature.id, hero!.id));
+		await seedDailyHabits(player.id, 1);
+		expect((await startFight(player)).status).toBe(200);
+		expect(await readEncounter(player.id)).toMatchObject({ playerHealthMax: 18, hearts: 3, heartsMax: 3 });
+
+		setTime('2026-01-06T12:00:00Z');
+		expect((await loadBossView(player)).encounter).toMatchObject({ playerHealth: 12, hearts: 2 });
+		// Older creatures can rely on XP when their stored level is missing.
+		await testDb.db
+			.update(creature)
+			.set({ level: null, experience: getXpRequiredForLevel(5) })
+			.where(eq(creature.id, hero!.id));
+		await testDb.db.insert(creatureEquipment).values({
+			creatureId: hero!.id,
+			slot: 'armor',
+			itemId: 'common-armor',
+			equipped: 1
+		});
+
+		const characterData = await characterLoad(
+			createRequestEvent({ url: '/character/details', user: player }) as never
+		);
+		const boss = await loadBossView(player);
+		render(CharacterDetailsPage, {
+			props: { data: { ...characterData, user: player, creatureGold: characterData.creature.gold } }
+		});
+		render(BossFightCard, { props: { boss } });
+		expect(screen.getByText('33 max HP')).toBeInTheDocument();
+		expect(screen.getByText('22 / 33 HP')).toBeInTheDocument();
+		expect(await readEncounter(player.id)).toMatchObject({ playerHealthMax: 18, hearts: 2, heartsMax: 3 });
 	});
 
 	it('follows the saved time zone and traveling west neither settles early nor reopens a settled day', async () => {

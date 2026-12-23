@@ -9,6 +9,7 @@
 	import { Button } from '$lib/components/ui/button';
 	import { Badge, type Variant as BadgeVariant } from '$lib/components/ui/badge';
 	import { Progress } from '$lib/components/ui/progress';
+	import CardDetails from '$lib/components/quests/CardDetails.svelte';
 	import {
 		calculateQuestGold,
 		QUEST_BASE_GOLD,
@@ -72,7 +73,7 @@
 </script>
 
 <Card class="w-full">
-	<CardHeader class="border-b border-border/70 pb-5">
+	<CardHeader class="p-4 pb-3 sm:p-6 sm:pb-4">
 		<div class="flex items-start justify-between gap-4">
 			<div class="min-w-0 flex-1 space-y-1">
 				<div class="flex flex-wrap items-center gap-2">
@@ -87,23 +88,16 @@
 						{getDifficultyText(resolvedDifficulty)}
 					</Badge>
 				</div>
-				<CardTitle class="pt-1 text-2xl">{quest.title}</CardTitle>
+				<CardTitle tag="h2" class="pt-1 text-xl sm:text-2xl">{quest.title}</CardTitle>
 				<CardDescription>{quest.description}</CardDescription>
 			</div>
 		</div>
 	</CardHeader>
 
-	<CardContent class="space-y-5 pt-5">
-		<!-- Quest Narrative -->
-		<div
-			class="rounded-xl border border-border/80 bg-surface/70 p-4 text-sm leading-relaxed text-foreground/90"
-		>
-			{quest.narrative}
-		</div>
-
+	<CardContent class="space-y-3 p-4 pt-0 sm:p-6 sm:pt-0">
 		<!-- Progress Bar (for active quests) -->
 		{#if isActive}
-			<div class="space-y-2 rounded-xl border border-border/80 bg-surface/50 p-4">
+			<div class="space-y-2">
 				<div class="flex justify-between text-sm font-medium">
 					<span>Progress</span>
 					<span class="font-mono tabular-nums">{quest.currentQuestion}/{quest.totalQuestions}</span>
@@ -119,7 +113,6 @@
 		{#if isCompleted}
 			<div class="space-y-2.5 rounded-xl border border-success/30 bg-success/10 p-4">
 				<div class="flex flex-wrap items-center gap-2">
-					<Badge variant="success">Completed</Badge>
 					<span class="font-mono text-sm font-medium text-foreground tabular-nums">
 						{quest.correctAnswers}/{quest.totalQuestions} correct
 					</span>
@@ -145,41 +138,38 @@
 			</div>
 		{/if}
 
-		<!-- Reward Preview (for available quests) -->
-		{#if isAvailable}
-			<div class="space-y-1.5 rounded-xl border border-border/80 bg-surface/50 p-4 text-sm">
-				<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-					Potential rewards
-				</span>
-				<div class="space-y-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-					<div>
-						• Base: <span class="font-mono font-semibold text-foreground tabular-nums"
-							>{quest.expRewardBase} EXP + {QUEST_BASE_GOLD} Gold</span
-						>
-					</div>
-					<div>
-						• Bonus (3+ correct): <span class="font-mono font-semibold text-foreground tabular-nums"
-							>+{quest.expRewardBonus} EXP + {QUEST_SUCCESS_BONUS_GOLD} Gold</span
-						> + 1 Stat Boost Point
-					</div>
-					<div>
-						• All {quest.totalQuestions} stat checks passed: +{QUEST_PERFECT_STATS_BONUS_GOLD} Gold + 1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
-					</div>
-				</div>
-			</div>
+		{#if isAvailable && onActivate}
+			<Button onclick={onActivate} disabled={activating} size="lg" class="w-full">
+				{activating ? 'Starting...' : 'Start Quest'}
+			</Button>
+		{:else if isActive && onContinue}
+			<Button onclick={onContinue} size="lg" class="w-full">Continue Quest</Button>
 		{/if}
 
-		<!-- Action Buttons -->
-		<div class="flex gap-2 pt-1">
-			{#if isAvailable && onActivate}
-				<Button onclick={onActivate} disabled={activating} size="lg" class="flex-1">
-					{activating ? 'Starting...' : 'Start Quest'}
-				</Button>
-			{:else if isActive && onContinue}
-				<Button onclick={onContinue} size="lg" class="flex-1">Continue Quest</Button>
-			{:else if isCompleted}
-				<Button disabled variant="secondary" size="lg" class="flex-1">Quest Complete</Button>
+		<CardDetails label={isAvailable ? 'Story and rewards' : 'Story'}>
+			<p class="text-sm leading-relaxed text-foreground/90">{quest.narrative}</p>
+			{#if isAvailable}
+				<div class="space-y-1.5 text-sm">
+					<span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+						Potential rewards
+					</span>
+					<div class="space-y-1 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+						<div>
+							• Base: <span class="font-mono font-semibold text-foreground tabular-nums"
+								>{quest.expRewardBase} EXP + {QUEST_BASE_GOLD} Gold</span
+							>
+						</div>
+						<div>
+							• Bonus (3+ correct): <span class="font-mono font-semibold text-foreground tabular-nums"
+								>+{quest.expRewardBonus} EXP + {QUEST_SUCCESS_BONUS_GOLD} Gold</span
+							> + 1 Stat Boost Point
+						</div>
+						<div>
+							• All {quest.totalQuestions} stat checks passed: +{QUEST_PERFECT_STATS_BONUS_GOLD} Gold + 1 Stat Boost Point (max {STAT_BOOST_POINT_CAP} banked)
+						</div>
+					</div>
+				</div>
 			{/if}
-		</div>
+		</CardDetails>
 	</CardContent>
 </Card>

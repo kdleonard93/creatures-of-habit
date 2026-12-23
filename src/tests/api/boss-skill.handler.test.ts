@@ -315,6 +315,39 @@ describe('boss skill handler (real endpoint + migrated DB)', () => {
 		});
 	});
 
+	it('recalculates healing after a level-up and rejects a stale HP preview', async () => {
+		setTime('2026-01-11T12:00:00Z');
+		const { user: player } = await seedPlayer({ experience: 45 });
+		const habits = await seedDailyHabits(player.id, 8);
+		expect((await startFight(player)).status).toBe(200);
+		for (const habit of habits.slice(0, 2)) {
+			expect((await complete(habit.id, player)).status).toBe(200);
+		}
+		const started = await readEncounter(player.id);
+		await testDb.db
+			.update(bossEncounter)
+			.set({ hearts: started.heartsMax - 1 })
+			.where(eq(bossEncounter.id, started.id));
+		const before = (await getBossOverview(player.id)).encounter!;
+		expect(before.skill).toMatchObject({ canUse: true, restoredHealth: 4 });
+
+		expect((await complete(habits[2].id, player)).status).toBe(200);
+		const stale = await useSkill(player, { uses: 0, expectedRestoredHealth: before.skill!.restoredHealth });
+		expect(stale.status).toBe(409);
+		expect((await stale.json()).error).toMatch(/preview changed/i);
+		expect(await readEncounter(player.id)).toMatchObject({ hearts: before.hearts, skillUses: 0 });
+
+		const updated = (await getBossOverview(player.id)).encounter!;
+		expect(updated).toMatchObject({ playerHealth: 19, playerHealthMax: 25, skill: { restoredHealth: 6 } });
+		const used = await useSkill(player, { uses: 0 });
+		expect(used.status).toBe(200);
+		expect(await used.json()).toMatchObject({
+			missesRestored: 1,
+			healthRestored: 6,
+			encounter: { playerHealth: 25, playerHealthMax: 25 }
+		});
+	});
+
 	it('spends one charge and applies once when two uses arrive together', async () => {
 		setTime('2026-01-11T12:00:00Z');
 		const { user: userRecord } = await seedPlayer();
@@ -459,6 +492,7 @@ describe('boss skill handler (real endpoint + migrated DB)', () => {
 		expect((await complete(mondayHabits[1].id, healer)).status).toBe(200);
 		const beforeSettle = await readEncounter(healer.id);
 		expect(beforeSettle.hearts).toBe(beforeSettle.heartsMax);
+		const currentHealthMax = (await getBossOverview(healer.id)).encounter!.playerHealthMax;
 		const afterSettlePreview = buildBossSkillView({
 			classType: 'cleric',
 			plannedHits: 5,
@@ -466,7 +500,7 @@ describe('boss skill handler (real endpoint + migrated DB)', () => {
 			bossHealthMax: beforeSettle.bossHealthMax,
 			hearts: beforeSettle.hearts - 1,
 			heartsMax: beforeSettle.heartsMax,
-			playerHealthMax: beforeSettle.playerHealthMax,
+			playerHealthMax: currentHealthMax,
 			landedHits: 2,
 			skillUses: 0,
 			todayHits: { actual: 0, planned: 2 },

@@ -118,7 +118,7 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.getByText('Days left: 4')).toBeInTheDocument();
 		expect(screen.getByText("Today's hits: 1 / 5")).toBeInTheDocument();
 		expect(screen.getByLabelText('Boss health')).toBeInTheDocument();
-		expect(screen.getByLabelText('Your health')).toBeInTheDocument();
+		expect(screen.getByLabelText('Health remaining')).toBeInTheDocument();
 	});
 
 	it('shows only the misses left for a fight saved before health was tracked', () => {
@@ -135,7 +135,7 @@ describe('BossFightCard (rendered)', () => {
 			}
 		});
 		expect(screen.queryByText(/ HP/)).toBeNull();
-		expect(screen.queryByLabelText('Your health')).toBeNull();
+		expect(screen.queryByLabelText('Health remaining')).toBeNull();
 		expect(screen.getByText('Misses left: 1')).toBeInTheDocument();
 		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
 		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent(/miss/i);
@@ -304,5 +304,32 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.getByRole('alert')).toHaveTextContent(
 			'A boss fight has already been started for this week.'
 		);
+	});
+
+	it('flags a ready skill on the closed details row, and not an uncharged one', async () => {
+		const active = (landedHits: number) => ({
+			boss: buildOverview('active', {
+				encounter: buildEncounter({ skill: buildSkill({ landedHits }) }),
+				preview: null
+			})
+		});
+		const { container, rerender } = render(BossFightCard, { props: active(2) });
+		const details = container.querySelector('details');
+		expect(details?.open).toBe(false);
+		expect(details?.querySelector('summary')).toHaveTextContent('Skill ready');
+		await rerender(active(1));
+		expect(details?.querySelector('summary')).not.toHaveTextContent('Skill ready');
+	});
+
+	it('keeps health and a skill error outside the collapsed details', () => {
+		const { container } = render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', { encounter: buildEncounter(), preview: null }),
+				skillError: 'The fight changed.'
+			}
+		});
+		const details = container.querySelector('details');
+		expect(details).not.toContainElement(screen.getByLabelText('Boss health'));
+		expect(details).not.toContainElement(screen.getByRole('alert'));
 	});
 });

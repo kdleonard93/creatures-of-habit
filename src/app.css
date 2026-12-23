@@ -372,6 +372,8 @@
 	}
 	body {
 		@apply bg-background text-foreground font-sans antialiased;
+		/* Keeps content clear of the notch in landscape. */
+		padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
 		background-image: radial-gradient(
 			900px 420px at 18% -8%,
 			hsl(var(--glow) / 0.1),

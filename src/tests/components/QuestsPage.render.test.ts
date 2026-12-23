@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { buildBossSkillView, type BossOverview } from '$lib/shared/boss';
 import QuestsPage from '../../routes/quests/+page.svelte';
+import { get } from 'svelte/store';
+import { focusMode } from '$lib/client/focusMode';
 import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 
 describe('/quests/+page.svelte (rendered)', () => {
@@ -9,6 +11,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 
 	beforeEach(() => {
 		resetTimeZoneSyncState();
+		window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 	});
 
 	afterEach(() => {
@@ -756,6 +759,151 @@ describe('/quests/+page.svelte (rendered)', () => {
 		await waitFor(() => {
 			expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
 			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+	});
+
+	describe('focus mode', () => {
+		const question = (n: number) => ({
+			id: `fq-${n}`,
+			questionNumber: n,
+			questionText: `Focus question ${n}`,
+			choiceA: `Pick A${n}`,
+			choiceB: `Pick B${n}`,
+			requiredStat: 'strength',
+			difficultyThreshold: 10
+		});
+		const boss: BossOverview = {
+			state: 'not_started',
+			weekStart: '2026-01-05',
+			weekEnd: '2026-01-11',
+			minPlannedHits: 5,
+			preview: { totalPlannedHits: 12 },
+			encounter: null
+		};
+
+		function mockQuest(status: 'available' | 'active', points = 0, finalAnswer = false) {
+			const quest = {
+				id: 'q-focus',
+				title: 'Focus Trial',
+				description: 'One thing at a time.',
+				narrative: 'Story.',
+				difficulty: 'easy',
+				status,
+				currentQuestion: 0,
+				totalQuestions: 5,
+				correctAnswers: 0,
+				statChecksPassed: 0,
+				expRewardBase: 50,
+				expRewardBonus: 100
+			};
+			const responses: Record<string, unknown> = {
+				'/api/user/timezone': { success: true },
+				'/api/quests/daily': quest,
+				'/api/quests/boss': boss,
+				'/api/character/stat-boost-points': {
+					strength: 17,
+					dexterity: 10,
+					constitution: 10,
+					intelligence: 10,
+					wisdom: 10,
+					charisma: 10,
+					statBoostPoints: points,
+					availableLevelPoints: 0
+				},
+				'/api/quests/q-focus/progress': {
+					currentQuestion: 0,
+					totalQuestions: 5,
+					correctAnswers: 0,
+					questions: [question(1), question(2)]
+				},
+				'/api/quests/q-focus/activate': {
+					quest: { ...quest, status: 'active' },
+					firstQuestion: question(1)
+				},
+				'/api/quests/q-focus/answer': finalAnswer
+					? { correct: true, currentQuestion: 5, questComplete: true, rewards: { exp: 50 } }
+					: { correct: true, currentQuestion: 1, questComplete: false, nextQuestion: question(2) }
+			};
+			globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+				const body = responses[url.split('?')[0]];
+				return Promise.resolve(body ? Response.json(body) : new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			return render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss } } });
+		}
+
+		it('starts with only the question in view, and moves to the top of each new one', async () => {
+			mockQuest('available');
+			await fireEvent.click(await screen.findByRole('button', { name: 'Start Quest' }));
+
+			expect(await screen.findByText('Focus question 1')).toBeInTheDocument();
+			expect(screen.queryByText('Weekly Boss Fight')).toBeNull();
+			expect(screen.queryByRole('heading', { name: 'Daily Quest' })).toBeNull();
+			expect(get(focusMode)).toBe(true);
+			await waitFor(() =>
+				expect(screen.getByRole('heading', { name: 'Question 1 of 5' })).toHaveFocus()
+			);
+			expect(window.scrollTo).toHaveBeenCalledTimes(1);
+			expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
+
+			const announcer = screen.getByRole('status');
+			expect(announcer.textContent).toBe('');
+			await fireEvent.click(screen.getByRole('button', { name: /Pick A1/ }));
+			expect(await screen.findByText('Focus question 2')).toBeInTheDocument();
+			expect(screen.getByRole('status')).toBe(announcer);
+			expect(announcer).toHaveTextContent('Question 1 passed!');
+			await waitFor(() =>
+				expect(screen.getByRole('heading', { name: 'Question 2 of 5' })).toHaveFocus()
+			);
+			expect(window.scrollTo).toHaveBeenCalledTimes(2);
+		});
+
+		it('resumes an active quest, and keeps its place through exit and continue', async () => {
+			mockQuest('active');
+			expect(await screen.findByText('Focus question 1')).toBeInTheDocument();
+			await fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+
+			expect(screen.queryByText('Focus question 1')).toBeNull();
+			expect(screen.getByText('Weekly Boss Fight')).toBeInTheDocument();
+			expect(get(focusMode)).toBe(false);
+			await waitFor(() =>
+				expect(screen.getByRole('heading', { name: 'Daily Quest' })).toHaveFocus()
+			);
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Continue Quest' }));
+			expect(await screen.findByText('Focus question 1')).toBeInTheDocument();
+			expect(get(focusMode)).toBe(true);
+		});
+
+		it('returns to the results and the boss after the last answer', async () => {
+			mockQuest('active', 0, true);
+			await screen.findByText('Focus question 1');
+			const announcer = screen.getByRole('status');
+			await fireEvent.click(screen.getByRole('button', { name: /Pick A1/ }));
+			expect(await screen.findByText('Rewards earned:')).toBeInTheDocument();
+			expect(screen.getByRole('status')).toBe(announcer);
+			expect(announcer).toHaveTextContent('Question 1 passed!');
+			expect(screen.getByText('Weekly Boss Fight')).toBeInTheDocument();
+			expect(get(focusMode)).toBe(false);
+		});
+
+		it('opens stats in a sheet without leaving the question', async () => {
+			// jsdom has no Web Animations, which the sheet's transition needs.
+			Element.prototype.animate = vi.fn(() => ({ cancel: vi.fn(), finished: Promise.resolve() })) as never;
+			mockQuest('active', 2);
+			await screen.findByText('Focus question 1');
+			await fireEvent.click(screen.getByRole('button', { name: /Stats\s+2 to spend/ }));
+			const sheet = await screen.findByRole('dialog');
+			expect(sheet).toHaveTextContent('Your Creature Stats');
+			expect(sheet).toHaveTextContent('17');
+			expect(screen.getByText('Focus question 1')).toBeInTheDocument();
+		});
+
+		it('gives the header and footer back when leaving the page mid-quest', async () => {
+			const { unmount } = mockQuest('active');
+			await screen.findByText('Focus question 1');
+			expect(get(focusMode)).toBe(true);
+			unmount();
+			expect(get(focusMode)).toBe(false);
 		});
 	});
 
