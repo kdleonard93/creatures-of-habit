@@ -307,7 +307,12 @@ async function loadHero(exec: BossDb, userId: string) {
 	const classType = hero.creature.class as CreatureClassType;
 	const baseStats = pickCoreStats(hero.stats ?? DEFAULT_BASE_STATS);
 	const stats = getEffectiveStats(baseStats, hero.creature.race as CreatureRaceType, classType, getEquipmentBonuses(equipped));
-	return { stats, classType, level: hero.creature.level ?? 1 };
+	const level = hero.creature.level ?? getLevelFromXp(hero.creature.experience);
+	return { stats, classType, level, healthMax: calculateHealth(stats.constitution, level, classType) };
+}
+function getFightHealthMax(healthAtStart: number, currentHealthMax?: number): number {
+	// Older fights with no saved HP still show their miss allowance directly.
+	return healthAtStart > 0 ? (currentHealthMax ?? healthAtStart) : 0;
 }
 async function applyBossHit(exec: BossDb, params: { userId: string; today: string; habitId: string }) {
 	const [encounter] = await exec.all<{
@@ -422,24 +427,25 @@ async function buildEncounterView(
 	const def = getBossDefinition(encounter.bossKey) ?? bossCatalog[0];
 	const status = encounter.status as BossStatus;
 	const todayHits = { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 };
+	const hero = heroOverride === undefined && status === 'active'
+		? await loadHero(exec, encounter.userId)
+		: heroOverride;
+	const playerHealthMax = getFightHealthMax(encounter.playerHealthMax, hero?.healthMax);
 	let skill: BossEncounterView['skill'] = null;
-	if (status === 'active') {
-		const hero = heroOverride ?? (await loadHero(exec, encounter.userId));
-		if (hero) {
-			skill = buildBossSkillView({
-				classType: hero.classType,
-				plannedHits: encounter.totalPlannedHits,
-				bossHealth: encounter.bossHealth,
-				bossHealthMax: encounter.bossHealthMax,
-				hearts: encounter.hearts,
-				heartsMax: encounter.heartsMax,
-				playerHealthMax: encounter.playerHealthMax,
-				landedHits: totalActualHits,
-				skillUses: encounter.skillUses,
-				todayHits,
-				currentDamage: calculateBossDamage(hero.stats, hero.classType)
-			});
-		}
+	if (status === 'active' && hero) {
+		skill = buildBossSkillView({
+			classType: hero.classType,
+			plannedHits: encounter.totalPlannedHits,
+			bossHealth: encounter.bossHealth,
+			bossHealthMax: encounter.bossHealthMax,
+			hearts: encounter.hearts,
+			heartsMax: encounter.heartsMax,
+			playerHealthMax,
+			landedHits: totalActualHits,
+			skillUses: encounter.skillUses,
+			todayHits,
+			currentDamage: calculateBossDamage(hero.stats, hero.classType)
+		});
 	}
 	return {
 		id: encounter.id,
@@ -457,8 +463,8 @@ async function buildEncounterView(
 		bossHealthMax: encounter.bossHealthMax,
 		hearts: encounter.hearts,
 		heartsMax: encounter.heartsMax,
-		playerHealth: calculateBossPlayerHealth(encounter.playerHealthMax, encounter.hearts, encounter.heartsMax),
-		playerHealthMax: encounter.playerHealthMax,
+		playerHealth: calculateBossPlayerHealth(playerHealthMax, encounter.hearts, encounter.heartsMax),
+		playerHealthMax,
 		status,
 		daysLeft: status === 'active' ? days.filter((d) => !d.settled && d.day >= today).length : 0,
 		todayHits,
@@ -565,7 +571,7 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 					const bossHealth = calculateBossHealth(plan.totalPlannedHits);
 					const fighter = await loadHero(tx, userId);
 					const level = fighter?.level ?? 1;
-					const playerHealthMax = calculateHealth(fighter?.stats.constitution ?? 10, level, fighter?.classType ?? 'cleric');
+					const playerHealthMax = fighter?.healthMax ?? calculateHealth(10, level, 'cleric');
 					const hearts = calculateBossHearts(plan.totalPlannedHits, playerHealthMax, level);
 					const [created] = await tx
 						.insert(bossEncounter)
@@ -582,7 +588,7 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 							plannedHits: day.plannedHits, actualHits: 0, settled: false
 						}))
 					);
-					return { ...settled, view: await buildEncounterView(tx, created, txToday) };
+					return { ...settled, view: await buildEncounterView(tx, created, txToday, fighter) };
 				},
 				{ behavior: 'immediate' }
 			)
@@ -666,7 +672,7 @@ export async function useBossSkill(
 					bossHealthMax: encounter.bossHealthMax,
 					hearts: encounter.hearts,
 					heartsMax: encounter.heartsMax,
-					playerHealthMax: encounter.playerHealthMax,
+					playerHealthMax: getFightHealthMax(encounter.playerHealthMax, hero.healthMax),
 					landedHits,
 					skillUses: encounter.skillUses,
 					todayHits: { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 },
