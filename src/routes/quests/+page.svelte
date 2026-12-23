@@ -1,16 +1,17 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { dev } from '$app/environment';
 	import { refreshPageData } from '$lib/client/invalidate';
 	import QuestCard from '$lib/components/quests/QuestCard.svelte';
 	import QuestQuestion from '$lib/components/quests/QuestQuestion.svelte';
-	import StatBoostPanel from '$lib/components/quests/StatBoostPanel.svelte';
-	import { getSvg } from '$lib/utils/icons';
-	import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card';
+	import CreatureStatsPanel from '$lib/components/quests/CreatureStatsPanel.svelte';
+	import { Card, CardContent } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Badge } from '$lib/components/ui/badge';
+	import { Progress } from '$lib/components/ui/progress';
+	import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '$lib/components/ui/sheet';
 	import QuestTimer from '$lib/components/quests/QuestTimer.svelte';
-	import { CheckCircle2, Sparkles, XCircle } from '@lucide/svelte';
+	import { BarChart3, CheckCircle2, Sparkles, X, XCircle } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
 	import {
 		confirmBrowserTimeZone,
@@ -18,6 +19,7 @@
 		syncBrowserTimeZone,
 		waitForPendingTimeZoneSync
 	} from '$lib/client/timezone';
+	import { focusMode } from '$lib/client/focusMode';
 	import { extractApiError } from '$lib/client/habitActions';
 	import { describeBossSkillResult } from '$lib/client/bossSkill';
 	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
@@ -98,7 +100,7 @@
 	let isAnswering = $state(false);
 
 	let showQuestion = $state(false);
-	let showStatBoost = $state(false);
+	let pageHeading = $state<HTMLElement | null>(null);
 	let lastAnswerFeedback = $state<{
 		questionNumber: number;
 		correct: boolean;
@@ -106,18 +108,43 @@
 		outcome?: string | null;
 	} | null>(null);
 
-	const SIDEBAR_STATS: Array<{ key: keyof CreatureStats; label: string; icon: string }> = [
-		{ key: 'strength', label: 'STR', icon: getSvg('muscle-up') },
-		{ key: 'dexterity', label: 'DEX', icon: getSvg('bullseye') },
-		{ key: 'constitution', label: 'CON', icon: getSvg('hearts') },
-		{ key: 'intelligence', label: 'INT', icon: getSvg('materials-science') },
-		{ key: 'wisdom', label: 'WIS', icon: getSvg('brain') },
-		{ key: 'charisma', label: 'CHA', icon: getSvg('three-friends') }
-	];
-
-	const showStatBoostPanel = $derived(
-		Boolean(userStats) && (showStatBoost || dailyQuest?.status === 'completed')
+	const availablePoints = $derived(
+		userStats?.totalAvailablePoints ??
+			(userStats?.statBoostPoints ?? 0) + (userStats?.availableLevelPoints ?? 0)
 	);
+	const inFocus = $derived(
+		!loading && !error && showQuestion && currentQuestion !== null && userStats !== null
+	);
+	const feedbackAnnouncement = $derived.by(() => {
+		const feedback = lastAnswerFeedback;
+		if (!feedback) return '';
+		const parts = [
+			`Question ${feedback.questionNumber} ${feedback.correct ? 'passed!' : 'missed.'}`
+		];
+		if (feedback.passedStatCheck !== undefined) {
+			parts.push(`Stat check ${feedback.passedStatCheck ? 'passed' : 'missed'}.`);
+		}
+		if (feedback.outcome) parts.push(feedback.outcome);
+		return parts.join(' ');
+	});
+	const focusedQuestionId = $derived(inFocus ? currentQuestion?.id : undefined);
+
+	$effect(() => {
+		focusMode.set(inFocus);
+		return () => focusMode.set(false);
+	});
+
+	let shownQuestionId: string | undefined;
+	$effect(() => {
+		const questionId = focusedQuestionId;
+		if (questionId === shownQuestionId) return;
+		shownQuestionId = questionId;
+		void tick().then(() => {
+			window.scrollTo(0, 0);
+			const heading = questionId ? document.getElementById('quest-question-heading') : pageHeading;
+			heading?.focus({ preventScroll: true });
+		});
+	});
 
 	onMount(() => {
 		void loadQuestData();
@@ -133,7 +160,6 @@
 				questProgress = null;
 				lastAnswerFeedback = null;
 				showQuestion = false;
-				showStatBoost = false;
 				void loadQuestData();
 			} else if (detail?.endpoint === '/api/dev/add-xp') {
 				void reloadUserStats();
@@ -239,7 +265,6 @@
 			dailyQuest = loadedQuest;
 			if (questChanged) {
 				lastAnswerFeedback = null;
-				showStatBoost = false;
 			}
 			if (myStatsGen === statsLoadGeneration) {
 				userStats = loadedStats;
@@ -332,7 +357,6 @@
 			if (result.firstQuestion) {
 				currentQuestion = result.firstQuestion;
 				showQuestion = true;
-				showStatBoost = false;
 			} else {
 				await loadQuestData({ silent: true });
 			}
@@ -430,7 +454,6 @@
 
 				currentQuestion = null;
 				showQuestion = false;
-				showStatBoost = true;
 
 				const currentLocalDay = getDateOnlyInTimeZone(
 					new Date(),
@@ -442,12 +465,6 @@
 					await reloadUserStats();
 				}
 			} else {
-				if (passed) {
-					toast.success(`Question ${answeredNumber}: Smart choice!`);
-				} else {
-					toast.info(`Question ${answeredNumber}: Tough break. Keep going!`);
-				}
-
 				if (result.nextQuestion) {
 					currentQuestion = result.nextQuestion;
 					showQuestion = true;
@@ -498,12 +515,16 @@
 
 	function continueQuest() {
 		showQuestion = true;
-		showStatBoost = false;
 	}
 
-	function viewStatBoost() {
-		showStatBoost = true;
+	function exitQuest() {
 		showQuestion = false;
+		lastAnswerFeedback = null;
+	}
+
+	function handleBoosted() {
+		void reloadUserStats();
+		void loadBoss();
 	}
 
 	async function startBoss() {
@@ -602,129 +623,181 @@
 	<title>Daily Quests | Creatures of Habit</title>
 </svelte:head>
 
-<div class="mx-auto max-w-5xl space-y-8">
-	<div
-		class="flex flex-col items-start justify-between gap-4 border-b border-border/70 pb-6 sm:flex-row sm:items-end"
-	>
-		<div class="space-y-1">
-			<h1 class="font-display text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-				Daily Quest
-			</h1>
-			<p class="text-sm text-muted-foreground sm:text-base">
-				Embark on interactive story encounters to earn bonus XP, Gold, and permanent stat points.
-			</p>
-		</div>
-		{#if dailyQuest?.status === 'completed'}
-			<QuestTimer
-				onReset={() => {
-					void loadQuestData();
-					void loadBoss();
-				}}
-			/>
-		{/if}
-	</div>
+{#snippet statsPanel()}
+	{#if userStats}
+		<CreatureStatsPanel
+			stats={userStats}
+			{availablePoints}
+			startSpending={dailyQuest?.status === 'completed'}
+			onBoosted={handleBoosted}
+		/>
+	{/if}
+{/snippet}
 
-	{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} onUseSkill={useSkill} {usingSkill} {skillError} />{/if}
-	{#if bossLoadError}
-		<div role="alert" class="flex flex-wrap items-center gap-3 text-sm text-destructive">
-			<p>{bossLoadError}</p>
-			<Button variant="outline" size="sm" onclick={() => void loadBoss()}>Reload boss fight</Button>
+{#snippet statsSheet()}
+	{#if userStats}
+		<Sheet>
+			<SheetTrigger
+				class="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card/60 px-3 text-sm font-semibold text-foreground transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+			>
+				<BarChart3 class="h-4 w-4 text-primary" aria-hidden="true" />
+				Stats
+				{#if availablePoints > 0}
+					<span class="rounded-full bg-primary px-2 py-0.5 font-mono text-xs text-primary-foreground tabular-nums">
+						{availablePoints}<span class="sr-only">{' to spend'}</span>
+					</span>
+				{/if}
+			</SheetTrigger>
+			<SheetContent side="bottom" class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pt-12">
+				<SheetTitle class="sr-only">Creature stats</SheetTitle>
+				{@render statsPanel()}
+			</SheetContent>
+		</Sheet>
+	{/if}
+{/snippet}
+
+{#snippet answerFeedback()}
+	{#if lastAnswerFeedback}
+		<div
+			class="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-sm {lastAnswerFeedback.correct
+				? 'border-success/35 bg-success/10 text-success'
+				: 'border-medium/35 bg-medium/10 text-medium'}"
+		>
+			{#if lastAnswerFeedback.correct}
+				<CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" />
+			{:else}
+				<XCircle class="mt-0.5 h-4 w-4 shrink-0" />
+			{/if}
+			<div class="space-y-1">
+				<div class="flex flex-wrap items-center gap-2">
+					<p class="font-semibold">
+						{#if lastAnswerFeedback.correct}
+							Question {lastAnswerFeedback.questionNumber} passed!
+						{:else}
+							Question {lastAnswerFeedback.questionNumber} missed.
+						{/if}
+					</p>
+					{#if lastAnswerFeedback.passedStatCheck !== undefined}
+						<Badge
+							variant={lastAnswerFeedback.passedStatCheck ? 'success' : 'secondary'}
+							class="text-[11px]"
+						>
+							{lastAnswerFeedback.passedStatCheck
+								? 'Stat check passed'
+								: 'Stat check missed'}
+						</Badge>
+					{/if}
+				</div>
+				{#if lastAnswerFeedback.outcome}
+					<p class="text-sm leading-relaxed text-foreground/90">
+						{lastAnswerFeedback.outcome}
+					</p>
+				{:else if lastAnswerFeedback.correct}
+					<p class="text-sm leading-relaxed text-foreground/90">Your choice paid off.</p>
+				{:else}
+					<p class="text-sm leading-relaxed text-foreground/90">
+						{showQuestion
+							? 'On to the next encounter!'
+							: 'Check your final quest rewards below.'}
+					</p>
+				{/if}
+			</div>
 		</div>
 	{/if}
+{/snippet}
 
-	{#if loading}
-		<Card class="border-border/80">
-			<CardContent class="flex flex-col items-center justify-center gap-4 py-16 text-center">
-				<div
-					class="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary"
-				>
-					<Sparkles class="h-5 w-5 animate-pulse" />
-					<span
-						aria-hidden="true"
-						class="absolute -inset-1 animate-spin rounded-2xl border-2 border-primary/30 border-t-primary"
-					></span>
-				</div>
-				<div class="space-y-1">
-					<p class="font-display text-lg font-semibold text-foreground">
-						Your quest is being written...
-					</p>
-					<p class="text-sm text-muted-foreground">
-						Crafting today's adventure for your creature. This only takes a moment.
-					</p>
-				</div>
-			</CardContent>
-		</Card>
-	{:else if error}
-		<Card class="border-destructive/40">
-			<CardContent class="pt-6 text-center">
-				<p class="font-semibold text-destructive">Error loading quest</p>
-				<p class="mt-1 text-sm text-muted-foreground">{error}</p>
-				<Button onclick={() => loadQuestData()} class="mt-4">Try Again</Button>
-			</CardContent>
-		</Card>
-	{:else}
+<div class="mx-auto max-w-5xl {inFocus ? '' : '-mt-4 sm:mt-0'}">
+	<!-- Always mounted, because screen readers can skip a live region that appears already filled. -->
+	<p role="status" class="sr-only">{feedbackAnnouncement}</p>
+	{#if inFocus && currentQuestion && userStats && dailyQuest}
+		<div
+			class="sticky top-0 z-30 -mx-4 mb-4 flex items-center gap-3 border-b border-border/70 bg-background/95 px-4 py-2 backdrop-blur-md sm:mx-0 sm:px-0"
+		>
+			<Button variant="ghost" class="h-11 gap-1.5 px-2" onclick={exitQuest} disabled={isAnswering}>
+				<X class="h-5 w-5" aria-hidden="true" />
+				Exit
+			</Button>
+			<Progress
+				value={dailyQuest.currentQuestion}
+				max={dailyQuest.totalQuestions}
+				aria-label="Quest progress"
+				class="h-2 min-w-0 flex-1"
+			/>
+			{@render statsSheet()}
+		</div>
 		<div class="grid gap-6 lg:grid-cols-12">
-			<!-- Main Quest Area -->
-			<div class="space-y-4 lg:col-span-7">
-				{#if lastAnswerFeedback}
-					<div
-						role="status"
-						class="flex items-start gap-3 rounded-xl border px-4 py-3.5 text-sm {lastAnswerFeedback.correct
-							? 'border-success/35 bg-success/10 text-success'
-							: 'border-medium/35 bg-medium/10 text-medium'}"
-					>
-						{#if lastAnswerFeedback.correct}
-							<CheckCircle2 class="mt-0.5 h-4 w-4 shrink-0" />
-						{:else}
-							<XCircle class="mt-0.5 h-4 w-4 shrink-0" />
-						{/if}
-						<div class="space-y-1">
-							<div class="flex flex-wrap items-center gap-2">
-								<p class="font-semibold">
-									{#if lastAnswerFeedback.correct}
-										Question {lastAnswerFeedback.questionNumber} passed!
-									{:else}
-										Question {lastAnswerFeedback.questionNumber} missed.
-									{/if}
-								</p>
-								{#if lastAnswerFeedback.passedStatCheck !== undefined}
-									<Badge
-										variant={lastAnswerFeedback.passedStatCheck ? 'success' : 'secondary'}
-										class="text-[11px]"
-									>
-										{lastAnswerFeedback.passedStatCheck
-											? 'Stat check passed'
-											: 'Stat check missed'}
-									</Badge>
-								{/if}
-							</div>
-							{#if lastAnswerFeedback.outcome}
-								<p class="text-sm leading-relaxed text-foreground/90">
-									{lastAnswerFeedback.outcome}
-								</p>
-							{:else if lastAnswerFeedback.correct}
-								<p class="text-sm leading-relaxed text-foreground/90">Your choice paid off.</p>
-							{:else}
-								<p class="text-sm leading-relaxed text-foreground/90">
-									{showQuestion
-										? 'On to the next encounter!'
-										: 'Check your final quest rewards below.'}
-								</p>
-							{/if}
-						</div>
-					</div>
-				{/if}
+			<div class="min-w-0 space-y-4 lg:col-span-7">
+				{@render answerFeedback()}
+				<QuestQuestion
+					question={currentQuestion}
+					{userStats}
+					questionNumber={dailyQuest.currentQuestion + 1}
+					totalQuestions={dailyQuest.totalQuestions}
+					onAnswer={answerQuestion}
+					{isAnswering}
+				/>
+			</div>
+			<div class="hidden lg:col-span-5 lg:block">{@render statsPanel()}</div>
+		</div>
+	{:else}
+		<div class="mb-4 flex flex-wrap items-center justify-between gap-3 sm:mb-6 sm:border-b sm:border-border/70 sm:pb-6">
+			<div class="space-y-1">
+				<h1
+					bind:this={pageHeading}
+					tabindex="-1"
+					class="font-display text-2xl font-bold tracking-tight text-foreground focus:outline-none sm:text-4xl"
+				>
+					Daily Quest
+				</h1>
+				<p class="hidden text-base text-muted-foreground sm:block">
+					Embark on interactive story encounters to earn bonus XP, Gold, and permanent stat points.
+				</p>
+			</div>
+			{@render statsSheet()}
+			{#if dailyQuest?.status === 'completed'}
+				<QuestTimer
+					onReset={() => {
+						void loadQuestData();
+						void loadBoss();
+					}}
+				/>
+			{/if}
+		</div>
 
-				{#if showQuestion && currentQuestion && userStats && dailyQuest}
-					<QuestQuestion
-						question={currentQuestion}
-						{userStats}
-						questionNumber={dailyQuest.currentQuestion + 1}
-						totalQuestions={dailyQuest.totalQuestions}
-						onAnswer={answerQuestion}
-						{isAnswering}
-					/>
+		<div class="grid gap-6 lg:grid-cols-12">
+			<div class="min-w-0 space-y-4 lg:col-span-7">
+				{#if loading}
+					<Card class="border-border/80">
+						<CardContent class="flex flex-col items-center justify-center gap-4 py-10 text-center">
+							<div
+								class="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary"
+							>
+								<Sparkles class="h-5 w-5 animate-pulse" />
+								<span
+									aria-hidden="true"
+									class="absolute -inset-1 animate-spin rounded-2xl border-2 border-primary/30 border-t-primary"
+								></span>
+							</div>
+							<div class="space-y-1">
+								<p class="font-display text-lg font-semibold text-foreground">
+									Your quest is being written...
+								</p>
+								<p class="text-sm text-muted-foreground">
+									Crafting today's adventure for your creature. This only takes a moment.
+								</p>
+							</div>
+						</CardContent>
+					</Card>
+				{:else if error}
+					<Card class="border-destructive/40">
+						<CardContent class="pt-6 text-center">
+							<p class="font-semibold text-destructive">Error loading quest</p>
+							<p class="mt-1 text-sm text-muted-foreground">{error}</p>
+							<Button onclick={() => loadQuestData()} class="mt-4">Try Again</Button>
+						</CardContent>
+					</Card>
 				{:else if dailyQuest}
+					{@render answerFeedback()}
 					<QuestCard
 						quest={dailyQuest}
 						onActivate={activateQuest}
@@ -732,46 +805,16 @@
 						activating={isActivating}
 					/>
 				{/if}
-			</div>
 
-			<!-- Sidebar -->
-			<div class="space-y-6 lg:col-span-5">
-				{#if showStatBoostPanel && userStats}
-					<StatBoostPanel stats={userStats} onBoosted={() => { void reloadUserStats(); void loadBoss(); }} />
-				{:else if userStats}
-					<Card>
-						<CardHeader class="border-b border-border/70 pb-4">
-							<CardTitle class="text-lg">Your Creature Stats</CardTitle>
-						</CardHeader>
-						<CardContent class="space-y-4 pt-5">
-							<div class="grid grid-cols-2 gap-2.5 text-sm">
-								{#each SIDEBAR_STATS as item (item.key)}
-									<div
-										class="flex items-center justify-between rounded-xl border border-border/70 bg-surface/60 px-3 py-2.5"
-									>
-										<span
-											class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground [&>svg]:h-4 [&>svg]:w-4 [&>svg]:text-primary"
-										>
-											{@html item.icon}
-											{item.label}
-										</span>
-										<span class="font-mono text-base font-bold text-foreground tabular-nums">
-											{userStats[item.key]}
-										</span>
-									</div>
-								{/each}
-							</div>
-
-							{#if (userStats.totalAvailablePoints ?? (userStats.statBoostPoints || 0) + (userStats.availableLevelPoints || 0)) > 0}
-								<Button onclick={viewStatBoost} variant="outline" class="w-full">
-									Spend Stat Points ({userStats.totalAvailablePoints ??
-										(userStats.statBoostPoints || 0) + (userStats.availableLevelPoints || 0)})
-								</Button>
-							{/if}
-						</CardContent>
-					</Card>
+				{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} onUseSkill={useSkill} {usingSkill} {skillError} />{/if}
+				{#if bossLoadError}
+					<div role="alert" class="flex flex-wrap items-center gap-3 text-sm text-destructive">
+						<p>{bossLoadError}</p>
+						<Button variant="outline" size="sm" onclick={() => void loadBoss()}>Reload boss fight</Button>
+					</div>
 				{/if}
 			</div>
+			<div class="hidden lg:col-span-5 lg:block">{@render statsPanel()}</div>
 		</div>
 	{/if}
 </div>

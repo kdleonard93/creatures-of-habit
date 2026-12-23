@@ -64,9 +64,14 @@
 </script>
 
 <Card class="w-full">
-	<CardHeader class="border-b border-border/70 pb-5">
+	<CardHeader class="border-b border-border/70 p-4 sm:p-6 sm:pb-5">
 		<div class="flex flex-wrap items-center justify-between gap-3">
-			<CardTitle class="text-xl sm:text-2xl">
+			<CardTitle
+				tag="h2"
+				id="quest-question-heading"
+				tabindex={-1}
+				class="text-xl focus:outline-none sm:text-2xl"
+			>
 				Question {questionNumber} of {totalQuestions}
 			</CardTitle>
 			<Badge variant="accent" class="gap-1">
@@ -81,10 +86,10 @@
 		</CardDescription>
 	</CardHeader>
 
-	<CardContent class="space-y-6 pt-6">
+	<CardContent class="space-y-4 p-4 sm:space-y-6 sm:p-6">
 		<!-- Question Text -->
 		<div
-			class="rounded-xl border border-border/80 bg-surface/60 p-5 text-base font-medium leading-relaxed text-foreground sm:text-lg"
+			class="rounded-xl border border-border/80 bg-surface/60 p-4 text-base font-medium leading-relaxed text-foreground sm:p-5 sm:text-lg"
 		>
 			{question.questionText}
 		</div>
@@ -130,7 +135,7 @@
 
 		<!-- Hint about stat requirement -->
 		<div
-			class="rounded-xl border border-border/70 bg-surface/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground sm:text-sm"
+			class="hidden rounded-xl border border-border/70 bg-surface/40 px-4 py-3 text-sm leading-relaxed text-muted-foreground sm:block"
 		>
 			<strong class="text-foreground">Tip:</strong> This encounter tests your
 			<strong class="capitalize text-foreground">{question.requiredStat}</strong>. Higher

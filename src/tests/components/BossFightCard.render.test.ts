@@ -305,4 +305,31 @@ describe('BossFightCard (rendered)', () => {
 			'A boss fight has already been started for this week.'
 		);
 	});
+
+	it('flags a ready skill on the closed details row, and not an uncharged one', async () => {
+		const active = (landedHits: number) => ({
+			boss: buildOverview('active', {
+				encounter: buildEncounter({ skill: buildSkill({ landedHits }) }),
+				preview: null
+			})
+		});
+		const { container, rerender } = render(BossFightCard, { props: active(2) });
+		const details = container.querySelector('details');
+		expect(details?.open).toBe(false);
+		expect(details?.querySelector('summary')).toHaveTextContent('Skill ready');
+		await rerender(active(1));
+		expect(details?.querySelector('summary')).not.toHaveTextContent('Skill ready');
+	});
+
+	it('keeps health and a skill error outside the collapsed details', () => {
+		const { container } = render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', { encounter: buildEncounter(), preview: null }),
+				skillError: 'The fight changed.'
+			}
+		});
+		const details = container.querySelector('details');
+		expect(details).not.toContainElement(screen.getByLabelText('Boss health'));
+		expect(details).not.toContainElement(screen.getByRole('alert'));
+	});
 });

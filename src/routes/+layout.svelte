@@ -9,6 +9,7 @@
 	import { page } from '$app/stores';
 	import { invalidateAll } from '$app/navigation';
 	import { syncAnalyticsIdentity } from '$lib/client/analytics';
+	import { focusMode } from '$lib/client/focusMode';
 	import { initTheme, theme } from '$lib/client/theme';
 	import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 
@@ -53,13 +54,16 @@
 </svelte:head>
 
 <div class="flex min-h-screen flex-col">
-	<Header />
+	<!-- `contents` keeps the header sticky to the page instead of this wrapper. -->
+	<div class={$focusMode ? 'hidden' : 'contents'}><Header /></div>
 
-	<main class="container mx-auto flex-1 px-4 py-8 sm:px-6 lg:py-10">
+	<main
+		class="container mx-auto flex-1 px-4 sm:px-6 {$focusMode ? 'pb-6' : 'py-8 lg:py-10'}"
+	>
 		{@render children?.()}
 	</main>
 
-	<Footer />
+	<div class={$focusMode ? 'hidden' : 'contents'}><Footer /></div>
 </div>
 
 <Toaster richColors closeButton position="top-center" theme={$theme.mode} />
