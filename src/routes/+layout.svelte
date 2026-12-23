@@ -80,7 +80,7 @@
 
 <Toaster richColors closeButton position="top-center" theme={$theme.mode} />
 
-{#if dev && data.user}
+{#if dev && import.meta.env.VITE_DEV_TOOLBAR === 'true' && data.user}
 	{#await import('$lib/components/dev/DevDebugToolbar.svelte') then { default: DevDebugToolbar }}
 		<DevDebugToolbar />
 	{/await}

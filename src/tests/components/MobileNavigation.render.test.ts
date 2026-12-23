@@ -32,6 +32,7 @@ describe('mobile navigation', () => {
 	afterEach(() => {
 		globalThis.fetch = originalFetch;
 		focusMode.set(false);
+		vi.unstubAllEnvs();
 	});
 
 	it('marks one tab as current, counting the shop as Character', () => {
@@ -76,6 +77,18 @@ describe('mobile navigation', () => {
 		expect(screen.getByRole('button', { name: 'Toggle menu' }).parentElement).toHaveClass('hidden');
 		focusMode.set(true);
 		await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Mobile' })).toBeNull());
+	});
+
+	it('keeps the developer toolbar off unless VITE_DEV_TOOLBAR is true', async () => {
+		vi.stubEnv('VITE_DEV_TOOLBAR', '');
+		const { unmount } = renderLayout(true);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(screen.queryByTestId('dev-debug-toolbar')).toBeNull();
+		unmount();
+
+		vi.stubEnv('VITE_DEV_TOOLBAR', 'true');
+		renderLayout(true);
+		expect(await screen.findByTestId('dev-debug-toolbar')).toBeInTheDocument();
 	});
 
 	it.each([null, false])('keeps the hamburger when verified is %s', (verified) => {
