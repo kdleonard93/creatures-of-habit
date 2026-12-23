@@ -57,7 +57,7 @@
 </script>
 
 <div
-	class="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2"
+	class="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 md:bottom-4 z-50 flex flex-col items-end gap-2"
 	data-testid="dev-debug-toolbar"
 >
 	{#if expanded}

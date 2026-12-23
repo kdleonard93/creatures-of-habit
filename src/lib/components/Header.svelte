@@ -13,6 +13,7 @@
 	import { svgLogo } from '$lib/assets/appLogo';
 	import NotificationCenter from '$lib/components/notifications/NotificationCenter.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+	import { isActiveLink } from '$lib/utils/navigation';
 	import { formatGold } from '$lib/shared/economy';
 	import { enhance } from '$app/forms';
 
@@ -52,14 +53,6 @@
 		typeof $page.data.creatureGold === 'number' ? $page.data.creatureGold : 0
 	);
 	const navItems = $derived(isAuthenticated ? userNavItems : marketingNavItems);
-
-	function isActive(href: string): boolean {
-		if (href === '/') return path === '/';
-		if (href === '/character/details') {
-			return path === '/character' || path.startsWith('/character/');
-		}
-		return path === href || path.startsWith(href + '/');
-	}
 </script>
 
 <header
@@ -91,7 +84,7 @@
 			<!-- Desktop Navigation -->
 			<nav class="hidden items-center gap-1 md:flex" aria-label="Primary">
 				{#each navItems as item}
-					{@const active = isActive(item.href)}
+					{@const active = isActiveLink(path, item.href)}
 					<a
 						href={item.href}
 						aria-current={active ? 'page' : undefined}
@@ -116,7 +109,8 @@
 						<span>{formatGold(creatureGold)}</span>
 					</a>
 				{/if}
-				<ThemeToggle />
+				<!-- Verified players get the mobile tab bar, whose More sheet replaces these two. -->
+				<div class={isVerified ? 'hidden md:block' : ''}><ThemeToggle /></div>
 				{#if isVerified}
 					<NotificationCenter />
 				{/if}
@@ -146,7 +140,7 @@
 				</div>
 
 				<!-- Mobile Menu Sheet -->
-				<div class="md:hidden">
+				<div class={isVerified ? 'hidden' : 'md:hidden'}>
 					<Sheet bind:open={menuOpen}>
 						<SheetTrigger
 							class="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border bg-card/60 text-foreground transition-colors hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -155,7 +149,7 @@
 							<Menu class="h-5 w-5" />
 							<span class="sr-only">Toggle menu</span>
 						</SheetTrigger>
-						<SheetContent side="right" class="w-[300px] border-l border-border bg-card sm:w-[360px]">
+						<SheetContent side="right" class="w-[300px] pr-[max(1.5rem,env(safe-area-inset-right))] border-l border-border bg-card sm:w-[360px]">
 							<SheetHeader class="mb-6 text-left">
 								<SheetTitle class="font-display text-xl font-bold">Menu</SheetTitle>
 								<SheetDescription class="text-sm text-muted-foreground">
@@ -166,7 +160,7 @@
 							<div class="space-y-6">
 								<nav class="space-y-1.5" aria-label="Mobile navigation">
 									{#each navItems as item}
-										{@const active = isActive(item.href)}
+										{@const active = isActiveLink(path, item.href)}
 										<a
 											href={item.href}
 											aria-current={active ? 'page' : undefined}
