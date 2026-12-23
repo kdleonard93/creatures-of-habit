@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { db } from '$lib/server/db';
 import {
 	habit,
@@ -48,13 +48,34 @@ function getDueWindow(now: Date, timeZone: string) {
 	};
 }
 
-async function isCompletedOn(habitId: string, day: string): Promise<boolean> {
-	const rows = await db
-		.select({ id: habitCompletion.id })
-		.from(habitCompletion)
-		.where(and(eq(habitCompletion.habitId, habitId), eq(habitCompletion.completedAt, day)))
+/**
+ * Re-read what the user can change while a run is still working through earlier emails.
+ * Returns their current preferences, or undefined if the reminder should no longer send.
+ */
+async function getLivePreferences(habitId: string, time: string, day: string) {
+	const [row] = await db
+		.select({
+			emailNotifications: userPreferences.emailNotifications,
+			inAppNotifications: userPreferences.inAppNotifications,
+			reminderNotifications: userPreferences.reminderNotifications
+		})
+		.from(habit)
+		.leftJoin(userPreferences, eq(userPreferences.userId, habit.userId))
+		.leftJoin(
+			habitCompletion,
+			and(eq(habitCompletion.habitId, habit.id), eq(habitCompletion.completedAt, day))
+		)
+		.where(
+			and(
+				eq(habit.id, habitId),
+				eq(habit.reminderTime, time),
+				eq(habit.isActive, true),
+				eq(habit.isArchived, false),
+				isNull(habitCompletion.id)
+			)
+		)
 		.limit(1);
-	return rows.length > 0;
+	return row && resolveNotificationPreferences(row);
 }
 
 /** Send every due habit reminder once, using unique dedupe keys to claim each delivery. */
@@ -79,14 +100,10 @@ export async function runHabitRemindersTask(
 			userId: user.id,
 			email: user.email,
 			username: user.username,
-			timezone: user.timezone,
-			emailNotifications: userPreferences.emailNotifications,
-			inAppNotifications: userPreferences.inAppNotifications,
-			reminderNotifications: userPreferences.reminderNotifications
+			timezone: user.timezone
 		})
 		.from(habit)
 		.innerJoin(user, eq(habit.userId, user.id))
-		.leftJoin(userPreferences, eq(userPreferences.userId, user.id))
 		.leftJoin(habitFrequency, eq(habit.frequencyId, habitFrequency.id))
 		.where(
 			and(
@@ -121,13 +138,11 @@ export async function runHabitRemindersTask(
 		};
 		if (!isScheduledOn(today, schedule)) continue;
 
-		const prefs = resolveNotificationPreferences(item);
-		const sendInApp = prefs.inAppNotifications;
-		const sendEmail = prefs.emailNotifications && emailAvailable;
-		if (!prefs.reminderNotifications || (!sendInApp && !sendEmail)) continue;
-
 		try {
-			if (await isCompletedOn(item.habitId, today)) continue;
+			const prefs = await getLivePreferences(item.habitId, time, today);
+			if (!prefs?.reminderNotifications) continue;
+			const sendInApp = prefs.inAppNotifications;
+			const sendEmail = prefs.emailNotifications && emailAvailable;
 
 			// The time is part of the key, so moving a reminder later the same day sends again.
 			const deliveryKey = `${item.userId}:${item.habitId}:${today}:${time}`;

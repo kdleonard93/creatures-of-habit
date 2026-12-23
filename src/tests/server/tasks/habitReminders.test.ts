@@ -120,6 +120,22 @@ describe('runHabitRemindersTask (real DB)', () => {
 		expect(sent).toHaveLength(2);
 	});
 
+	it.each([
+		['the user turns email off', () => setPreferences(owner.id, { emailNotifications: 0 })],
+		['the reminder is removed', () => testDb.db.update(habit).set({ reminderTime: null })]
+	])('stops emails still waiting in the current run when %s', async (_name, change) => {
+		await seedReminder({ title: 'First' });
+		await seedReminder({ title: 'Second' });
+		emailProvider.sendEmail = vi.fn(async (options: EmailOptions) => {
+			sent.push(options);
+			await change();
+			return { success: true };
+		});
+
+		await run();
+		expect(sent).toHaveLength(1);
+	});
+
 	it('sends again when the time is moved later the same day', async () => {
 		const reminder = await seedReminder();
 		await run();
