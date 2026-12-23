@@ -27,7 +27,6 @@ import {
 import { resolveNotificationPreferences } from '$lib/shared/notifications';
 import {
 	computeStreakUpdate,
-	getDateOnlyInTimeZone,
 	isScheduledOn,
 	parseCustomDays,
 	type HabitFrequencyName,
@@ -43,6 +42,7 @@ import {
 	captureBossCompletionAnalytics,
 	resolveBossOnCompletion
 } from '$lib/server/services/bossService';
+import { getUserToday } from '$lib/server/services/userDay';
 
 export const POST: RequestHandler = async (event) => {
 	const session = await event.locals.auth();
@@ -54,8 +54,6 @@ export const POST: RequestHandler = async (event) => {
 
 	const userId = session.user.id;
 	const habitId = event.params.id;
-	const timeZone = session.user.timezone ?? 'UTC';
-	const today = getDateOnlyInTimeZone(new Date(), timeZone);
 
 	try {
 		// Atomic unit of work: read habit, verify schedule/eligibility, insert
@@ -63,6 +61,7 @@ export const POST: RequestHandler = async (event) => {
 		const result = await withUserWriteLock(userId, () =>
 			db.transaction(
 			async (tx) => {
+				const today = await getUserToday(tx, userId);
 				const [habitData] = await tx
 					.select()
 					.from(habit)
@@ -312,6 +311,8 @@ export const POST: RequestHandler = async (event) => {
 			)
 		);
 
+		captureBossCompletionAnalytics(userId, result.bossOutcome.ended, result.newGold);
+
 		// Best-effort 24h nudge funnel attribution so analytics never block completion.
 		try {
 			const recentNudges = await db
@@ -406,7 +407,6 @@ export const POST: RequestHandler = async (event) => {
 				});
 				captureServerEvent(milestoneGoldEvent.event, milestoneGoldEvent.properties, userId);
 			}
-			captureBossCompletionAnalytics(userId, result.bossOutcome.ended, result.newGold);
 		} catch (analyticsError) {
 			logger.warn('Failed to capture habit completion analytics', {
 				habitId,

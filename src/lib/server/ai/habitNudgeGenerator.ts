@@ -8,7 +8,7 @@ import {
 	type AiMessage,
 	type AiUsage
 } from './client';
-import { sanitizeCreatureName } from './questGenerator';
+import { getAiCreatureName, removeUsername, sanitizeCreatureName } from './questGenerator';
 import type { StaleHabit } from '$lib/server/services/staleHabitService';
 
 export interface HabitNudgeCreatureContext {
@@ -21,6 +21,8 @@ export interface HabitNudgeCreatureContext {
 export interface HabitNudgeInput {
 	creature: HabitNudgeCreatureContext;
 	staleHabits: StaleHabit[];
+	/** Used only to keep the username out of the prompt. */
+	username?: string | null;
 }
 
 export interface GeneratedHabitNudge {
@@ -125,7 +127,9 @@ function sanitizeHabitTitle(title: string): string {
 }
 
 export function buildHabitNudgeMessages(input: HabitNudgeInput): AiMessage[] {
-	const creatureName = sanitizeCreatureName(input.creature.name);
+	const creatureName = sanitizeCreatureName(
+		getAiCreatureName(input.creature.name, input.username)
+	);
 	const race = input.creature.race.replace(/\s+/g, ' ').trim().slice(0, 30);
 	const cls = input.creature.class.replace(/\s+/g, ' ').trim().slice(0, 30);
 
@@ -148,7 +152,7 @@ export function buildHabitNudgeMessages(input: HabitNudgeInput): AiMessage[] {
 			: h.nextScheduledDate
 				? `not scheduled today, next scheduled on ${h.nextScheduledDate}`
 				: 'not scheduled today';
-		return `Index ${index}: "${sanitizeHabitTitle(h.title)}" (frequency: ${h.frequency}, difficulty: ${h.difficulty}, ${missedLabel}, ${timingLabel})`;
+		return `Index ${index}: "${sanitizeHabitTitle(removeUsername(h.title, input.username))}" (frequency: ${h.frequency}, difficulty: ${h.difficulty}, ${missedLabel}, ${timingLabel})`;
 	});
 
 	const userPrompt = [

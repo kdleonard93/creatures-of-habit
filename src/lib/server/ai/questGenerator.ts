@@ -209,6 +209,29 @@ export function sanitizeCreatureName(name: string | null | undefined): string {
 	return cleaned || 'Adventurer';
 }
 
+/** Matches a username in any case, with any spacing or punctuation between its characters. */
+function usernamePattern(username: string | null | undefined): string | null {
+	const characters = (username ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+	return characters ? characters.split('').join('[^a-z0-9]*') : null;
+}
+
+/** Never send a creature name that contains the player's username. */
+export function getAiCreatureName(
+	name: string | null | undefined,
+	username: string | null | undefined
+): string {
+	const pattern = usernamePattern(username);
+	if (!name || (pattern && new RegExp(pattern, 'i').test(name))) return 'Adventurer';
+	return name;
+}
+
+/** Remove the username from free text. Only whole words match, so short usernames do not break other words. */
+export function removeUsername(text: string, username: string | null | undefined): string {
+	const pattern = usernamePattern(username);
+	if (!pattern) return text;
+	return text.replace(new RegExp(`(?<![a-z0-9])${pattern}(?![a-z0-9])`, 'gi'), '');
+}
+
 function sanitizeBriefText(value: string, maxLength: number): string {
 	return value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, maxLength);
 }

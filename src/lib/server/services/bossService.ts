@@ -1,11 +1,10 @@
 import { db } from '$lib/server/db';
-import { bossEncounter, bossEncounterDay, creature, creatureStats, user } from '$lib/server/db/schema';
+import { bossEncounter, bossEncounterDay, creature, creatureStats } from '$lib/server/db/schema';
 import { desc, eq, sql } from 'drizzle-orm';
 import { getEquipmentBonuses } from '$lib/data/equipment';
 import { bossCatalog, getBossDefinition, pickBossAvoiding } from '$lib/data/bosses';
 import {
 	addDays,
-	getDateOnlyInTimeZone,
 	isScheduledOn,
 	parseCustomDays,
 	type HabitFrequencyName,
@@ -20,6 +19,7 @@ import {
 	calculateBossHealth,
 	calculateBossHearts,
 	calculateBossMissedHits,
+	calculateBossPlayerHealth,
 	calculateBossRewards,
 	getBossWeekEnd,
 	getBossWeekStart,
@@ -31,16 +31,18 @@ import {
 	type BossStatus,
 	type BossStorySource
 } from '$lib/shared/boss';
-import { DEFAULT_BASE_STATS, getEffectiveStats, pickCoreStats } from '$lib/shared/stats';
+import { calculateHealth, DEFAULT_BASE_STATS, getEffectiveStats, pickCoreStats } from '$lib/shared/stats';
 import type { CreatureClassType, CreatureRaceType } from '$lib/types';
 import { formatSqliteTimestamp } from '$lib/utils/date';
 import { captureServerEvent } from '$lib/server/observability';
 import { buildGoldEarnedEvent } from '$lib/shared/economy';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { isUniqueConstraintError } from '$lib/server/db/errors';
+import { getUserToday } from '$lib/server/services/userDay';
 import { withUserWriteLock } from '$lib/server/db/userLock';
 import { logger } from '$lib/utils/logger';
 import type { AiClientConfig } from '$lib/server/ai/client';
+import { getAiCreatureName } from '$lib/server/ai/questGenerator';
 import { generateBossStory } from '$lib/server/ai/bossStoryGenerator';
 export class BossError extends Error {
 	constructor(message: string, public readonly statusCode: number, public readonly code: string) {
@@ -69,7 +71,6 @@ export interface BossCompletionOutcome {
 	ended: EndedEncounterInfo[];
 }
 export interface BossFightStartOptions {
-	timeZone?: string | null;
 	now?: Date;
 	aiOptions?: {
 		config?: Partial<AiClientConfig>;
@@ -85,11 +86,6 @@ interface BossPlanDay {
 const pendingBossStarts = new Map<string, Promise<BossEncounterView>>();
 function bossName(key: string): string {
 	return getBossDefinition(key)?.name ?? key;
-}
-async function resolveUserTimeZone(userId: string, provided?: string | null): Promise<string> {
-	if (provided !== undefined) return provided ?? 'UTC';
-	const [row] = await db.select({ timezone: user.timezone }).from(user).where(eq(user.id, userId)).limit(1);
-	return row?.timezone ?? 'UTC';
 }
 function parsePlannedHabitIds(raw: string): string[] {
 	try {
@@ -216,6 +212,22 @@ async function checkCanStart(exec: BossDb, userId: string, weekStart: string, to
 	}
 	return { latest, plan };
 }
+async function loadHero(exec: BossDb, userId: string) {
+	const [hero] = await exec
+		.select({ creature, stats: creatureStats })
+		.from(creature)
+		.leftJoin(creatureStats, eq(creatureStats.creatureId, creature.id))
+		.where(eq(creature.userId, userId))
+		.limit(1);
+	if (!hero) return null;
+	const equipped = await exec.all<{ slot: string; itemId: string }>(
+		sql`SELECT slot, item_id AS itemId FROM creature_equipment WHERE creature_id = ${hero.creature.id} AND equipped = 1`
+	);
+	const classType = hero.creature.class as CreatureClassType;
+	const baseStats = pickCoreStats(hero.stats ?? DEFAULT_BASE_STATS);
+	const stats = getEffectiveStats(baseStats, hero.creature.race as CreatureRaceType, classType, getEquipmentBonuses(equipped));
+	return { stats, classType, level: hero.creature.level ?? 1 };
+}
 async function applyBossHit(exec: BossDb, params: { userId: string; today: string; habitId: string }) {
 	const [encounter] = await exec.all<{ id: string; bossKey: string; bossHealth: number }>(
 		sql`SELECT id, boss_key AS bossKey, boss_health AS bossHealth FROM boss_encounter WHERE user_id = ${params.userId} AND status = 'active' ORDER BY week_start DESC LIMIT 1`
@@ -230,19 +242,9 @@ async function applyBossHit(exec: BossDb, params: { userId: string; today: strin
 	}>(sql`SELECT id, planned_habit_ids AS plannedHabitIds, planned_hits AS plannedHits, actual_hits AS actualHits, settled FROM boss_encounter_day WHERE encounter_id = ${encounter.id} AND day = ${params.today} LIMIT 1`);
 	if (!day || day.settled || day.actualHits >= day.plannedHits) return null;
 	if (!parsePlannedHabitIds(day.plannedHabitIds).includes(params.habitId)) return null;
-	const [hero] = await exec
-		.select({ creature, stats: creatureStats })
-		.from(creature)
-		.leftJoin(creatureStats, eq(creatureStats.creatureId, creature.id))
-		.where(eq(creature.userId, params.userId))
-		.limit(1);
+	const hero = await loadHero(exec, params.userId);
 	if (!hero) throw new Error('Creature not found for user');
-	const equipped = await exec.all<{ slot: string; itemId: string }>(
-		sql`SELECT slot, item_id AS itemId FROM creature_equipment WHERE creature_id = ${hero.creature.id} AND equipped = 1`
-	);
-	const baseStats = pickCoreStats(hero.stats ?? DEFAULT_BASE_STATS);
-	const stats = getEffectiveStats(baseStats, hero.creature.race as CreatureRaceType, hero.creature.class as CreatureClassType, getEquipmentBonuses(equipped));
-	const damage = calculateBossDamage(stats, hero.creature.class as CreatureClassType);
+	const damage = calculateBossDamage(hero.stats, hero.classType);
 	const [updated] = await exec.all<{ id: string }>(
 		sql`UPDATE boss_encounter_day SET actual_hits = actual_hits + 1 WHERE id = ${day.id} AND settled = 0 AND actual_hits < planned_hits RETURNING id`
 	);
@@ -335,6 +337,8 @@ async function buildEncounterView(exec: BossDb, encounter: EncounterRow, today: 
 		bossHealthMax: encounter.bossHealthMax,
 		hearts: encounter.hearts,
 		heartsMax: encounter.heartsMax,
+		playerHealth: calculateBossPlayerHealth(encounter.playerHealthMax, encounter.hearts, encounter.heartsMax),
+		playerHealthMax: encounter.playerHealthMax,
 		status,
 		daysLeft: status === 'active' ? days.filter((d) => !d.settled && d.day >= today).length : 0,
 		todayHits: { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 },
@@ -367,20 +371,20 @@ async function buildBossOverviewTx(exec: BossDb, userId: string, today: string):
 }
 export async function getBossOverview(
 	userId: string,
-	options: { timeZone?: string | null; now?: Date; settle?: boolean } = {}
+	options: { now?: Date; settle?: boolean } = {}
 ): Promise<BossOverview> {
-	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
-	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+	const today = await getUserToday(db, userId, options.now);
 	if (options.settle === false || !(await hasSettlementWork(db, userId, today))) {
 		return buildBossOverviewTx(db, userId, today);
 	}
 	const result = await withUserWriteLock(userId, () =>
 		db.transaction(
 			async (tx) => {
-				const settled = (await hasSettlementWork(tx, userId, today))
-					? await settleAndPay(tx, userId, today)
+				const txToday = await getUserToday(tx, userId, options.now);
+				const settled = (await hasSettlementWork(tx, userId, txToday))
+					? await settleAndPay(tx, userId, txToday)
 					: { ended: [], finalGold: null };
-				const overview = await buildBossOverviewTx(tx, userId, today);
+				const overview = await buildBossOverviewTx(tx, userId, txToday);
 				return { ...settled, overview };
 			},
 			{ behavior: 'immediate' }
@@ -390,8 +394,7 @@ export async function getBossOverview(
 	return result.overview;
 }
 export async function startBossFight(userId: string, options: BossFightStartOptions = {}): Promise<BossEncounterView> {
-	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
-	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+	const today = await getUserToday(db, userId, options.now);
 	const weekStart = getBossWeekStart(today);
 	const inFlight = pendingBossStarts.get(userId);
 	if (inFlight) return await inFlight;
@@ -399,16 +402,17 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 		const { latest } = await checkCanStart(db, userId, weekStart, today);
 		const [hero] = await db.all<{
 			name: string;
+			username: string;
 			race: string;
 			class: string;
 			level: number | null;
-		}>(sql`SELECT name, race, class, level FROM creature WHERE user_id = ${userId} LIMIT 1`);
+		}>(sql`SELECT c.name, u.username, c.race, c.class, c.level FROM creature c JOIN user u ON u.id = c.user_id WHERE c.user_id = ${userId} LIMIT 1`);
 		const boss = pickBossAvoiding(latest?.bossKey ?? null, options.aiOptions?.random);
 		const story = await generateBossStory(
 			{
 				boss,
 				creature: {
-					name: hero?.name ?? 'Adventurer',
+					name: getAiCreatureName(hero?.name, hero?.username),
 					race: hero?.race ?? 'human',
 					class: hero?.class ?? 'warrior',
 					level: hero?.level ?? 1
@@ -419,7 +423,7 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 		const txResult = await withUserWriteLock(userId, () =>
 			db.transaction(
 				async (tx) => {
-					const txToday = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+					const txToday = await getUserToday(tx, userId, options.now);
 					const txWeekStart = getBossWeekStart(txToday);
 					const settled = await settleAndPay(tx, userId, txToday);
 					const { latest: latestTx, plan } = await checkCanStart(tx, userId, txWeekStart, txToday);
@@ -428,14 +432,17 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 						throw new BossError('A new boss could not be chosen. Please try again.', 409, 'BOSS_CHANGED');
 					}
 					const bossHealth = calculateBossHealth(plan.totalPlannedHits);
-					const hearts = calculateBossHearts(plan.totalPlannedHits);
+					const fighter = await loadHero(tx, userId);
+					const level = fighter?.level ?? 1;
+					const playerHealthMax = calculateHealth(fighter?.stats.constitution ?? 10, level, fighter?.classType ?? 'cleric');
+					const hearts = calculateBossHearts(plan.totalPlannedHits, playerHealthMax, level);
 					const [created] = await tx
 						.insert(bossEncounter)
 						.values({
 							userId, weekStart: txWeekStart, bossKey: boss.key, storyIntro: story.content.intro,
 							storyWin: story.content.win, storyLoss: story.content.loss, storySource: story.source,
 							totalPlannedHits: plan.totalPlannedHits, bossHealth, bossHealthMax: bossHealth,
-							hearts, heartsMax: hearts, status: 'active'
+							hearts, heartsMax: hearts, playerHealthMax, status: 'active'
 						})
 						.returning();
 					await tx.insert(bossEncounterDay).values(

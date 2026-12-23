@@ -37,6 +37,42 @@ describe('habitNudges scheduler task (real DB)', () => {
 		testDb.close();
 	});
 
+	it('keeps the username out of the AI prompt when it is in the creature name or habit title', async () => {
+		const user = await seedUser(testDb.db, {
+			email: 'match@example.com',
+			username: 'kyle_hero',
+			emailVerified: true,
+			timezone: 'America/Chicago'
+		});
+		await seedCreature(testDb.db, user.id, { name: 'Sir Kyle Hero', race: 'elf', class: 'archer' });
+		await seedHabit(testDb.db, user.id, { title: 'Kyle Hero morning run', startDate: '2026-06-01' });
+		await testDb.db.insert(userPreferences).values({
+			userId: user.id,
+			emailNotifications: 0,
+			inAppNotifications: 1,
+			reminderNotifications: 1
+		});
+		const mockFetch = vi.fn().mockResolvedValue(
+			Response.json({
+				model: 'deepseek/deepseek-v4.1-flash-1214',
+				provider: 'Morph',
+				choices: [{ message: { content: JSON.stringify({ nudges: [{ habitIndex: 0, title: 'A fresh start', body: 'One short session today restarts your streak and earns fresh XP together.' }] }) } }],
+				usage: { prompt_tokens: 200, completion_tokens: 80, total_tokens: 280, cost: 0.00008 }
+			})
+		);
+		const { provider } = createMockEmailProvider();
+		await runHabitNudgesTask({
+			now: new Date('2026-06-15T23:00:00Z'),
+			nudgeHour: 18,
+			emailProvider: provider,
+			aiOptions: { config: { apiKey: 'sk-or-test' }, fetchImpl: mockFetch as unknown as typeof fetch }
+		});
+		const requestBody = String((mockFetch.mock.calls[0] as [string, RequestInit])[1].body);
+		expect(requestBody).toContain('Creature name: Adventurer');
+		expect(requestBody).toContain('morning run');
+		expect(requestBody).not.toMatch(/kyle/i);
+	});
+
 	it('targets users in their local nudge hour, respects preferences, gates email digest, and deduplicates per day', async () => {
 		// 2026-06-15T23:00:00Z => 18:00 America/Chicago (matches nudgeHour=18), 23:00 UTC (does not match)
 		const now = new Date('2026-06-15T23:00:00Z');

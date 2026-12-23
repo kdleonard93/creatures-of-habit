@@ -79,6 +79,11 @@ describe('0011 weekly boss fight migration', () => {
 		for (const statement of statements) {
 			await client.execute(statement);
 		}
+		// A fight started before later migrations must survive them.
+		await client.execute('PRAGMA foreign_keys = OFF');
+		await client.execute(
+			`INSERT INTO boss_encounter (id, user_id, week_start, boss_key, story_intro, story_win, story_loss, total_planned_hits, boss_health, boss_health_max, hearts, hearts_max) VALUES ('old', 'u1', '2026-01-05', 'ironhorn', 'i', 'w', 'l', 10, 500, 700, 4, 5)`
+		);
 		for (const laterName of files.slice(targetIndex + 1)) {
 			const laterStatements = splitStatements(
 				readFileSync(join(migrationsDir, laterName), 'utf8')
@@ -87,6 +92,16 @@ describe('0011 weekly boss fight migration', () => {
 				await client.execute(statement);
 			}
 		}
+
+		const old = await client.execute(
+			`SELECT status, hearts, hearts_max, player_health_max FROM boss_encounter WHERE id = 'old'`
+		);
+		expect(old.rows[0]).toMatchObject({
+			status: 'active',
+			hearts: 4,
+			hearts_max: 5,
+			player_health_max: 0
+		});
 
 		const encounterColumns = await client.execute('PRAGMA table_info("boss_encounter")');
 		expect(encounterColumns.rows.map((row) => String(row.name))).toEqual(
@@ -102,6 +117,7 @@ describe('0011 weekly boss fight migration', () => {
 				'boss_health_max',
 				'hearts',
 				'hearts_max',
+				'player_health_max',
 				'status',
 				'created_at',
 				'ended_at'

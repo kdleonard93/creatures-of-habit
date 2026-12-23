@@ -1,0 +1,1 @@
+ALTER TABLE `boss_encounter` ADD `player_health_max` integer DEFAULT 0 NOT NULL;

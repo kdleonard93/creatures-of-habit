@@ -41,7 +41,14 @@ export function syncBrowserTimeZone(
 		return inFlightSync;
 	}
 
-	const requestUserId = normalizedUserId;
+	return saveBrowserTimeZone(browserTimeZone, fetchFn, normalizedUserId);
+}
+
+function saveBrowserTimeZone(
+	browserTimeZone: string,
+	fetchFn: typeof fetch,
+	requestUserId: string | null
+): Promise<boolean> {
 	inFlightSync = fetchFn('/api/user/timezone', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json' },
@@ -65,6 +72,20 @@ export function syncBrowserTimeZone(
 		});
 
 	return inFlightSync;
+}
+
+/**
+ * Resolves to `true` only when the server is known to hold the browser's time zone.
+ * Use it before a request that cannot be undone if it runs on the wrong local day.
+ */
+export function confirmBrowserTimeZone(
+	serverTimeZone: string | null | undefined,
+	fetchFn: typeof fetch = globalThis.fetch
+): Promise<boolean> {
+	const browserTimeZone = getBrowserTimeZone();
+	if (!browserTimeZone || browserTimeZone === serverTimeZone) return Promise.resolve(true);
+	// An earlier sync is not proof: another device may have saved a different zone since.
+	return inFlightSync ?? saveBrowserTimeZone(browserTimeZone, fetchFn, syncedUserId);
 }
 
 /** Wait for any timezone sync already started by the layout, without starting a new one. */

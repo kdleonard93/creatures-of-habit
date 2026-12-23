@@ -2,7 +2,6 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { getDailyQuest } from '$lib/server/services/questService';
-import { getBossOverview } from '$lib/server/services/bossService';
 import { captureServerException } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
 
@@ -18,11 +17,8 @@ export const GET: RequestHandler = async (event) => {
 		const quest = await getDailyQuest(session.user.id, {
 			timeZone: session.user.timezone
 		});
-		const boss = await getBossOverview(session.user.id, {
-			timeZone: session.user.timezone
-		});
 
-		return json({ ...quest, boss });
+		return json(quest);
 	} catch (error) {
 		logger.error('Error getting daily quest', {
 			userId: session.user.id,

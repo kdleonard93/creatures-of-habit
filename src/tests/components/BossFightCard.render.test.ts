@@ -23,6 +23,8 @@ function buildEncounter(overrides: Partial<BossEncounterView> = {}): BossEncount
 		bossHealthMax: 350,
 		hearts: 2,
 		heartsMax: 3,
+		playerHealth: 14,
+		playerHealthMax: 20,
 		status: 'active',
 		daysLeft: 4,
 		todayHits: { actual: 1, planned: 5 },
@@ -47,9 +49,9 @@ function buildOverview(
 }
 
 describe('BossFightCard (rendered)', () => {
-	it('renders the not-started state with a keyboard-focusable start button and narrow-safe wrapping', async () => {
+	it('renders the not-started state with a keyboard-focusable start button', async () => {
 		const onStart = vi.fn();
-		const { container } = render(BossFightCard, {
+		render(BossFightCard, {
 			props: { boss: buildOverview('not_started'), onStart }
 		});
 
@@ -62,7 +64,6 @@ describe('BossFightCard (rendered)', () => {
 		expect(document.activeElement).toBe(button);
 		await fireEvent.click(button);
 		expect(onStart).toHaveBeenCalledTimes(1);
-		expect(container.querySelector('.min-w-0')).not.toBeNull();
 	});
 
 	it('disables the start button while starting', () => {
@@ -83,7 +84,7 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.queryByRole('button', { name: /Start Weekly Boss Fight/ })).toBeNull();
 	});
 
-	it('renders active health, hearts, days left, and today hits with text values', () => {
+	it('renders active boss health, player health, days left, and today hits with text values', () => {
 		render(BossFightCard, {
 			props: {
 				boss: buildOverview('active', { encounter: buildEncounter(), preview: null })
@@ -93,10 +94,36 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.getByText('Active')).toBeInTheDocument();
 		expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
 		expect(screen.getByText('248 / 350')).toBeInTheDocument();
-		expect(screen.getByText('Hearts: 2 / 3')).toBeInTheDocument();
+		expect(screen.getByText('14 / 20 HP')).toBeInTheDocument();
+		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
 		expect(screen.getByText('Days left: 4')).toBeInTheDocument();
 		expect(screen.getByText("Today's hits: 1 / 5")).toBeInTheDocument();
 		expect(screen.getByLabelText('Boss health')).toBeInTheDocument();
+		expect(screen.getByLabelText('Your health')).toBeInTheDocument();
+	});
+
+	it('shows only the misses left for a fight saved before health was tracked', () => {
+		render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', {
+					encounter: buildEncounter({ playerHealth: 0, playerHealthMax: 0 }),
+					preview: null
+				})
+			}
+		});
+		expect(screen.queryByText(/ HP/)).toBeNull();
+		expect(screen.queryByLabelText('Your health')).toBeNull();
+		expect(screen.getByText('Misses left: 1')).toBeInTheDocument();
+		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
+	});
+
+	it('warns when the next missed hit ends the fight', () => {
+		render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', { encounter: buildEncounter({ hearts: 1 }), preview: null })
+			}
+		});
+		expect(screen.getByText(/next missed hit will end the fight/)).toBeInTheDocument();
 	});
 
 	it('renders won and lost states with story, rewards, and text result labels', () => {

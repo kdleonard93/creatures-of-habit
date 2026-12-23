@@ -1,5 +1,6 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
+import type { BossCompletionResponse } from '$lib/shared/boss';
 import { DAILY_REWARDED_HABIT_LIMIT, formatGold } from '$lib/shared/economy';
 
 export async function extractApiError(response: Response, fallback: string): Promise<string> {
@@ -15,6 +16,16 @@ export async function extractApiError(response: Response, fallback: string): Pro
 		// Non-JSON response body (e.g. proxy error); fall back to caller message.
 	}
 	return fallback;
+}
+
+function describeBossResult({ bossName, damage, remainingHealth, result, rewards }: BossCompletionResponse): string {
+	const payout =
+		rewards && (rewards.xp > 0 || rewards.gold > 0)
+			? `+${rewards.xp} XP and +${rewards.gold} Gold.`
+			: 'No boss rewards this time, but your habits still count.';
+	if (result === 'won') return `${bossName} takes ${damage} damage and is defeated! ${payout}`;
+	if (result === 'lost') return `Your fight with ${bossName} has ended. ${payout}`;
+	return `${bossName} takes ${damage} damage! ${remainingHealth} health left.`;
 }
 
 export async function completeHabitAction(habitId: string): Promise<boolean> {
@@ -36,13 +47,7 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 			newGold?: number;
 			newLevel: number;
 			previousLevel: number;
-			boss?: {
-				bossName?: string;
-				damage: number;
-				remainingHealth: number;
-				result: 'won' | 'lost' | null;
-				rewards?: { xp: number; gold: number } | null;
-			} | null;
+			boss?: BossCompletionResponse | null;
 		};
 
 		const rewardMessage = result.rewardLimitReached
@@ -50,7 +55,13 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 			: typeof result.goldEarned === 'number' && result.goldEarned > 0
 				? `Gained ${result.experienceEarned} XP and ${result.goldEarned} Gold!`
 				: `Gained ${result.experienceEarned} XP!`;
-		toast.success(rewardMessage);
+		// One toast for the habit and the boss, so level-ups and milestones stay within the three visible toasts.
+		const showSummary = () =>
+			result.boss
+				? toast.success(rewardMessage, { description: describeBossResult(result.boss) })
+				: toast.success(rewardMessage);
+		// The newest toast sits in front, so a boss hit or result goes last.
+		if (!result.boss) showSummary();
 		if (result.newLevel > result.previousLevel) {
 			toast.success(`Level up! Now level ${result.newLevel}`);
 		}
@@ -63,18 +74,7 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 				.join(', ');
 			toast.success(`Milestone unlocked: ${labels}! +${formatGold(milestoneGold)} Gold`);
 		}
-		if (result.boss) {
-			const { bossName = 'The boss', damage, remainingHealth, result: outcome, rewards } = result.boss;
-			if (damage > 0) toast.success(`${bossName} takes ${damage} damage! ${remainingHealth} health left.`);
-			if (outcome === 'won') {
-				const r = rewards ?? { xp: 150, gold: 100 };
-				toast.success(`Victory! ${bossName} is defeated. +${r.xp} XP and +${r.gold} Gold.`);
-			} else if (outcome === 'lost') {
-				const r = rewards ?? { xp: 50, gold: 25 };
-				const line = r.xp > 0 || r.gold > 0 ? `+${r.xp} XP and +${r.gold} Gold.` : 'No rewards this time, but your habits still count.';
-				toast.info(`Boss fight ended. ${line}`);
-			}
-		}
+		if (result.boss) showSummary();
 
 		await invalidateAll();
 		return true;

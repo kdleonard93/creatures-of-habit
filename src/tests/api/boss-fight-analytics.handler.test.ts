@@ -164,6 +164,41 @@ describe('boss fight PostHog analytics', () => {
 		}
 	});
 
+	it('records the win and boss Gold even when the nudge lookup fails', async () => {
+		const { user, habits } = await seedPlayer();
+		vi.resetModules();
+		const [{ POST: startBoss }, { POST: completeHabit }] = await Promise.all([
+			import('../../routes/api/quests/boss/start/+server'),
+			import('../../routes/api/habits/[id]/complete/+server')
+		]);
+		await startBoss(createRequestEvent({ method: 'POST', url: '/api/quests/boss/start', user }));
+		mocks.capture.mockClear();
+
+		await testDb.db.run('ALTER TABLE notification RENAME TO notification_missing');
+		try {
+			for (const habit of habits.slice(0, 4)) {
+				const response = await completeHabit(
+					createRequestEvent({
+						method: 'POST',
+						url: `/api/habits/${habit.id}/complete`,
+						params: { id: habit.id },
+						user
+					})
+				);
+				expect(response.status).toBe(200);
+			}
+		} finally {
+			await testDb.db.run('ALTER TABLE notification_missing RENAME TO notification');
+		}
+
+		const events = mocks.capture.mock.calls.map(([message]) => message);
+		expect(events.filter((event) => event.event === 'habit_completed')).toHaveLength(0);
+		expect(events.filter((event) => event.event === 'boss_fight_ended')).toHaveLength(1);
+		expect(
+			events.filter((e) => e.event === 'gold_earned' && e.properties.source === 'boss')
+		).toHaveLength(1);
+	});
+
 	it('records a lost fight with result, planned hits, and actual hits and no boss Gold when there were no hits', async () => {
 		const { user } = await seedPlayer('loss@example.com', 'lossuser');
 		await testDb.db.insert(questTemplates).values({
@@ -175,7 +210,7 @@ describe('boss fight PostHog analytics', () => {
 		vi.resetModules();
 		const [{ POST: startBoss }, { GET: getBoss }] = await Promise.all([
 			import('../../routes/api/quests/boss/start/+server'),
-			import('../../routes/api/quests/daily/+server')
+			import('../../routes/api/quests/boss/+server')
 		]);
 
 		const startResponse = await startBoss(
@@ -190,7 +225,7 @@ describe('boss fight PostHog analytics', () => {
 
 		vi.setSystemTime(new Date('2026-01-12T12:00:00Z'));
 		const overviewResponse = await getBoss(
-			createRequestEvent({ method: 'GET', url: '/api/quests/daily', user })
+			createRequestEvent({ method: 'GET', url: '/api/quests/boss', user })
 		);
 		expect(overviewResponse.status).toBe(200);
 

@@ -43,8 +43,17 @@
 						</div>
 						<Progress value={encounter.bossHealth} max={encounter.bossHealthMax} aria-label="Boss health" class="h-2.5" />
 					</div>
-					<div class="grid gap-2 text-sm sm:grid-cols-3">
-						<div class="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2"><Heart class="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /><span class="font-mono tabular-nums">Hearts: {encounter.hearts} / {encounter.heartsMax}</span></div>
+					<div class="space-y-1.5">
+						<div class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+							<span class="flex items-center gap-1.5"><Heart class="h-4 w-4 text-destructive" aria-hidden="true" />Your health</span>
+							{#if encounter.playerHealthMax > 0}<span class="font-mono tabular-nums">{encounter.playerHealth} / {encounter.playerHealthMax} HP</span>{:else}<span class="font-mono tabular-nums">Misses left: {Math.max(0, encounter.hearts - 1)}</span>{/if}
+						</div>
+						{#if encounter.playerHealthMax > 0}<Progress value={encounter.playerHealth} max={encounter.playerHealthMax} aria-label="Your health" class="h-2.5" />{/if}
+						<p class="break-words text-xs text-muted-foreground">
+							{#if encounter.hearts > 1}You can miss {encounter.hearts - 1} more planned {encounter.hearts === 2 ? 'hit' : 'hits'} and keep fighting.{:else}Your next missed hit will end the fight.{/if}
+						</p>
+					</div>
+					<div class="grid gap-2 text-sm sm:grid-cols-2">
 						<div class="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2"><Calendar class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="font-mono tabular-nums">Days left: {encounter.daysLeft}</span></div>
 						<div class="flex items-center gap-1.5 rounded-lg border border-border/70 bg-card/60 px-3 py-2"><Swords class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><span class="font-mono tabular-nums">Today's hits: {encounter.todayHits.actual} / {encounter.todayHits.planned}</span></div>
 					</div>

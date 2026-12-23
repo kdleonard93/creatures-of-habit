@@ -9,11 +9,13 @@ import {
 	calculateBossHealth,
 	calculateBossHearts,
 	calculateBossMissedHits,
+	calculateBossPlayerHealth,
 	calculateBossRewards,
 	getBossWeekEnd,
 	getBossWeekStart
 } from '$lib/shared/boss';
-import type { CreatureStats } from '$lib/types';
+import { calculateHealth } from '$lib/shared/stats';
+import type { CreatureClassType, CreatureStats } from '$lib/types';
 
 const BASE_STATS: CreatureStats = {
 	strength: 10,
@@ -36,13 +38,41 @@ describe('boss combat math', () => {
 		expect(BOSS_MAX_HITS_PER_DAY).toBe(10);
 	});
 
-	it('derives boss health and hearts from total planned hits', () => {
+	it('derives boss health from total planned hits', () => {
 		expect(calculateBossHealth(5)).toBe(350);
 		expect(calculateBossHealth(70)).toBe(4900);
-		expect(calculateBossHearts(5)).toBe(3);
-		expect(calculateBossHearts(6)).toBe(3);
-		expect(calculateBossHearts(7)).toBe(4);
-		expect(calculateBossHearts(70)).toBe(35);
+	});
+
+	it('turns character health into the number of misses that ends the fight', () => {
+		const survived = (constitution: number, classType: CreatureClassType, level = 5) =>
+			calculateBossHearts(20, calculateHealth(constitution, level, classType), level) - 1;
+		expect(survived(10, 'wizard')).toBe(4);
+		expect(survived(14, 'wizard')).toBe(6);
+		expect(survived(14, 'warrior')).toBe(9);
+		for (const level of [1, 5, 20, 50]) {
+			expect(survived(10, 'cleric', level)).toBe(6);
+			expect(survived(1, 'wizard', level)).toBe(4);
+			expect(survived(40, 'brawler', level)).toBe(10);
+		}
+	});
+
+	it('never gives fewer survivable misses for more constitution', () => {
+		for (const level of [1, 5, 20]) {
+			let previous = 0;
+			for (let constitution = 1; constitution <= 40; constitution++) {
+				const hearts = calculateBossHearts(30, calculateHealth(constitution, level, 'wizard'), level);
+				expect(hearts).toBeGreaterThanOrEqual(previous);
+				previous = hearts;
+			}
+		}
+	});
+
+	it('scales displayed health with misses left and only reaches zero on defeat', () => {
+		expect(calculateBossPlayerHealth(22, 5, 5)).toBe(22);
+		expect(calculateBossPlayerHealth(22, 3, 5)).toBe(14);
+		expect(calculateBossPlayerHealth(1, 1, 20)).toBe(1);
+		expect(calculateBossPlayerHealth(22, 0, 5)).toBe(0);
+		expect(calculateBossPlayerHealth(0, 0, 0)).toBe(0);
 	});
 
 	it('calculates the bonus from the average of the two primary effective stats and clamps it', () => {
@@ -74,16 +104,18 @@ describe('boss combat math', () => {
 		expect(calculateBossRewards('lost', 0)).toEqual({ xp: 0, gold: 0 });
 	});
 
-	it('proves for every plan size 5 to 70 that hearts cannot run out while a win is still possible with the full bonus', () => {
+	it('never ends a still winnable fight for average health with no bonus or maximum health with the full bonus', () => {
 		for (let plannedHits = 5; plannedHits <= 70; plannedHits++) {
-			const health = calculateBossHealth(plannedHits);
-			const hearts = calculateBossHearts(plannedHits);
-			const maxHitsWithHeartsGone = plannedHits - hearts;
-			const hitsNeededAtFullBonus = Math.ceil(health / (100 + 25));
-			expect(
-				maxHitsWithHeartsGone,
-				`plan size ${plannedHits} can still win after hearts run out`
-			).toBeLessThan(hitsNeededAtFullBonus);
+			const bossHealth = calculateBossHealth(plannedHits);
+			for (const [health, damage] of [
+				[calculateHealth(10, 5, 'cleric'), 100],
+				[calculateHealth(40, 5, 'brawler'), 125]
+			]) {
+				const hitsLeft = plannedHits - calculateBossHearts(plannedHits, health, 5);
+				expect(hitsLeft, `plan size ${plannedHits}, damage ${damage}`).toBeLessThan(
+					Math.ceil(bossHealth / damage)
+				);
+			}
 		}
 	});
 

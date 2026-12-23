@@ -13,6 +13,7 @@
 	import { CheckCircle2, Sparkles, XCircle } from '@lucide/svelte';
 	import { toast } from 'svelte-sonner';
 	import {
+		confirmBrowserTimeZone,
 		getBrowserTimeZone,
 		syncBrowserTimeZone,
 		waitForPendingTimeZoneSync
@@ -31,7 +32,8 @@
 	const boss = $derived(bossOverride !== undefined ? bossOverride : (data?.boss ?? null));
 	let startingBoss = $state(false);
 	let bossError = $state('');
-	$effect(() => { void data?.boss; bossOverride = undefined; });
+	let bossLoadError = $state('');
+	$effect(() => { if (data?.boss) bossOverride = undefined; });
 
 	interface DailyQuest {
 		id: string;
@@ -116,6 +118,7 @@
 
 	onMount(() => {
 		void loadQuestData();
+		void loadBoss();
 
 		if (!dev) return;
 
@@ -131,6 +134,8 @@
 				void loadQuestData();
 			} else if (detail?.endpoint === '/api/dev/add-xp') {
 				void reloadUserStats();
+			} else if (detail?.endpoint === '/api/dev/simulate-missed-day') {
+				void loadBoss();
 			}
 		};
 
@@ -142,6 +147,50 @@
 
 	let questLoadGeneration = 0;
 	let statsLoadGeneration = 0;
+	let bossLoadGeneration = 0;
+
+	/** Settles missed days and refreshes the boss, separately from the daily quest so neither can block the other. */
+	async function loadBoss() {
+		const myBossGen = ++bossLoadGeneration;
+		bossLoadError = '';
+		try {
+			await requireTimeZone();
+			const response = await fetch('/api/quests/boss');
+			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to load boss fight'));
+			const loadedBoss = (await response.json()) as BossOverview;
+			if (myBossGen !== bossLoadGeneration) return;
+
+			const changed = JSON.stringify(loadedBoss) !== JSON.stringify(boss);
+			// Without a snapshot to compare, assume an ended fight may have just paid out.
+			const wasActive = !boss || boss.encounter?.status === 'active';
+			const fightEnded = wasActive && loadedBoss.encounter?.status !== 'active';
+			bossOverride = loadedBoss;
+			if (changed) refreshPageData();
+			// The payout can add a level, and with it a stat point.
+			if (fightEnded) await reloadUserStats();
+		} catch (err) {
+			if (myBossGen === bossLoadGeneration) {
+				bossLoadError = err instanceof Error ? err.message : 'Failed to load boss fight';
+			}
+		}
+	}
+
+	/** Settling and starting cannot be undone, so stop unless the saved time zone is known to be right. */
+	async function requireTimeZone() {
+		if (data?.userTimezone === undefined) {
+			await waitForPendingTimeZoneSync();
+		} else if (!(await confirmBrowserTimeZone(data.userTimezone))) {
+			throw new Error('Your time zone could not be updated, so the boss fight was not refreshed. Please try again.');
+		}
+	}
+
+	async function syncTimeZone() {
+		if (data?.userTimezone !== undefined) {
+			await syncBrowserTimeZone(data.userTimezone);
+		} else {
+			await waitForPendingTimeZoneSync();
+		}
+	}
 
 	async function loadQuestData(options: { silent?: boolean } = {}) {
 		const myQuestGen = ++questLoadGeneration;
@@ -155,11 +204,7 @@
 
 			// Ensure timezone sync finishes before selecting today's quest so a stale
 			// server timezone cannot create a UTC quest and then switch days on refresh.
-			if (data?.userTimezone !== undefined) {
-				await syncBrowserTimeZone(data.userTimezone);
-			} else {
-				await waitForPendingTimeZoneSync();
-			}
+			await syncTimeZone();
 			if (myQuestGen !== questLoadGeneration) return;
 
 			const [questResponse, statsResponse] = await Promise.all([
@@ -178,14 +223,9 @@
 			const [loadedQuest, loadedStats] = (await Promise.all([
 				questResponse.json(),
 				statsResponse.json()
-			])) as [DailyQuest & { boss?: BossOverview }, UserStatsResponse];
+			])) as [DailyQuest, UserStatsResponse];
 			if (myQuestGen !== questLoadGeneration) return;
 
-			if (loadedQuest.boss) {
-				const changed = JSON.stringify(loadedQuest.boss) !== JSON.stringify(boss);
-				bossOverride = loadedQuest.boss;
-				if (changed) refreshPageData();
-			}
 			const questChanged = dailyQuest !== null && dailyQuest.id !== loadedQuest.id;
 			dailyQuest = loadedQuest;
 			if (questChanged) {
@@ -462,7 +502,7 @@
 		startingBoss = true; bossError = '';
 		let status: number | null = null;
 		try {
-			await syncBrowserTimeZone(data?.userTimezone);
+			await requireTimeZone();
 			const response = await fetch('/api/quests/boss/start', { method: 'POST' });
 			status = response.status;
 			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to start boss fight'));
@@ -470,11 +510,15 @@
 			if (encounter) {
 				const { weekStart, weekEnd } = encounter;
 				bossOverride = { state: 'active', weekStart, weekEnd, minPlannedHits: boss?.minPlannedHits ?? 5, preview: null, encounter };
-				void loadQuestData({ silent: true });
+				bossLoadGeneration++;
+				bossLoadError = '';
 			}
 			refreshPageData();
+			// Starting can settle and pay out last week's fight.
+			void reloadUserStats();
 		} catch (err) {
-			if (status === 409) await loadQuestData({ silent: true });
+			// The plan or fight changed since this page loaded.
+			if (status === 400 || status === 409) await loadBoss();
 			else bossError = err instanceof Error ? err.message : 'Failed to start boss fight';
 		} finally { startingBoss = false; }
 	}
@@ -497,11 +541,22 @@
 			</p>
 		</div>
 		{#if dailyQuest?.status === 'completed'}
-			<QuestTimer onReset={() => void loadQuestData()} />
+			<QuestTimer
+				onReset={() => {
+					void loadQuestData();
+					void loadBoss();
+				}}
+			/>
 		{/if}
 	</div>
 
 	{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} />{/if}
+	{#if bossLoadError}
+		<div role="alert" class="flex flex-wrap items-center gap-3 text-sm text-destructive">
+			<p>{bossLoadError}</p>
+			<Button variant="outline" size="sm" onclick={() => void loadBoss()}>Reload boss fight</Button>
+		</div>
+	{/if}
 
 	{#if loading}
 		<Card class="border-border/80">

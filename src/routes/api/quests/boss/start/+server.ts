@@ -9,9 +9,7 @@ export const POST: RequestHandler = async (event) => {
 	if (!session?.user) return json({ error: 'Unauthorized' }, { status: 401 });
 	await rateLimit(event, RateLimitPresets.QUEST, perUserKey('boss-start'));
 	try {
-		const encounter = await startBossFight(session.user.id, {
-			timeZone: session.user.timezone ?? 'UTC'
-		});
+		const encounter = await startBossFight(session.user.id);
 		return json({ success: true, encounter });
 	} catch (error) {
 		if (error instanceof BossError) return json({ error: error.message }, { status: error.statusCode });

@@ -1,5 +1,6 @@
 import type { CreatureClassType, CreatureStats } from '$lib/types';
 import { classDefinitions } from '$lib/data/classes';
+import { calculateHealth } from '$lib/shared/stats';
 import { addDays, getWeekday } from '$lib/shared/streaks/schedule';
 /** Shared weekly boss combat math and event builders. Whole numbers only, no randomness. */
 export const BOSS_HEALTH_PER_PLANNED_HIT = 70;
@@ -7,6 +8,10 @@ export const BOSS_BASE_DAMAGE = 100;
 export const BOSS_BONUS_BASELINE = 10;
 export const BOSS_MIN_BONUS = 0;
 export const BOSS_MAX_BONUS = 25;
+/** Percent of planned hits a player can miss: average health for the level, then the lowest and highest limits. */
+export const BOSS_AVERAGE_MISS_PERCENT = 30;
+export const BOSS_MIN_MISS_PERCENT = 20;
+export const BOSS_MAX_MISS_PERCENT = 50;
 export const BOSS_MIN_PLANNED_HITS = 5;
 export const BOSS_MAX_HITS_PER_DAY = 10;
 export const BOSS_WIN_REWARD = { xp: 150, gold: 100 } as const;
@@ -34,6 +39,8 @@ export interface BossEncounterView {
 	bossHealthMax: number;
 	hearts: number;
 	heartsMax: number;
+	playerHealth: number;
+	playerHealthMax: number;
 	status: BossStatus;
 	daysLeft: number;
 	todayHits: { actual: number; planned: number };
@@ -62,9 +69,18 @@ export function calculateBossHealth(totalPlannedHits: number): number {
 	const planned = Number.isFinite(totalPlannedHits) ? Math.max(0, Math.floor(totalPlannedHits)) : 0;
 	return BOSS_HEALTH_PER_PLANNED_HIT * planned;
 }
-export function calculateBossHearts(totalPlannedHits: number): number {
-	const planned = Number.isFinite(totalPlannedHits) ? Math.max(0, Math.floor(totalPlannedHits)) : 0;
-	return Math.ceil(planned / 2);
+/** The missed hit that ends the fight. Health is compared to a base-8 class with 10 constitution at the same level. */
+export function calculateBossHearts(totalPlannedHits: number, playerHealth: number, level: number): number {
+	const averageHealth = calculateHealth(10, level, 'cleric');
+	const missPercent = clamp(
+		Math.floor((BOSS_AVERAGE_MISS_PERCENT * playerHealth) / averageHealth),
+		BOSS_MIN_MISS_PERCENT,
+		BOSS_MAX_MISS_PERCENT
+	);
+	return Math.floor((totalPlannedHits * missPercent) / 100) + 1;
+}
+export function calculateBossPlayerHealth(healthMax: number, hearts: number, heartsMax: number): number {
+	return heartsMax > 0 ? Math.ceil((healthMax * hearts) / heartsMax) : 0;
 }
 export function calculateBossBonus(effectiveStats: CreatureStats, classType: CreatureClassType): number {
 	const primary = classDefinitions[classType]?.primaryStats ?? [];

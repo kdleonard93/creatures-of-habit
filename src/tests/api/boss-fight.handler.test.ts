@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { and, asc, eq } from 'drizzle-orm';
 import { POST as startBossFightRoute } from '../../routes/api/quests/boss/start/+server';
-import { GET as dailyQuestGet } from '../../routes/api/quests/daily/+server';
+import { GET as bossGet } from '../../routes/api/quests/boss/+server';
 import { POST as updateTimezone } from '../../routes/api/user/timezone/+server';
 import type { BossOverview } from '$lib/shared/boss';
 import { POST as completeHabit } from '../../routes/api/habits/[id]/complete/+server';
@@ -150,15 +150,15 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		username: string;
 		timezone?: string | null;
 	}): Promise<BossOverview> {
-		const response = await dailyQuestGet(
+		const response = await bossGet(
 			createRequestEvent({
 				method: 'GET',
-				url: '/api/quests/daily',
+				url: '/api/quests/boss',
 				user: userRecord
 			})
 		);
 		expect(response.status).toBe(200);
-		return (await response.json()).boss as BossOverview;
+		return (await response.json()) as BossOverview;
 	}
 
 	async function readEncounter(userId: string) {
@@ -252,8 +252,10 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 			totalPlannedHits: 26,
 			bossHealth: 1820,
 			bossHealthMax: 1820,
-			hearts: 13,
-			heartsMax: 13,
+			hearts: 11,
+			heartsMax: 11,
+			playerHealth: 11,
+			playerHealthMax: 11,
 			status: 'active'
 		});
 
@@ -329,6 +331,10 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect((await startFight(westUser)).status).toBe(200);
 
 		// Same instant in Los Angeles is still Sunday 2026-01-11 (week of 2026-01-05).
+		await testDb.db
+			.update(user)
+			.set({ timezone: 'America/Los_Angeles' })
+			.where(eq(user.id, westUser.id));
 		const westResponse = await startFight({
 			...westUser,
 			timezone: 'America/Los_Angeles'
@@ -734,19 +740,21 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		});
 	});
 
-	it('settles several missed days in one load, costs one heart per missed hit, and settles each day once', async () => {
+	it('settles several missed days in one load, costs health per missed hit, and settles each day once', async () => {
 		setTime('2026-01-05T12:00:00Z');
 		const { user: userRecord } = await seedPlayer();
 		await seedDailyHabits(userRecord.id, 2);
 		expect((await startFight(userRecord)).status).toBe(200);
 		const started = await readEncounter(userRecord.id);
-		expect(started.heartsMax).toBe(7);
+		expect(started.heartsMax).toBe(6);
 
 		setTime('2026-01-07T12:00:00Z');
 		const firstLoad = await loadBossView(userRecord);
 		expect(firstLoad.state).toBe('active');
 		expect(firstLoad.encounter).toMatchObject({
-			hearts: 3,
+			hearts: 2,
+			playerHealth: 4,
+			playerHealthMax: 11,
 			daysLeft: 5,
 			todayHits: { actual: 0, planned: 2 }
 		});
@@ -757,10 +765,50 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 
 		await loadBossView(userRecord);
 		const again = await readEncounter(userRecord.id);
-		expect(again.hearts).toBe(3);
+		expect(again.hearts).toBe(2);
 		expect(again.status).toBe('active');
 		days = await readDays(started.id);
 		expect(days.filter((day) => day.settled)).toHaveLength(2);
+	});
+
+	it('locks in effective health at the start and lets constitution decide who survives the same misses', async () => {
+		setTime('2026-01-05T12:00:00Z');
+		const frail = await seedPlayer({ stats: { constitution: 6 } });
+		const sturdy = await seedPlayer({
+			email: 'sturdy@example.com',
+			username: 'sturdy',
+			stats: { constitution: 14 }
+		});
+		for (const player of [frail, sturdy]) {
+			await testDb.db
+				.update(creature)
+				.set({ class: 'wizard' })
+				.where(eq(creature.id, player.creature!.id));
+			await seedDailyHabits(player.user.id, 2);
+		}
+		await testDb.db.insert(creatureEquipment).values({
+			creatureId: sturdy.creature!.id,
+			slot: 'armor',
+			itemId: 'common-armor',
+			equipped: 1
+		});
+		expect((await startFight(frail.user)).status).toBe(200);
+		expect((await startFight(sturdy.user)).status).toBe(200);
+		// Constitution 14, plus 1 for human and 1 for Leather Armor.
+		expect(await readEncounter(frail.user.id)).toMatchObject({ playerHealthMax: 4, hearts: 3 });
+		expect(await readEncounter(sturdy.user.id)).toMatchObject({ playerHealthMax: 9, hearts: 5 });
+
+		await testDb.db
+			.update(creatureStats)
+			.set({ constitution: 40 })
+			.where(eq(creatureStats.creatureId, frail.creature!.id));
+		setTime('2026-01-07T12:00:00Z');
+		expect((await loadBossView(frail.user)).encounter).toMatchObject({
+			status: 'lost',
+			playerHealth: 0,
+			playerHealthMax: 4
+		});
+		expect((await loadBossView(sturdy.user)).encounter).toMatchObject({ status: 'active' });
 	});
 
 	it('follows the saved time zone and traveling west neither settles early nor reopens a settled day', async () => {
@@ -854,9 +902,10 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect((await complete(habits[0].id, userRecord)).status).toBe(200);
 
 		setTime('2026-01-12T12:00:00Z');
-		const eventA = createRequestEvent({ method: 'GET', url: '/api/quests/daily', user: userRecord });
-		const eventB = createRequestEvent({ method: 'GET', url: '/api/quests/daily', user: userRecord });
-		await Promise.all([dailyQuestGet(eventA), dailyQuestGet(eventB)]);
+		const eventA = createRequestEvent({ method: 'GET', url: '/api/quests/boss', user: userRecord });
+		const eventB = createRequestEvent({ method: 'GET', url: '/api/quests/boss', user: userRecord });
+		const responses = await Promise.all([bossGet(eventA), bossGet(eventB)]);
+		expect(responses.map((response) => response.status)).toEqual([200, 200]);
 
 		const encounter = await readEncounter(userRecord.id);
 		expect(encounter.status).toBe('lost');
@@ -878,6 +927,96 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 			preview: { totalPlannedHits: 35 }
 		});
 		expect(rollover.encounter?.story.loss.length).toBeGreaterThan(0);
+	});
+
+	it('ends the fight after Sunday even when the player and the boss both have health left', async () => {
+		setTime('2026-01-10T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		const habits = await seedDailyHabits(userRecord.id, 5);
+		expect((await startFight(userRecord)).status).toBe(200);
+		for (const day of ['2026-01-10', '2026-01-11']) {
+			setTime(`${day}T12:00:00Z`);
+			for (const habit of habits.slice(0, 3)) {
+				expect((await complete(habit.id, userRecord)).status).toBe(200);
+			}
+		}
+		expect((await loadBossView(userRecord)).state).toBe('active');
+		const before = await readCreature(userRecord.id);
+
+		setTime('2026-01-12T12:00:00Z');
+		await loadBossView(userRecord);
+		const encounter = await readEncounter(userRecord.id);
+		expect(encounter).toMatchObject({ status: 'lost', hearts: 1, bossHealth: 700 - 6 * 102 });
+		expect(await readCreature(userRecord.id)).toMatchObject({
+			experience: before.experience + 50,
+			gold: before.gold + 25
+		});
+	});
+
+	it('settles by the saved time zone, not the one the request started with', async () => {
+		setTime('2026-01-11T20:00:00Z');
+		const { user: chicagoUser } = await seedPlayer({ timezone: 'America/Chicago' });
+		await seedDailyHabits(chicagoUser.id, 5);
+		expect((await startFight(chicagoUser)).status).toBe(200);
+
+		// Monday in Chicago, still Sunday in Los Angeles, which another tab has just saved.
+		setTime('2026-01-12T06:00:00Z');
+		await testDb.db
+			.update(user)
+			.set({ timezone: 'America/Los_Angeles' })
+			.where(eq(user.id, chicagoUser.id));
+		expect((await loadBossView(chicagoUser)).state).toBe('active');
+		expect((await readEncounter(chicagoUser.id)).status).toBe('active');
+	});
+
+	it('lands a winning Sunday hit when a westward time zone was saved after the request signed in', async () => {
+		setTime('2026-01-11T20:00:00Z');
+		const { user: chicagoUser } = await seedPlayer({ timezone: 'America/Chicago' });
+		const habits = await seedDailyHabits(chicagoUser.id, 5);
+		expect((await startFight(chicagoUser)).status).toBe(200);
+		for (const habit of habits.slice(0, 3)) {
+			expect((await complete(habit.id, chicagoUser)).status).toBe(200);
+		}
+
+		// Monday in Chicago, still Sunday in Los Angeles. The session still says Chicago.
+		setTime('2026-01-12T06:00:00Z');
+		await testDb.db
+			.update(user)
+			.set({ timezone: 'America/Los_Angeles' })
+			.where(eq(user.id, chicagoUser.id));
+		const response = await complete(habits[3].id, chicagoUser);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			completion: { completedAt: '2026-01-11' },
+			boss: { result: 'won', rewards: { xp: 150, gold: 100 } }
+		});
+		expect((await readEncounter(chicagoUser.id)).status).toBe('won');
+	});
+
+	it('still renders the quests page when the boss snapshot fails', async () => {
+		setTime('2026-01-11T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		await testDb.db.run('ALTER TABLE boss_encounter RENAME COLUMN player_health_max TO missing');
+		try {
+			const page = await questsLoad(
+				createRequestEvent({ url: '/quests', method: 'GET', user: userRecord }) as never
+			);
+			expect(page).toMatchObject({ userTimezone: 'UTC', boss: null });
+		} finally {
+			await testDb.db.run('ALTER TABLE boss_encounter RENAME COLUMN missing TO player_health_max');
+		}
+	});
+
+	it('settles and pays when no daily quest can be generated', async () => {
+		await testDb.db.delete(questTemplates);
+		setTime('2026-01-11T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		const habits = await seedDailyHabits(userRecord.id, 5);
+		expect((await startFight(userRecord)).status).toBe(200);
+		expect((await complete(habits[0].id, userRecord)).status).toBe(200);
+		setTime('2026-01-12T12:00:00Z');
+		expect((await loadBossView(userRecord)).state).toBe('not_started');
+		expect(await readCreature(userRecord.id)).toMatchObject({ experience: 70, gold: 35 });
 	});
 
 	it('keeps the initial /quests server load read-only and settles after timezone sync', async () => {
@@ -961,7 +1100,7 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect(failed.status).toBe(500);
 		encounter = await readEncounter(brokenUser.id);
 		days = await readDays(encounter.id);
-		expect(encounter).toMatchObject({ status: 'active', hearts: 5, bossHealth: 700 });
+		expect(encounter).toMatchObject({ status: 'active', hearts: 4, bossHealth: 700 });
 		expect(days.find((day) => day.day === '2026-01-10')).toMatchObject({
 			settled: false,
 			actualHits: 0
@@ -1007,6 +1146,10 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 
 	it('rate limits the start route and rejects unauthenticated callers', async () => {
 		setTime('2026-01-11T12:00:00Z');
+		const anonymousLoad = await bossGet(
+			createRequestEvent({ method: 'GET', url: '/api/quests/boss', user: null })
+		);
+		expect(anonymousLoad.status).toBe(401);
 		const unauthorized = await startBossFightRoute(
 			createRequestEvent({ method: 'POST', url: '/api/quests/boss/start', user: null })
 		);

@@ -214,8 +214,10 @@ export const bossEncounter = sqliteTable('boss_encounter', {
     totalPlannedHits: integer('total_planned_hits').notNull(),
     bossHealth: integer('boss_health').notNull(),
     bossHealthMax: integer('boss_health_max').notNull(),
+    // Misses left before defeat. Shown to the player as a share of playerHealthMax.
     hearts: integer('hearts').notNull(),
     heartsMax: integer('hearts_max').notNull(),
+    playerHealthMax: integer('player_health_max').notNull().default(0),
     status: text('status', { enum: ['active', 'won', 'lost'] }).notNull().default('active'),
     createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
     endedAt: text('ended_at'),

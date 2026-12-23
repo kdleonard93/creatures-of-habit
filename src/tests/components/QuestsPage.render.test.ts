@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import type { BossOverview } from '$lib/shared/boss';
 import QuestsPage from '../../routes/quests/+page.svelte';
-import { resetTimeZoneSyncState } from '$lib/client/timezone';
+import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 
 describe('/quests/+page.svelte (rendered)', () => {
 	const originalFetch = globalThis.fetch;
@@ -592,6 +593,8 @@ describe('/quests/+page.svelte (rendered)', () => {
 								bossHealthMax: 350,
 								hearts: 3,
 								heartsMax: 3,
+								playerHealth: 14,
+								playerHealthMax: 20,
 								status: 'active',
 								createdAt: '2026-01-05 12:00:00',
 								endedAt: null,
@@ -632,14 +635,15 @@ describe('/quests/+page.svelte (rendered)', () => {
 			expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
 		});
 		expect(screen.getByText('Boss health')).toBeInTheDocument();
-		expect(screen.getByText('Hearts: 3 / 3')).toBeInTheDocument();
+		expect(screen.getByText('14 / 20 HP')).toBeInTheDocument();
+		expect(screen.getByText(/You can miss 2 more/)).toBeInTheDocument();
 		expect(fetchMock).toHaveBeenCalledWith(
 			'/api/quests/boss/start',
 			expect.objectContaining({ method: 'POST' })
 		);
 	});
 
-	it('ignores an earlier delayed daily response after a successful boss start', async () => {
+	it('ignores an earlier delayed boss response after a start and leaves daily quest progress alone', async () => {
 		resetTimeZoneSyncState();
 		const activeEncounter = {
 			id: 'enc-race',
@@ -656,6 +660,8 @@ describe('/quests/+page.svelte (rendered)', () => {
 			bossHealthMax: 350,
 			hearts: 3,
 			heartsMax: 3,
+			playerHealth: 14,
+			playerHealthMax: 20,
 			status: 'active',
 			daysLeft: 1,
 			todayHits: { actual: 0, planned: 5 },
@@ -669,7 +675,6 @@ describe('/quests/+page.svelte (rendered)', () => {
 			preview: { totalPlannedHits: 5 },
 			encounter: null
 		};
-		const activeBoss = { ...staleBoss, state: 'active', preview: null, encounter: activeEncounter };
 		const questPayload = {
 			id: 'q-race',
 			title: 'Boss Week Quest',
@@ -694,18 +699,18 @@ describe('/quests/+page.svelte (rendered)', () => {
 			statBoostPoints: 0,
 			availableLevelPoints: 0
 		};
-		let resolveFirstDaily!: (response: Response) => void;
+		let resolveFirstBoss!: (response: Response) => void;
 		let dailyCalls = 0;
 		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
 			if (url === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
 			if (url === '/api/quests/daily') {
 				dailyCalls++;
-				if (dailyCalls === 1) {
-					return new Promise<Response>((resolve) => {
-						resolveFirstDaily = resolve;
-					});
-				}
-				return Promise.resolve(Response.json({ ...questPayload, boss: activeBoss }));
+				return Promise.resolve(Response.json(questPayload));
+			}
+			if (url === '/api/quests/boss') {
+				return new Promise<Response>((resolve) => {
+					resolveFirstBoss = resolve;
+				});
 			}
 			if (url === '/api/character/stat-boost-points') return Promise.resolve(Response.json(statsPayload));
 			if (url === '/api/quests/boss/start' && init?.method === 'POST') {
@@ -720,11 +725,182 @@ describe('/quests/+page.svelte (rendered)', () => {
 		});
 		await fireEvent.click(await screen.findByRole('button', { name: 'Start Weekly Boss Fight' }));
 		await waitFor(() => expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument());
-		expect(dailyCalls).toBeGreaterThanOrEqual(2);
+		expect(dailyCalls).toBe(1);
 
-		resolveFirstDaily(Response.json({ ...questPayload, boss: staleBoss }));
+		resolveFirstBoss(Response.json(staleBoss));
+		await new Promise((resolve) => setTimeout(resolve, 0));
 		await waitFor(() => {
 			expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+	});
+
+	describe('boss loading', () => {
+		const activeBoss: BossOverview = {
+			state: 'active',
+			weekStart: '2026-01-05',
+			weekEnd: '2026-01-11',
+			minPlannedHits: 5,
+			preview: null,
+			encounter: {
+				id: 'enc-load',
+				weekStart: '2026-01-05',
+				weekEnd: '2026-01-11',
+				bossKey: 'ironhorn',
+				bossName: 'Ironhorn the Minotaur',
+				bossIcon: 'minotaur',
+				bossTheme: 'a labyrinth',
+				story: { intro: 'Ironhorn waits.', win: 'Gate opens.', loss: 'Maze stays quiet.' },
+				storySource: 'fallback',
+				totalPlannedHits: 5,
+				bossHealth: 248,
+				bossHealthMax: 350,
+				hearts: 3,
+				heartsMax: 3,
+				playerHealth: 14,
+				playerHealthMax: 20,
+				status: 'active',
+				daysLeft: 0,
+				todayHits: { actual: 0, planned: 0 },
+				rewards: null
+			}
+		};
+		const lostBoss: BossOverview = {
+			...activeBoss,
+			state: 'not_started',
+			preview: { totalPlannedHits: 35 },
+			encounter: { ...activeBoss.encounter!, status: 'lost', rewards: { xp: 50, gold: 25 } }
+		};
+
+		function mockApi(handlers: Record<string, () => Response>) {
+			const calls: string[] = [];
+			globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+				calls.push(url);
+				const handler = handlers[url];
+				return Promise.resolve(handler ? handler() : new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			return calls;
+		}
+		const failed = () => Response.json({ error: 'Internal server error' }, { status: 500 });
+		const countStats = (calls: string[]) =>
+			calls.filter((url) => url === '/api/character/stat-boost-points').length;
+
+		it('shows a settled fight when the daily quest fails, and reloads stats for the payout', async () => {
+			resetTimeZoneSyncState();
+			const calls = mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/daily': failed,
+				'/api/quests/boss': () => Response.json(lostBoss)
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: activeBoss } } });
+			expect(await screen.findByText('Defeat')).toBeInTheDocument();
+			expect(await screen.findByText('Error loading quest')).toBeInTheDocument();
+			await waitFor(() => expect(countStats(calls)).toBe(2));
+		});
+
+		it('offers a retry when only the boss fails to load', async () => {
+			resetTimeZoneSyncState();
+			let fail = true;
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => (fail ? failed() : Response.json(lostBoss))
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: activeBoss } } });
+			const retry = await screen.findByRole('button', { name: 'Reload boss fight' });
+			fail = false;
+			await fireEvent.click(retry);
+			expect(await screen.findByText('Defeat')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Reload boss fight' })).toBeNull();
+		});
+
+		it('never settles or starts a fight when the time zone could not be saved', async () => {
+			resetTimeZoneSyncState();
+			let saved = false;
+			const calls = mockApi({
+				'/api/user/timezone': () => (saved ? Response.json({ success: true }) : failed()),
+				'/api/quests/boss': () => Response.json(activeBoss),
+				'/api/quests/boss/start': () => Response.json({ success: true })
+			});
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'Asia/Tokyo', boss: lostBoss } }
+			});
+			const retry = await screen.findByRole('button', { name: 'Reload boss fight' });
+			await fireEvent.click(screen.getByRole('button', { name: 'Start Weekly Boss Fight' }));
+			await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+			expect(calls.filter((url) => url.startsWith('/api/quests/boss'))).toEqual([]);
+
+			saved = true;
+			await fireEvent.click(retry);
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+		});
+
+		it('saves the time zone again when an earlier sync no longer matches the page data', async () => {
+			resetTimeZoneSyncState();
+			const calls = mockApi({
+				'/api/user/timezone': () => Response.json({ success: true }),
+				'/api/quests/boss': () => Response.json(activeBoss)
+			});
+			await syncBrowserTimeZone('Asia/Tokyo');
+			calls.length = 0;
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'Asia/Tokyo', boss: lostBoss } }
+			});
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+			expect(calls.indexOf('/api/user/timezone')).toBeGreaterThanOrEqual(0);
+			expect(calls.indexOf('/api/user/timezone')).toBeLessThan(calls.indexOf('/api/quests/boss'));
+		});
+
+		it('loads the boss after its server snapshot failed', async () => {
+			resetTimeZoneSyncState();
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(activeBoss)
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: null } } });
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+		});
+
+		it('refreshes the plan when a start is rejected for too few habits', async () => {
+			resetTimeZoneSyncState();
+			let rejected = false;
+			const tooFew: BossOverview = {
+				...lostBoss,
+				state: 'not_enough',
+				preview: { totalPlannedHits: 4 },
+				encounter: null
+			};
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(rejected ? tooFew : lostBoss),
+				'/api/quests/boss/start': () => {
+					rejected = true;
+					return Response.json({ error: 'Not enough' }, { status: 400 });
+				}
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: lostBoss } } });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Start Weekly Boss Fight' })
+			);
+			expect(await screen.findByText(/This week has 4 planned hits/)).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+
+		it('reloads the boss when a start conflicts with another tab', async () => {
+			resetTimeZoneSyncState();
+			let started = false;
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(started ? activeBoss : lostBoss),
+				'/api/quests/boss/start': () => {
+					started = true;
+					return Response.json({ error: 'Already started' }, { status: 409 });
+				}
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: lostBoss } } });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Start Weekly Boss Fight' })
+			);
+			expect(await screen.findByText('Active')).toBeInTheDocument();
 			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
 		});
 	});

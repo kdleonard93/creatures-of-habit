@@ -736,7 +736,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 				addDays(today, -1)
 			]);
 
-			const overview = await getBossOverview(userA.id, { timeZone: 'UTC' });
+			const overview = await getBossOverview(userA.id);
 			expect(overview.state).toBe('active');
 			expect(overview.encounter).toMatchObject({
 				weekStart: addDays(weekStart, -2),

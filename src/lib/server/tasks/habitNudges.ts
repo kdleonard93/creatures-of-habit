@@ -407,7 +407,7 @@ export async function runHabitNudgesTask(
 			if (!isEmailRetry && !aiDisabledInDev && isAiConfigured(options.aiOptions?.config)) {
 				try {
 					const generated = await generateHabitNudges(
-						{ creature: creatureContext, staleHabits },
+						{ creature: creatureContext, staleHabits, username: candidate.username },
 						options.aiOptions
 					);
 					nudges = generated.nudges;

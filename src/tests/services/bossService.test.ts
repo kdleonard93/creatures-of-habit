@@ -4,7 +4,7 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
 import { startBossFight } from '$lib/server/services/bossService';
 import { getBossDefinition } from '$lib/data/bosses';
-import { bossEncounter, creatureStats } from '$lib/server/db/schema';
+import { bossEncounter, creatureStats, user as userTable } from '$lib/server/db/schema';
 import type { CreatureStats } from '$lib/types';
 
 const BASE_STATS: CreatureStats = {
@@ -88,7 +88,6 @@ describe('bossService AI story generation', () => {
 		const { user } = await seedPlayer();
 		const fetchSpy = vi.fn().mockResolvedValue(aiEnvelope());
 		const options = {
-			timeZone: 'UTC',
 			now: NOW,
 			aiOptions: {
 				config: { apiKey: 'sk-test' },
@@ -127,7 +126,6 @@ describe('bossService AI story generation', () => {
 		});
 		const fetchSpy = vi.fn().mockReturnValue(heldResponse);
 		const options = {
-			timeZone: 'UTC',
 			aiOptions: {
 				config: { apiKey: 'sk-test' },
 				fetchImpl: fetchSpy as unknown as typeof fetch,
@@ -157,10 +155,49 @@ describe('bossService AI story generation', () => {
 		});
 	});
 
+	it('plans the fight by the time zone saved while the AI story was pending', async () => {
+		const { user } = await seedPlayer();
+		let resolveFetch!: (response: Response) => void;
+		const fetchSpy = vi.fn().mockReturnValue(
+			new Promise<Response>((resolve) => {
+				resolveFetch = resolve;
+			})
+		);
+		// Monday in UTC, still Sunday in Los Angeles.
+		const pending = startBossFight(user.id, {
+			now: new Date('2026-01-12T06:00:00Z'),
+			aiOptions: {
+				config: { apiKey: 'sk-test' },
+				fetchImpl: fetchSpy as unknown as typeof fetch
+			}
+		});
+		await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+		await testDb.db
+			.update(userTable)
+			.set({ timezone: 'America/Los_Angeles' })
+			.where(eq(userTable.id, user.id));
+		resolveFetch(aiEnvelope());
+		expect(await pending).toMatchObject({ weekStart: '2026-01-05', totalPlannedHits: 5 });
+	});
+
+	it('sends a generic creature name when it contains the username', async () => {
+		const { user } = await seedPlayer({ username: 'kyle-hero_9', name: 'Sir Kyle Hero 9' });
+		const fetchSpy = vi.fn().mockResolvedValue(aiEnvelope());
+		await startBossFight(user.id, {
+			now: NOW,
+			aiOptions: {
+				config: { apiKey: 'sk-test' },
+				fetchImpl: fetchSpy as unknown as typeof fetch
+			}
+		});
+		const requestBody = String((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body);
+		expect(requestBody).toContain('Creature name: Adventurer');
+		expect(requestBody).not.toMatch(/kyle/i);
+	});
+
 	it('uses the catalog fallback when no AI key is configured', async () => {
 		const { user } = await seedPlayer();
 		const encounter = await startBossFight(user.id, {
-			timeZone: 'UTC',
 			now: NOW,
 			aiOptions: { config: { apiKey: '' } }
 		});
@@ -183,7 +220,6 @@ describe('bossService AI story generation', () => {
 			.fn()
 			.mockRejectedValue(new DOMException('The operation timed out', 'TimeoutError'));
 		const timeoutEncounter = await startBossFight(timeoutPlayer.user.id, {
-			timeZone: 'UTC',
 			now: NOW,
 			aiOptions: {
 				config: { apiKey: 'sk-test' },
@@ -203,7 +239,6 @@ describe('bossService AI story generation', () => {
 			aiEnvelope({ intro: 'Too short', win: 'No', loss: 'No' })
 		);
 		const invalidEncounter = await startBossFight(invalidPlayer.user.id, {
-			timeZone: 'UTC',
 			now: NOW,
 			aiOptions: {
 				config: { apiKey: 'sk-test' },
@@ -231,7 +266,6 @@ describe('bossService AI story generation', () => {
 		});
 		const fetchSpy = vi.fn().mockResolvedValue(aiEnvelope());
 		const encounter = await startBossFight(user.id, {
-			timeZone: 'UTC',
 			now: NOW,
 			aiOptions: {
 				config: { apiKey: 'sk-test' },

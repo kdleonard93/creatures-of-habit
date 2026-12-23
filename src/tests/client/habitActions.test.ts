@@ -185,12 +185,12 @@ describe('completeHabitAction milestone toast', () => {
 		expect(toastMocks.success).toHaveBeenCalledWith(expect.stringContaining('+2,275 Gold'));
 	});
 
-	it('mentions boss hits and the win or loss result in completion toasts', async () => {
+	it('describes boss hits and results inside the habit toast and never exceeds three toasts', async () => {
 		globalThis.fetch = async () =>
 			Response.json({
 				experienceEarned: 20,
 				goldEarned: 10,
-				newLevel: 1,
+				newLevel: 2,
 				previousLevel: 1,
 				boss: {
 					bossName: 'Ironhorn the Minotaur',
@@ -201,9 +201,9 @@ describe('completeHabitAction milestone toast', () => {
 				}
 			});
 		await completeHabitAction('habit-1');
-		expect(toastMocks.success).toHaveBeenCalledWith(
-			'Ironhorn the Minotaur takes 102 damage! 248 health left.'
-		);
+		expect(toastMocks.success).toHaveBeenLastCalledWith('Gained 20 XP and 10 Gold!', {
+			description: 'Ironhorn the Minotaur takes 102 damage! 248 health left.'
+		});
 
 		globalThis.fetch = async () =>
 			Response.json({
@@ -211,6 +211,8 @@ describe('completeHabitAction milestone toast', () => {
 				goldEarned: 10,
 				newLevel: 3,
 				previousLevel: 1,
+				milestoneGoldEarned: 25,
+				unlockedMilestones: [{ name: 'First Steps', days: 3, gold: 25 }],
 				boss: {
 					bossName: 'Ironhorn the Minotaur',
 					damage: 102,
@@ -219,10 +221,13 @@ describe('completeHabitAction milestone toast', () => {
 					rewards: { xp: 150, gold: 100 }
 				}
 			});
+		toastMocks.success.mockClear();
 		await completeHabitAction('habit-2');
-		expect(toastMocks.success).toHaveBeenCalledWith(
-			'Victory! Ironhorn the Minotaur is defeated. +150 XP and +100 Gold.'
-		);
+		expect(toastMocks.success).toHaveBeenCalledTimes(3);
+		expect(toastMocks.success).toHaveBeenLastCalledWith('Gained 20 XP and 10 Gold!', {
+			description:
+				'Ironhorn the Minotaur takes 102 damage and is defeated! +150 XP and +100 Gold.'
+		});
 
 		globalThis.fetch = async () =>
 			Response.json({
@@ -239,6 +244,8 @@ describe('completeHabitAction milestone toast', () => {
 				}
 			});
 		await completeHabitAction('habit-3');
-		expect(toastMocks.info).toHaveBeenCalledWith('Boss fight ended. +50 XP and +25 Gold.');
+		expect(toastMocks.success).toHaveBeenCalledWith('Gained 20 XP and 10 Gold!', {
+			description: 'Your fight with Ironhorn the Minotaur has ended. +50 XP and +25 Gold.'
+		});
 	});
 });
