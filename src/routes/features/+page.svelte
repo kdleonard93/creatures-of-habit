@@ -9,6 +9,7 @@
 		TrendingUp, 
 		CheckCircle,
 		Sword,
+		Swords,
 		Sparkles,
 		Crown,
 		ArrowRight,
@@ -153,6 +154,11 @@
 			</CardContent>
 		</Card>
 
+		<Card class="border-accent/20 hover:border-accent/40 transition-colors">
+			<CardHeader class="p-4"><CardTitle class="flex items-center gap-2 text-lg"><Swords class="h-6 w-6 text-accent" />Weekly Boss Fights</CardTitle></CardHeader>
+			<CardContent class="p-4 pt-0 text-sm text-muted-foreground">Start a weekly boss fight and land fixed hits by completing habits in your saved plan. At least 5 planned hits are needed, each missed hit costs one heart, and rewards pay 150 XP and 100 Gold on a win or 50 XP and 25 Gold on a loss with hits.</CardContent>
+		</Card>
+
 		<!-- Streak System -->
 		<Card class="border-medium/20 hover:border-medium/40 transition-colors">
 			<CardHeader>
@@ -249,7 +255,7 @@
 						</li>
 						<li class="flex items-center gap-2">
 							<CheckCircle class="h-4 w-4 text-success" />
-							Activity Milestones: earn badges and Gold for 3 to 365 active days
+							Activity Milestones and Weekly Boss Fights: earn badges, boss XP, and Gold
 						</li>
 					</ul>
 				</div>

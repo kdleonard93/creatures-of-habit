@@ -20,8 +20,18 @@
 	import { extractApiError } from '$lib/client/habitActions';
 	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 	import type { CreatureStats } from '$lib/types';
+	import type { BossEncounterView, BossOverview } from '$lib/shared/boss';
+	import BossFightCard from '$lib/components/quests/BossFightCard.svelte';
 
-	const { data = {} } = $props<{ data?: { userTimezone?: string | null } }>();
+	const { data = {} } = $props<{
+		data?: { userTimezone?: string | null; boss?: BossOverview | null };
+	}>();
+
+	let bossOverride = $state<BossOverview | null | undefined>(undefined);
+	const boss = $derived(bossOverride !== undefined ? bossOverride : (data?.boss ?? null));
+	let startingBoss = $state(false);
+	let bossError = $state('');
+	$effect(() => { void data?.boss; bossOverride = undefined; });
 
 	interface DailyQuest {
 		id: string;
@@ -168,9 +178,14 @@
 			const [loadedQuest, loadedStats] = (await Promise.all([
 				questResponse.json(),
 				statsResponse.json()
-			])) as [DailyQuest, UserStatsResponse];
+			])) as [DailyQuest & { boss?: BossOverview }, UserStatsResponse];
 			if (myQuestGen !== questLoadGeneration) return;
 
+			if (loadedQuest.boss) {
+				const changed = JSON.stringify(loadedQuest.boss) !== JSON.stringify(boss);
+				bossOverride = loadedQuest.boss;
+				if (changed) refreshPageData();
+			}
 			const questChanged = dailyQuest !== null && dailyQuest.id !== loadedQuest.id;
 			dailyQuest = loadedQuest;
 			if (questChanged) {
@@ -441,6 +456,28 @@
 		showStatBoost = true;
 		showQuestion = false;
 	}
+
+	async function startBoss() {
+		if (startingBoss) return;
+		startingBoss = true; bossError = '';
+		let status: number | null = null;
+		try {
+			await syncBrowserTimeZone(data?.userTimezone);
+			const response = await fetch('/api/quests/boss/start', { method: 'POST' });
+			status = response.status;
+			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to start boss fight'));
+			const { encounter } = (await response.json()) as { encounter?: BossEncounterView };
+			if (encounter) {
+				const { weekStart, weekEnd } = encounter;
+				bossOverride = { state: 'active', weekStart, weekEnd, minPlannedHits: boss?.minPlannedHits ?? 5, preview: null, encounter };
+				void loadQuestData({ silent: true });
+			}
+			refreshPageData();
+		} catch (err) {
+			if (status === 409) await loadQuestData({ silent: true });
+			else bossError = err instanceof Error ? err.message : 'Failed to start boss fight';
+		} finally { startingBoss = false; }
+	}
 </script>
 
 <svelte:head>
@@ -463,6 +500,8 @@
 			<QuestTimer onReset={() => void loadQuestData()} />
 		{/if}
 	</div>
+
+	{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} />{/if}
 
 	{#if loading}
 		<Card class="border-border/80">

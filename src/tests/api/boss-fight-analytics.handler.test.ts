@@ -1,0 +1,215 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+	capture: vi.fn(),
+	captureException: vi.fn()
+}));
+
+vi.mock('posthog-node', () => ({
+	PostHog: vi.fn().mockImplementation(() => ({
+		capture: mocks.capture,
+		captureException: mocks.captureException,
+		shutdown: vi.fn().mockResolvedValue(undefined)
+	}))
+}));
+
+vi.mock('$lib/plugins/PostHog', () => ({
+	getPostHogKey: () => 'phc_test_key',
+	POSTHOG_INGEST_HOST: 'https://us.i.posthog.com'
+}));
+
+vi.mock('$app/server', () => ({
+	getRequestEvent: vi.fn(() => null)
+}));
+
+import { createTestDb, type TestDb } from '../db/test-db';
+import { seedUser, seedCreature, seedHabit } from '../db/fixtures';
+import { createRequestEvent } from '../helpers/requestEvent';
+import { clearRateLimitStore } from '$lib/server/rateLimit';
+import { creatureStats, questTemplates } from '$lib/server/db/schema';
+
+describe('boss fight PostHog analytics', () => {
+	let testDb: TestDb;
+
+	beforeEach(async () => {
+		testDb = await createTestDb();
+		await testDb.reset();
+		clearRateLimitStore();
+		mocks.capture.mockClear();
+		mocks.captureException.mockClear();
+		vi.stubEnv('VITEST', '');
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-01-11T12:00:00Z'));
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllEnvs();
+		testDb.close();
+	});
+
+	async function seedPlayer(email = 'secret@example.com', username = 'secretuser') {
+		const user = await seedUser(testDb.db, {
+			email,
+			username,
+			timezone: 'UTC'
+		});
+		const creature = await seedCreature(testDb.db, user.id, {
+			name: 'Alden',
+			class: 'warrior',
+			race: 'human'
+		});
+		await testDb.db.insert(creatureStats).values({
+			creatureId: creature.id,
+			strength: 10,
+			dexterity: 10,
+			constitution: 10,
+			intelligence: 10,
+			wisdom: 10,
+			charisma: 10
+		});
+		const habits = [];
+		for (let i = 0; i < 5; i++) {
+			habits.push(
+				await seedHabit(testDb.db, user.id, {
+					title: `Secret Habit Title ${i}`,
+					startDate: '2026-01-01'
+				})
+			);
+		}
+		return { user, habits };
+	}
+
+	it('records fight started, fight ended, story source, and boss Gold without PII', async () => {
+		const { user, habits } = await seedPlayer();
+		vi.resetModules();
+		const [{ POST: startBoss }, { POST: completeHabit }] = await Promise.all([
+			import('../../routes/api/quests/boss/start/+server'),
+			import('../../routes/api/habits/[id]/complete/+server')
+		]);
+
+		const startResponse = await startBoss(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/quests/boss/start',
+				user
+			})
+		);
+		expect(startResponse.status).toBe(200);
+		const started = await startResponse.json();
+
+		const startedEvents = mocks.capture.mock.calls
+			.map(([message]) => message)
+			.filter((event) => event.event === 'boss_fight_started');
+		expect(startedEvents).toHaveLength(1);
+		expect(startedEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				boss_key: started.encounter.bossKey,
+				planned_hits: 5,
+				story_source: 'fallback'
+			}
+		});
+
+		let finalBody: Record<string, unknown> = {};
+		for (const habit of habits.slice(0, 4)) {
+			const response = await completeHabit(
+				createRequestEvent({
+					method: 'POST',
+					url: `/api/habits/${habit.id}/complete`,
+					params: { id: habit.id },
+					user
+				})
+			);
+			expect(response.status).toBe(200);
+			finalBody = await response.json();
+		}
+		expect(finalBody.boss).toMatchObject({ result: 'won' });
+
+		const events = mocks.capture.mock.calls.map(([message]) => message);
+		const endedEvents = events.filter((event) => event.event === 'boss_fight_ended');
+		expect(endedEvents).toHaveLength(1);
+		expect(endedEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				boss_key: started.encounter.bossKey,
+				result: 'won',
+				planned_hits: 5,
+				actual_hits: 4,
+				story_source: 'fallback'
+			}
+		});
+
+		const bossGoldEvents = events.filter(
+			(event) => event.event === 'gold_earned' && event.properties.source === 'boss'
+		);
+		expect(bossGoldEvents).toHaveLength(1);
+		expect(bossGoldEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				source: 'boss',
+				amount: 100,
+				total_gold: finalBody.newGold
+			}
+		});
+
+		const serialized = JSON.stringify(events);
+		expect(serialized).not.toContain('secret@example.com');
+		expect(serialized).not.toContain('secretuser');
+		expect(serialized).not.toContain('Secret Habit Title');
+		for (const event of [...startedEvents, ...endedEvents, ...bossGoldEvents]) {
+			for (const key of ['email', 'username', 'name']) {
+				expect(event.properties).not.toHaveProperty(key);
+			}
+		}
+	});
+
+	it('records a lost fight with result, planned hits, and actual hits and no boss Gold when there were no hits', async () => {
+		const { user } = await seedPlayer('loss@example.com', 'lossuser');
+		await testDb.db.insert(questTemplates).values({
+			title: 'Loss Test Quest',
+			description: 'Seeded quest template.',
+			setting: 'forest',
+			difficulty: 'easy'
+		});
+		vi.resetModules();
+		const [{ POST: startBoss }, { GET: getBoss }] = await Promise.all([
+			import('../../routes/api/quests/boss/start/+server'),
+			import('../../routes/api/quests/daily/+server')
+		]);
+
+		const startResponse = await startBoss(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/quests/boss/start',
+				user
+			})
+		);
+		expect(startResponse.status).toBe(200);
+		mocks.capture.mockClear();
+
+		vi.setSystemTime(new Date('2026-01-12T12:00:00Z'));
+		const overviewResponse = await getBoss(
+			createRequestEvent({ method: 'GET', url: '/api/quests/daily', user })
+		);
+		expect(overviewResponse.status).toBe(200);
+
+		const events = mocks.capture.mock.calls.map(([message]) => message);
+		const endedEvents = events.filter((event) => event.event === 'boss_fight_ended');
+		expect(endedEvents).toHaveLength(1);
+		expect(endedEvents[0]).toMatchObject({
+			distinctId: user.id,
+			properties: {
+				result: 'lost',
+				planned_hits: 5,
+				actual_hits: 0,
+				story_source: 'fallback'
+			}
+		});
+		expect(
+			events.filter(
+				(event) => event.event === 'gold_earned' && event.properties.source === 'boss'
+			)
+		).toHaveLength(0);
+	});
+});

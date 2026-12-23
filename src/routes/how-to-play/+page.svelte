@@ -270,6 +270,12 @@
 		</CardContent>
 	</Card>
 
+	<!-- Weekly Boss Fights -->
+	<Card class="border-hard/20">
+		<CardHeader><div class="flex items-center gap-2"><Sword class="h-6 w-6 text-accent" /><CardTitle class="text-2xl">Weekly Boss Fights</CardTitle></div><CardDescription>Turn your planned habits into a weekly boss battle</CardDescription></CardHeader>
+		<CardContent class="space-y-3 text-sm text-muted-foreground"><p>Start a fight from the Quests page any day from Monday to Sunday. The plan saves active, non-archived habits due from today through Sunday, counts at most 10 planned hits per day, and needs at least 5 planned hits.</p><p>A planned completion hits for 100 damage plus a bonus from your class's two primary effective stats, capped between 0 and 25. Boss health is 70 per planned hit, you have one heart for every two planned hits rounded up, and each missed hit costs one heart. Winning pays 150 XP and 100 Gold; losing pays 50 XP and 25 Gold, or nothing with no hits. Losing never removes progress, and boss rewards ignore the daily habit limit.</p></CardContent>
+	</Card>
+
 	<!-- Difficulty & Strategy -->
 	<div class="grid md:grid-cols-3 gap-4">
 		<Card class="border-success/20">

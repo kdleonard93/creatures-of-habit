@@ -36,6 +36,13 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 			newGold?: number;
 			newLevel: number;
 			previousLevel: number;
+			boss?: {
+				bossName?: string;
+				damage: number;
+				remainingHealth: number;
+				result: 'won' | 'lost' | null;
+				rewards?: { xp: number; gold: number } | null;
+			} | null;
 		};
 
 		const rewardMessage = result.rewardLimitReached
@@ -55,6 +62,18 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 				.map((milestone) => `${milestone.name} (${milestone.days} active days)`)
 				.join(', ');
 			toast.success(`Milestone unlocked: ${labels}! +${formatGold(milestoneGold)} Gold`);
+		}
+		if (result.boss) {
+			const { bossName = 'The boss', damage, remainingHealth, result: outcome, rewards } = result.boss;
+			if (damage > 0) toast.success(`${bossName} takes ${damage} damage! ${remainingHealth} health left.`);
+			if (outcome === 'won') {
+				const r = rewards ?? { xp: 150, gold: 100 };
+				toast.success(`Victory! ${bossName} is defeated. +${r.xp} XP and +${r.gold} Gold.`);
+			} else if (outcome === 'lost') {
+				const r = rewards ?? { xp: 50, gold: 25 };
+				const line = r.xp > 0 || r.gold > 0 ? `+${r.xp} XP and +${r.gold} Gold.` : 'No rewards this time, but your habits still count.';
+				toast.info(`Boss fight ended. ${line}`);
+			}
 		}
 
 		await invalidateAll();

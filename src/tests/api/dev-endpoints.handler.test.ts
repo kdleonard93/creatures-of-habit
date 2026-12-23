@@ -23,6 +23,8 @@ import { createTestDb, type TestDb } from '../db/test-db';
 import { seedCreature, seedHabit, seedUser } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
 import {
+	bossEncounter,
+	bossEncounterDay,
 	creature,
 	creatureStats,
 	habit,
@@ -41,6 +43,8 @@ import {
 	getEffectiveCurrentStreak,
 	getWeekday
 } from '$lib/shared/streaks/schedule';
+import { getBossWeekStart } from '$lib/shared/boss';
+import { getBossOverview } from '$lib/server/services/bossService';
 import { getLevelFromXp } from '$lib/shared/xp/calculations';
 import { getStaleHabitsForUser } from '$lib/server/services/staleHabitService';
 import { ResendEmailProvider } from '$lib/server/services/email/ResendEmailProvider';
@@ -55,6 +59,7 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		testDb.close();
 		vi.restoreAllMocks();
 	});
@@ -639,6 +644,130 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 			expect(updated.lastActiveDate).toBe(today);
 			expect(updated.rewardDate).toBe(today);
 			expect(updated.rewardedCompletions).toBe(4);
+		});
+
+		it('moves the player boss fights and their days back by the same calendar days only when a habit was shifted', async () => {
+			envState.dev = true;
+			vi.useFakeTimers({ toFake: ['Date'] });
+			vi.setSystemTime(new Date('2026-01-07T12:00:00Z'));
+			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
+			const weekStart = getBossWeekStart(today);
+			const userA = await seedUser(testDb.db, {
+				email: 'boss-shift@example.com',
+				username: 'bossshift',
+				emailVerified: true,
+				timezone: 'UTC'
+			});
+			const userB = await seedUser(testDb.db, {
+				email: 'boss-other@example.com',
+				username: 'bossother',
+				emailVerified: true,
+				timezone: 'UTC'
+			});
+			await seedHabit(testDb.db, userA.id, {
+				title: 'Active habit',
+				startDate: addDays(today, -1)
+			});
+
+			const baseEncounter = {
+				weekStart,
+				bossKey: 'ironhorn',
+				storyIntro: 'Long enough intro text for the boss.',
+				storyWin: 'Long enough win text.',
+				storyLoss: 'Long enough loss text.',
+				totalPlannedHits: 5,
+				bossHealth: 350,
+				bossHealthMax: 350,
+				hearts: 3,
+				heartsMax: 3,
+				status: 'active' as const
+			};
+			const [encounterA] = await testDb.db
+				.insert(bossEncounter)
+				.values({ ...baseEncounter, userId: userA.id })
+				.returning();
+			const [encounterB] = await testDb.db
+				.insert(bossEncounter)
+				.values({ ...baseEncounter, userId: userB.id })
+				.returning();
+			await testDb.db.insert(bossEncounterDay).values([
+				{
+					encounterId: encounterA.id,
+					day: today,
+					plannedHabitIds: '[]',
+					plannedHits: 1
+				},
+				{
+					encounterId: encounterA.id,
+					day: addDays(today, 1),
+					plannedHabitIds: '[]',
+					plannedHits: 1
+				},
+				{
+					encounterId: encounterB.id,
+					day: today,
+					plannedHabitIds: '[]',
+					plannedHits: 1
+				}
+			]);
+
+			const res = await postSimulateMissedDay(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/simulate-missed-day',
+					user: userA,
+					body: { days: 2 }
+				})
+			);
+			expect(res.status).toBe(200);
+			expect((await res.json()).bossEncountersShifted).toBe(1);
+
+			const [shiftedEncounter] = await testDb.db
+				.select()
+				.from(bossEncounter)
+				.where(eq(bossEncounter.id, encounterA.id));
+			expect(shiftedEncounter.weekStart).toBe(addDays(weekStart, -2));
+			const shiftedDays = await testDb.db
+				.select()
+				.from(bossEncounterDay)
+				.where(eq(bossEncounterDay.encounterId, encounterA.id));
+			expect(shiftedDays.map((day) => day.day).sort()).toEqual([
+				addDays(today, -2),
+				addDays(today, -1)
+			]);
+
+			const overview = await getBossOverview(userA.id, { timeZone: 'UTC' });
+			expect(overview.state).toBe('active');
+			expect(overview.encounter).toMatchObject({
+				weekStart: addDays(weekStart, -2),
+				status: 'active'
+			});
+
+			const [otherEncounter] = await testDb.db
+				.select()
+				.from(bossEncounter)
+				.where(eq(bossEncounter.id, encounterB.id));
+			expect(otherEncounter.weekStart).toBe(weekStart);
+			const otherDays = await testDb.db
+				.select()
+				.from(bossEncounterDay)
+				.where(eq(bossEncounterDay.encounterId, encounterB.id));
+			expect(otherDays[0].day).toBe(today);
+
+			const noHabitRes = await postSimulateMissedDay(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/simulate-missed-day',
+					user: userB,
+					body: { days: 2 }
+				})
+			);
+			expect(noHabitRes.status).toBe(404);
+			const [stillThere] = await testDb.db
+				.select()
+				.from(bossEncounter)
+				.where(eq(bossEncounter.id, encounterB.id));
+			expect(stillThere.weekStart).toBe(weekStart);
 		});
 	});
 

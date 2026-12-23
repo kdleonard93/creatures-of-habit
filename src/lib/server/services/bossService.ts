@@ -1,0 +1,468 @@
+import { db } from '$lib/server/db';
+import { bossEncounter, bossEncounterDay, creature, creatureStats, user } from '$lib/server/db/schema';
+import { desc, eq, sql } from 'drizzle-orm';
+import { getEquipmentBonuses } from '$lib/data/equipment';
+import { bossCatalog, getBossDefinition, pickBossAvoiding } from '$lib/data/bosses';
+import {
+	addDays,
+	getDateOnlyInTimeZone,
+	isScheduledOn,
+	parseCustomDays,
+	type HabitFrequencyName,
+	type HabitSchedule
+} from '$lib/shared/streaks/schedule';
+import {
+	BOSS_MAX_HITS_PER_DAY,
+	BOSS_MIN_PLANNED_HITS,
+	buildBossFightEndedEvent,
+	buildBossFightStartedEvent,
+	calculateBossDamage,
+	calculateBossHealth,
+	calculateBossHearts,
+	calculateBossMissedHits,
+	calculateBossRewards,
+	getBossWeekEnd,
+	getBossWeekStart,
+	type BossCompletionResponse,
+	type BossEncounterView,
+	type BossOverview,
+	type BossResult,
+	type BossRewards,
+	type BossStatus,
+	type BossStorySource
+} from '$lib/shared/boss';
+import { DEFAULT_BASE_STATS, getEffectiveStats, pickCoreStats } from '$lib/shared/stats';
+import type { CreatureClassType, CreatureRaceType } from '$lib/types';
+import { formatSqliteTimestamp } from '$lib/utils/date';
+import { captureServerEvent } from '$lib/server/observability';
+import { buildGoldEarnedEvent } from '$lib/shared/economy';
+import { getLevelFromXp } from '$lib/shared/xp/calculations';
+import { isUniqueConstraintError } from '$lib/server/db/errors';
+import { withUserWriteLock } from '$lib/server/db/userLock';
+import { logger } from '$lib/utils/logger';
+import type { AiClientConfig } from '$lib/server/ai/client';
+import { generateBossStory } from '$lib/server/ai/bossStoryGenerator';
+export class BossError extends Error {
+	constructor(message: string, public readonly statusCode: number, public readonly code: string) {
+		super(message);
+		this.name = 'BossError';
+	}
+}
+type TransactionClient = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type BossDb = typeof db | TransactionClient;
+type EncounterRow = typeof bossEncounter.$inferSelect;
+interface EndedEncounterInfo {
+	bossKey: string;
+	plannedHits: number;
+	storySource: BossStorySource;
+	bossHealth: number;
+	result: BossResult;
+	actualHits: number;
+	rewards: BossRewards;
+}
+type EndedRow = { bossKey: string; plannedHits: number; storySource: BossStorySource };
+type PlanHabitRow = { id: string; startDate: string; endDate: string | null; frequency: HabitFrequencyName | null; days: string | null };
+export interface BossCompletionOutcome {
+	boss: BossCompletionResponse | null;
+	xp: number;
+	gold: number;
+	ended: EndedEncounterInfo[];
+}
+export interface BossFightStartOptions {
+	timeZone?: string | null;
+	now?: Date;
+	aiOptions?: {
+		config?: Partial<AiClientConfig>;
+		fetchImpl?: typeof fetch;
+		random?: () => number;
+	};
+}
+interface BossPlanDay {
+	day: string;
+	habitIds: string[];
+	plannedHits: number;
+}
+const pendingBossStarts = new Map<string, Promise<BossEncounterView>>();
+function bossName(key: string): string {
+	return getBossDefinition(key)?.name ?? key;
+}
+async function resolveUserTimeZone(userId: string, provided?: string | null): Promise<string> {
+	if (provided !== undefined) return provided ?? 'UTC';
+	const [row] = await db.select({ timezone: user.timezone }).from(user).where(eq(user.id, userId)).limit(1);
+	return row?.timezone ?? 'UTC';
+}
+function parsePlannedHabitIds(raw: string): string[] {
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+	} catch {
+		return [];
+	}
+}
+async function getLatestEncounter(exec: BossDb, userId: string) {
+	const [row] = await exec
+		.select()
+		.from(bossEncounter)
+		.where(eq(bossEncounter.userId, userId))
+		.orderBy(desc(bossEncounter.weekStart), desc(bossEncounter.createdAt))
+		.limit(1);
+	return row;
+}
+async function computeBossPlan(exec: BossDb, userId: string, today: string) {
+	const weekStart = getBossWeekStart(today);
+	const weekEnd = getBossWeekEnd(weekStart);
+	const days: string[] = [];
+	for (let day = today; day <= weekEnd; day = addDays(day, 1)) days.push(day);
+	const rows = await exec.all<PlanHabitRow>(sql`SELECT h.id, h.start_date AS startDate, h.end_date AS endDate, f.name AS frequency, f.days AS days FROM habit h LEFT JOIN habit_frequency f ON f.id = h.frequency_id WHERE h.user_id = ${userId} AND h.is_active = 1 AND h.is_archived = 0 ORDER BY h.created_at ASC, h.id ASC`);
+	const habits = rows.map((row) => {
+		const startDate = row.startDate.slice(0, 10);
+		const frequency = row.frequency ?? 'daily';
+		const days = frequency === 'custom' ? parseCustomDays(row.days) : null;
+		const schedule: HabitSchedule = { frequency, days, startDate };
+		return { id: row.id, startDate, endDate: row.endDate?.slice(0, 10) ?? null, schedule };
+	});
+	const completions = await exec.all<{ habitId: string; completedAt: string }>(
+		sql`SELECT habit_id AS habitId, completed_at AS completedAt FROM habit_completion WHERE user_id = ${userId} AND completed_at >= ${today} AND completed_at <= ${weekEnd}`
+	);
+	const done = new Set(completions.map((c) => `${c.completedAt.slice(0, 10)}:${c.habitId}`));
+	const planDays: BossPlanDay[] = days.map((day) => {
+		const habitIds = habits
+			.filter(
+				(h) =>
+					h.startDate <= day &&
+					(!h.endDate || day <= h.endDate) &&
+					isScheduledOn(day, h.schedule) &&
+					!done.has(`${day}:${h.id}`)
+			)
+			.map((h) => h.id);
+		return { day, habitIds, plannedHits: Math.min(BOSS_MAX_HITS_PER_DAY, habitIds.length) };
+	});
+	return { days: planDays, totalPlannedHits: planDays.reduce((s, d) => s + d.plannedHits, 0) };
+}
+async function sumActualHits(exec: BossDb, encounterId: string): Promise<number> {
+	const [row] = await exec.all<{ total: number }>(
+		sql`SELECT coalesce(sum(actual_hits), 0) AS total FROM boss_encounter_day WHERE encounter_id = ${encounterId}`
+	);
+	return Number(row?.total ?? 0);
+}
+async function hasSettlementWork(exec: BossDb, userId: string, today: string): Promise<boolean> {
+	const rows = await exec.all<{ id: string }>(
+		sql`SELECT e.id FROM boss_encounter e JOIN boss_encounter_day d ON d.encounter_id = e.id WHERE e.user_id = ${userId} AND e.status = 'active' AND d.settled = 0 AND d.day < ${today} LIMIT 1`
+	);
+	return rows.length > 0;
+}
+async function settleActiveBossEncounters(exec: BossDb, userId: string, today: string) {
+	const active = await exec.all<{
+		id: string;
+		weekStart: string;
+		hearts: number;
+		bossHealth: number;
+		bossKey: string;
+		plannedHits: number;
+		storySource: BossStorySource;
+	}>(sql`SELECT id, week_start AS weekStart, hearts, boss_health AS bossHealth, boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource FROM boss_encounter WHERE user_id = ${userId} AND status = 'active' ORDER BY week_start ASC`);
+	const ended: EndedEncounterInfo[] = [];
+	for (const enc of active) {
+		const settledDays = await exec.all<{ plannedHits: number; actualHits: number }>(
+			sql`UPDATE boss_encounter_day SET settled = 1 WHERE encounter_id = ${enc.id} AND settled = 0 AND day < ${today} RETURNING planned_hits AS plannedHits, actual_hits AS actualHits`
+		);
+		const missed = settledDays.reduce((s, d) => s + calculateBossMissedHits(d.plannedHits, d.actualHits), 0);
+		const hearts = Math.max(0, enc.hearts - missed);
+		const sundayPassed = getBossWeekEnd(enc.weekStart) < today;
+		if (hearts > 0 && !(sundayPassed && enc.bossHealth > 0)) {
+			if (hearts !== enc.hearts) {
+				await exec.run(sql`UPDATE boss_encounter SET hearts = ${hearts} WHERE id = ${enc.id} AND status = 'active'`);
+			}
+			continue;
+		}
+		const actualHits = await sumActualHits(exec, enc.id);
+		const rewards = calculateBossRewards('lost', actualHits);
+		const [row] = await exec.all<EndedRow>(
+			sql`UPDATE boss_encounter SET hearts = ${hearts}, status = 'lost', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+		);
+		if (row) ended.push({ ...row, bossHealth: enc.bossHealth, result: 'lost', actualHits, rewards });
+	}
+	return ended;
+}
+async function payBossRewards(exec: BossDb, userId: string, xp: number, gold: number) {
+	if (xp <= 0 && gold <= 0) return null;
+	const [current] = await exec.all<{ id: string; experience: number; gold: number }>(
+		sql`SELECT id, experience, gold FROM creature WHERE user_id = ${userId} LIMIT 1`
+	);
+	if (!current) throw new Error('Creature not found for user');
+	const newExperience = (current.experience || 0) + xp;
+	const [row] =
+		xp > 0
+			? await exec.all<{ gold: number }>(
+					sql`UPDATE creature SET experience = ${newExperience}, level = ${getLevelFromXp(newExperience)}, gold = gold + ${gold} WHERE id = ${current.id} RETURNING gold`
+				)
+			: await exec.all<{ gold: number }>(sql`UPDATE creature SET gold = gold + ${gold} WHERE id = ${current.id} RETURNING gold`);
+	return row?.gold ?? (current.gold || 0) + gold;
+}
+async function settleAndPay(exec: BossDb, userId: string, today: string) {
+	const ended = await settleActiveBossEncounters(exec, userId, today);
+	const xp = ended.reduce((s, item) => s + item.rewards.xp, 0);
+	const gold = ended.reduce((s, item) => s + item.rewards.gold, 0);
+	return { ended, finalGold: await payBossRewards(exec, userId, xp, gold) };
+}
+async function checkCanStart(exec: BossDb, userId: string, weekStart: string, today: string) {
+	const latest = await getLatestEncounter(exec, userId);
+	if (latest && latest.weekStart >= weekStart) {
+		throw new BossError('A boss fight has already been started for this week.', 409, 'ALREADY_STARTED');
+	}
+	const plan = await computeBossPlan(exec, userId, today);
+	if (plan.totalPlannedHits < BOSS_MIN_PLANNED_HITS) {
+		throw new BossError(`You need at least ${BOSS_MIN_PLANNED_HITS} planned hits to start a boss fight. This week has ${plan.totalPlannedHits}.`, 400, 'NOT_ENOUGH_HABITS');
+	}
+	return { latest, plan };
+}
+async function applyBossHit(exec: BossDb, params: { userId: string; today: string; habitId: string }) {
+	const [encounter] = await exec.all<{ id: string; bossKey: string; bossHealth: number }>(
+		sql`SELECT id, boss_key AS bossKey, boss_health AS bossHealth FROM boss_encounter WHERE user_id = ${params.userId} AND status = 'active' ORDER BY week_start DESC LIMIT 1`
+	);
+	if (!encounter) return null;
+	const [day] = await exec.all<{
+		id: string;
+		plannedHabitIds: string;
+		plannedHits: number;
+		actualHits: number;
+		settled: number;
+	}>(sql`SELECT id, planned_habit_ids AS plannedHabitIds, planned_hits AS plannedHits, actual_hits AS actualHits, settled FROM boss_encounter_day WHERE encounter_id = ${encounter.id} AND day = ${params.today} LIMIT 1`);
+	if (!day || day.settled || day.actualHits >= day.plannedHits) return null;
+	if (!parsePlannedHabitIds(day.plannedHabitIds).includes(params.habitId)) return null;
+	const [hero] = await exec
+		.select({ creature, stats: creatureStats })
+		.from(creature)
+		.leftJoin(creatureStats, eq(creatureStats.creatureId, creature.id))
+		.where(eq(creature.userId, params.userId))
+		.limit(1);
+	if (!hero) throw new Error('Creature not found for user');
+	const equipped = await exec.all<{ slot: string; itemId: string }>(
+		sql`SELECT slot, item_id AS itemId FROM creature_equipment WHERE creature_id = ${hero.creature.id} AND equipped = 1`
+	);
+	const baseStats = pickCoreStats(hero.stats ?? DEFAULT_BASE_STATS);
+	const stats = getEffectiveStats(baseStats, hero.creature.race as CreatureRaceType, hero.creature.class as CreatureClassType, getEquipmentBonuses(equipped));
+	const damage = calculateBossDamage(stats, hero.creature.class as CreatureClassType);
+	const [updated] = await exec.all<{ id: string }>(
+		sql`UPDATE boss_encounter_day SET actual_hits = actual_hits + 1 WHERE id = ${day.id} AND settled = 0 AND actual_hits < planned_hits RETURNING id`
+	);
+	if (!updated) return null;
+	const remainingHealth = Math.max(0, encounter.bossHealth - damage);
+	const response: BossCompletionResponse = {
+		bossKey: encounter.bossKey,
+		bossName: bossName(encounter.bossKey),
+		damage,
+		remainingHealth,
+		result: null,
+		rewards: null
+	};
+	if (remainingHealth > 0) {
+		await exec.run(sql`UPDATE boss_encounter SET boss_health = ${remainingHealth} WHERE id = ${encounter.id} AND status = 'active'`);
+		return { response, ended: null };
+	}
+	const [row] = await exec.all<EndedRow>(
+		sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()} WHERE id = ${encounter.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+	);
+	if (!row) throw new Error('Boss encounter changed concurrently');
+	const actualHits = await sumActualHits(exec, encounter.id);
+	const rewards = calculateBossRewards('won', actualHits);
+	response.result = 'won';
+	response.rewards = rewards;
+	return { response, ended: { ...row, bossHealth: 0, result: 'won' as const, actualHits, rewards } };
+}
+export async function resolveBossOnCompletion(
+	exec: BossDb,
+	params: { userId: string; today: string; habitId: string }
+): Promise<BossCompletionOutcome> {
+	const settled = await settleActiveBossEncounters(exec, params.userId, params.today);
+	const hit = await applyBossHit(exec, params);
+	const ended = hit?.ended ? [...settled, hit.ended] : settled;
+	const lastLost = !hit && settled.length > 0 ? settled[settled.length - 1] : null;
+	return {
+		boss: hit?.response ?? (lastLost ? {
+			bossKey: lastLost.bossKey, bossName: bossName(lastLost.bossKey), damage: 0,
+			remainingHealth: lastLost.bossHealth, result: 'lost', rewards: lastLost.rewards
+		} : null),
+		xp: ended.reduce((s, item) => s + item.rewards.xp, 0),
+		gold: ended.reduce((s, item) => s + item.rewards.gold, 0),
+		ended
+	};
+}
+export function captureBossCompletionAnalytics(userId: string, ended: EndedEncounterInfo[], finalGold: number | null) {
+	if (ended.length === 0) return;
+	try {
+		for (const item of ended) {
+			const event = buildBossFightEndedEvent({
+				bossKey: item.bossKey,
+				result: item.result,
+				plannedHits: item.plannedHits,
+				actualHits: item.actualHits,
+				storySource: item.storySource
+			});
+			captureServerEvent(event.event, event.properties, userId);
+		}
+		const gold = ended.reduce((s, item) => s + item.rewards.gold, 0);
+		if (gold > 0) {
+			const event = buildGoldEarnedEvent({ source: 'boss', amount: gold, totalGold: finalGold ?? gold });
+			captureServerEvent(event.event, event.properties, userId);
+		}
+	} catch (error) {
+		logger.warn('Failed to capture boss fight analytics', {
+			error: error instanceof Error ? error.message : String(error)
+		});
+	}
+}
+async function buildEncounterView(exec: BossDb, encounter: EncounterRow, today: string): Promise<BossEncounterView> {
+	const days = await exec.all<{ day: string; actualHits: number; plannedHits: number; settled: number }>(
+		sql`SELECT day, actual_hits AS actualHits, planned_hits AS plannedHits, settled FROM boss_encounter_day WHERE encounter_id = ${encounter.id} ORDER BY day ASC`
+	);
+	const totalActualHits = days.reduce((s, d) => s + d.actualHits, 0);
+	const todayRow = days.find((d) => d.day === today);
+	const def = getBossDefinition(encounter.bossKey) ?? bossCatalog[0];
+	const status = encounter.status as BossStatus;
+	return {
+		id: encounter.id,
+		weekStart: encounter.weekStart,
+		weekEnd: getBossWeekEnd(encounter.weekStart),
+		bossKey: encounter.bossKey,
+		bossName: def.name,
+		bossIcon: def.icon,
+		bossTheme: def.theme,
+		story: { intro: encounter.storyIntro, win: encounter.storyWin, loss: encounter.storyLoss },
+		storySource: encounter.storySource as BossStorySource,
+		totalPlannedHits: encounter.totalPlannedHits,
+		bossHealth: encounter.bossHealth,
+		bossHealthMax: encounter.bossHealthMax,
+		hearts: encounter.hearts,
+		heartsMax: encounter.heartsMax,
+		status,
+		daysLeft: status === 'active' ? days.filter((d) => !d.settled && d.day >= today).length : 0,
+		todayHits: { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 },
+		rewards: status === 'active' ? null : calculateBossRewards(status, totalActualHits)
+	};
+}
+async function buildBossOverviewTx(exec: BossDb, userId: string, today: string): Promise<BossOverview> {
+	const weekStart = getBossWeekStart(today);
+	const weekEnd = getBossWeekEnd(weekStart);
+	const latest = await getLatestEncounter(exec, userId);
+	if (latest?.status === 'active' || (latest && latest.weekStart >= weekStart)) {
+		return {
+			state: latest.status as BossStatus,
+			weekStart,
+			weekEnd,
+			minPlannedHits: BOSS_MIN_PLANNED_HITS,
+			preview: null,
+			encounter: await buildEncounterView(exec, latest, today)
+		};
+	}
+	const plan = await computeBossPlan(exec, userId, today);
+	return {
+		state: plan.totalPlannedHits < BOSS_MIN_PLANNED_HITS ? 'not_enough' : 'not_started',
+		weekStart,
+		weekEnd,
+		minPlannedHits: BOSS_MIN_PLANNED_HITS,
+		preview: { totalPlannedHits: plan.totalPlannedHits },
+		encounter: latest ? await buildEncounterView(exec, latest, today) : null
+	};
+}
+export async function getBossOverview(
+	userId: string,
+	options: { timeZone?: string | null; now?: Date; settle?: boolean } = {}
+): Promise<BossOverview> {
+	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
+	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+	if (options.settle === false || !(await hasSettlementWork(db, userId, today))) {
+		return buildBossOverviewTx(db, userId, today);
+	}
+	const result = await withUserWriteLock(userId, () =>
+		db.transaction(
+			async (tx) => {
+				const settled = (await hasSettlementWork(tx, userId, today))
+					? await settleAndPay(tx, userId, today)
+					: { ended: [], finalGold: null };
+				const overview = await buildBossOverviewTx(tx, userId, today);
+				return { ...settled, overview };
+			},
+			{ behavior: 'immediate' }
+		)
+	);
+	captureBossCompletionAnalytics(userId, result.ended, result.finalGold);
+	return result.overview;
+}
+export async function startBossFight(userId: string, options: BossFightStartOptions = {}): Promise<BossEncounterView> {
+	const timeZone = await resolveUserTimeZone(userId, options.timeZone);
+	const today = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+	const weekStart = getBossWeekStart(today);
+	const inFlight = pendingBossStarts.get(userId);
+	if (inFlight) return await inFlight;
+	const startPromise = (async () => {
+		const { latest } = await checkCanStart(db, userId, weekStart, today);
+		const [hero] = await db.all<{
+			name: string;
+			race: string;
+			class: string;
+			level: number | null;
+		}>(sql`SELECT name, race, class, level FROM creature WHERE user_id = ${userId} LIMIT 1`);
+		const boss = pickBossAvoiding(latest?.bossKey ?? null, options.aiOptions?.random);
+		const story = await generateBossStory(
+			{
+				boss,
+				creature: {
+					name: hero?.name ?? 'Adventurer',
+					race: hero?.race ?? 'human',
+					class: hero?.class ?? 'warrior',
+					level: hero?.level ?? 1
+				}
+			},
+			{ config: options.aiOptions?.config, fetchImpl: options.aiOptions?.fetchImpl }
+		);
+		const txResult = await withUserWriteLock(userId, () =>
+			db.transaction(
+				async (tx) => {
+					const txToday = getDateOnlyInTimeZone(options.now ?? new Date(), timeZone);
+					const txWeekStart = getBossWeekStart(txToday);
+					const settled = await settleAndPay(tx, userId, txToday);
+					const { latest: latestTx, plan } = await checkCanStart(tx, userId, txWeekStart, txToday);
+					if (latestTx?.status === 'active') throw new BossError('Finish your active boss fight first.', 409, 'ACTIVE_EXISTS');
+					if (latestTx?.bossKey === boss.key) {
+						throw new BossError('A new boss could not be chosen. Please try again.', 409, 'BOSS_CHANGED');
+					}
+					const bossHealth = calculateBossHealth(plan.totalPlannedHits);
+					const hearts = calculateBossHearts(plan.totalPlannedHits);
+					const [created] = await tx
+						.insert(bossEncounter)
+						.values({
+							userId, weekStart: txWeekStart, bossKey: boss.key, storyIntro: story.content.intro,
+							storyWin: story.content.win, storyLoss: story.content.loss, storySource: story.source,
+							totalPlannedHits: plan.totalPlannedHits, bossHealth, bossHealthMax: bossHealth,
+							hearts, heartsMax: hearts, status: 'active'
+						})
+						.returning();
+					await tx.insert(bossEncounterDay).values(
+						plan.days.map((day) => ({
+							encounterId: created.id, day: day.day, plannedHabitIds: JSON.stringify(day.habitIds),
+							plannedHits: day.plannedHits, actualHits: 0, settled: false
+						}))
+					);
+					return { ...settled, view: await buildEncounterView(tx, created, txToday) };
+				},
+				{ behavior: 'immediate' }
+			)
+		).catch((error) => {
+			if (isUniqueConstraintError(error)) throw new BossError('A boss fight has already been started for this week.', 409, 'ALREADY_STARTED');
+			throw error;
+		});
+		captureBossCompletionAnalytics(userId, txResult.ended, txResult.finalGold);
+		const event = buildBossFightStartedEvent({
+			bossKey: boss.key,
+			plannedHits: txResult.view.totalPlannedHits,
+			storySource: story.source
+		});
+		captureServerEvent(event.event, event.properties, userId);
+		return txResult.view;
+	})();
+	pendingBossStarts.set(userId, startPromise);
+	try { return await startPromise; } finally {
+		if (pendingBossStarts.get(userId) === startPromise) pendingBossStarts.delete(userId);
+	}
+}

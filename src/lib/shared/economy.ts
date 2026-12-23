@@ -85,7 +85,7 @@ export function getTierSortOrder(tier: EquipmentTier): number {
 
 /** Pure builder for PostHog `gold_earned` event properties (zero PII). */
 export function buildGoldEarnedEvent(params: {
-	source: 'habit' | 'quest' | 'milestone';
+	source: 'habit' | 'quest' | 'milestone' | 'boss';
 	amount: number;
 	totalGold: number;
 	difficulty?: HabitDifficulty;

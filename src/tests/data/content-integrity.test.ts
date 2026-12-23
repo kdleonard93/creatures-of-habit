@@ -3,6 +3,7 @@ import { CreatureClass, CreatureRace, type CreatureClassType, type CreatureStats
 import { raceDefinitions } from '$lib/data/races';
 import { classDefinitions } from '$lib/data/classes';
 import { equipmentDefinitions } from '$lib/data/equipment';
+import { bossCatalog, getBossDefinition, pickBossAvoiding } from '$lib/data/bosses';
 import { raceIcons } from '$lib/assets/raceIcons';
 import { classIcons } from '$lib/assets/classIcons';
 import gameIconsSubset from '$lib/assets/game-icons.json';
@@ -168,6 +169,32 @@ describe('RPG content catalog integrity', () => {
 		}
 	});
 
+	it('defines at least 6 valid weekly bosses with bundled icons and never repeats the previous boss', () => {
+		expect(bossCatalog.length).toBeGreaterThanOrEqual(6);
+		const seenKeys = new Set<string>();
+		const seenNames = new Set<string>();
+		for (const boss of bossCatalog) {
+			expect(boss.key.trim().length).toBeGreaterThan(0);
+			expect(seenKeys.has(boss.key), `duplicate boss key "${boss.key}"`).toBe(false);
+			seenKeys.add(boss.key);
+			expect(boss.name.trim().length).toBeGreaterThan(0);
+			expect(seenNames.has(boss.name), `duplicate boss name "${boss.name}"`).toBe(false);
+			seenNames.add(boss.name);
+			expect(boss.theme.trim().length).toBeGreaterThan(0);
+			expect(boss.intro.trim().length).toBeGreaterThan(0);
+			expect(boss.win.trim().length).toBeGreaterThan(0);
+			expect(boss.loss.trim().length).toBeGreaterThan(0);
+			expect(getBossDefinition(boss.key)).toEqual(boss);
+			expect(getSvg(boss.icon), `missing boss icon "${boss.icon}"`).toContain('<svg');
+		}
+
+		for (const previous of bossCatalog) {
+			for (let roll = 0; roll < 10; roll++) {
+				expect(pickBossAvoiding(previous.key, () => roll / 10).key).not.toBe(previous.key);
+			}
+		}
+	});
+
 	it('bundles all required stat icons and valid SVG data in game-icons.json', () => {
 		for (const slug of STAT_ICON_SLUGS) {
 			expect(getSvg(slug), `missing bundled stat icon "${slug}"`).toContain('<svg');
@@ -175,7 +202,7 @@ describe('RPG content catalog integrity', () => {
 
 		const bundledKeys = Object.keys(gameIconsSubset.icons);
 		expect(bundledKeys.length).toBeGreaterThanOrEqual(
-			STAT_ICON_SLUGS.length + allRaces.length + allClasses.length
+			STAT_ICON_SLUGS.length + allRaces.length + allClasses.length + bossCatalog.length
 		);
 		for (const slug of bundledKeys) {
 			expect(getSvg(slug), `bundled icon "${slug}" failed to render`).toContain('<svg');

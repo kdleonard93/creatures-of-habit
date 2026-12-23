@@ -38,30 +38,11 @@ import { logger } from '$lib/utils/logger';
 import { formatSqliteTimestamp, parseSqliteUtcTimestamp } from '$lib/utils/date';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
 import { captureServerEvent, captureServerException } from '$lib/server/observability';
-
-// Serialize completions per user in-process so simultaneous clicks queue behind
-// the active SQLite write transaction. Database unique constraints still guard
-// across processes.
-const userCompletionLocks = new Map<string, Promise<unknown>>();
-
-async function withUserCompletionLock<T>(userId: string, work: () => Promise<T>): Promise<T> {
-	const prior = userCompletionLocks.get(userId) ?? Promise.resolve();
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	userCompletionLocks.set(userId, gate);
-
-	await prior;
-	try {
-		return await work();
-	} finally {
-		if (userCompletionLocks.get(userId) === gate) {
-			userCompletionLocks.delete(userId);
-		}
-		release();
-	}
-}
+import { withUserWriteLock } from '$lib/server/db/userLock';
+import {
+	captureBossCompletionAnalytics,
+	resolveBossOnCompletion
+} from '$lib/server/services/bossService';
 
 export const POST: RequestHandler = async (event) => {
 	const session = await event.locals.auth();
@@ -79,7 +60,7 @@ export const POST: RequestHandler = async (event) => {
 	try {
 		// Atomic unit of work: read habit, verify schedule/eligibility, insert
 		// completion (unique index on (habit_id, completed_at)), update streak & XP.
-		const result = await withUserCompletionLock(userId, () =>
+		const result = await withUserWriteLock(userId, () =>
 			db.transaction(
 			async (tx) => {
 				const [habitData] = await tx
@@ -281,6 +262,8 @@ export const POST: RequestHandler = async (event) => {
 					}
 				}
 
+				const bossOutcome = await resolveBossOnCompletion(tx, { userId, today, habitId: habitData.id });
+
 				const [currentCreature] = await tx
 					.select()
 					.from(creature)
@@ -291,16 +274,17 @@ export const POST: RequestHandler = async (event) => {
 				}
 
 				const previousLevel = currentCreature.level || 1;
-				const newExperience = rewardLimitReached
-					? currentCreature.experience || 0
-					: (currentCreature.experience || 0) + experienceEarned;
-				const newLevel = rewardLimitReached ? previousLevel : getLevelFromXp(newExperience);
-				const totalGoldEarned = goldEarned + milestoneGold;
+				const habitXp = rewardLimitReached ? 0 : experienceEarned;
+				const totalXpGained = habitXp + bossOutcome.xp;
+				const newExperience = (currentCreature.experience || 0) + totalXpGained;
+				const shouldUpdateExperience = totalXpGained > 0;
+				const newLevel = shouldUpdateExperience ? getLevelFromXp(newExperience) : previousLevel;
+				const totalGoldEarned = goldEarned + milestoneGold + bossOutcome.gold;
 
 				const [updatedCreature] = await tx
 					.update(creature)
 					.set({
-						...(rewardLimitReached ? {} : { experience: newExperience, level: newLevel }),
+						...(shouldUpdateExperience ? { experience: newExperience, level: newLevel } : {}),
 						gold: sql`${creature.gold} + ${totalGoldEarned}`
 					})
 					.where(eq(creature.id, currentCreature.id))
@@ -318,6 +302,7 @@ export const POST: RequestHandler = async (event) => {
 					milestoneGoldEarned: milestoneGold,
 					unlockedMilestones,
 					activeDays: newActiveDays,
+					bossOutcome,
 					newGold,
 					newLevel,
 					previousLevel
@@ -421,6 +406,7 @@ export const POST: RequestHandler = async (event) => {
 				});
 				captureServerEvent(milestoneGoldEvent.event, milestoneGoldEvent.properties, userId);
 			}
+			captureBossCompletionAnalytics(userId, result.bossOutcome.ended, result.newGold);
 		} catch (analyticsError) {
 			logger.warn('Failed to capture habit completion analytics', {
 				habitId,
@@ -437,6 +423,7 @@ export const POST: RequestHandler = async (event) => {
 			milestoneGoldEarned: result.milestoneGoldEarned,
 			unlockedMilestones: result.unlockedMilestones,
 			activeDays: result.activeDays,
+			boss: result.bossOutcome.boss,
 			newGold: result.newGold,
 			newLevel: result.newLevel,
 			previousLevel: result.previousLevel,
