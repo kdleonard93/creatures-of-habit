@@ -27,6 +27,7 @@
 		"db:baseline": "tsx scripts/baseline-drizzle-migrations.ts",
 		"db:reconcile:notification-migration": "tsx scripts/reconcile-notification-migration.ts",
 		"db:backfill:quest-dates": "tsx scripts/backfill-quest-dates.ts",
+		"db:reconcile:active-days": "tsx scripts/reconcile-active-days.ts",
 		"db:backup": "tsx scripts/backup-db.ts",
 		"db:seed:dev-user": "tsx scripts/seed-dev-user.ts",
 		"db:pull": "drizzle-kit pull",

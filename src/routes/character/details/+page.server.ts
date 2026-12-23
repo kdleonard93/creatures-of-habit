@@ -1,7 +1,13 @@
 import { error, isHttpError, redirect } from '@sveltejs/kit';
 import type { PageServerLoad } from './$types';
 import { db } from '$lib/server/db';
-import { creature, creatureStats, creatureEquipment } from '$lib/server/db/schema';
+import {
+	creature,
+	creatureStats,
+	creatureEquipment,
+	user,
+	userMilestone
+} from '$lib/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { captureServerException } from '$lib/server/observability';
 import { logger } from '$lib/utils/logger';
@@ -25,7 +31,7 @@ export const load = (async ({ locals }) => {
 			throw error(404, 'Character not found');
 		}
 
-		const [statsRows, ownedEquipment] = await Promise.all([
+		const [statsRows, ownedEquipment, userRows, unlockedMilestones] = await Promise.all([
 			db
 				.select()
 				.from(creatureStats)
@@ -34,7 +40,16 @@ export const load = (async ({ locals }) => {
 			db
 				.select()
 				.from(creatureEquipment)
-				.where(eq(creatureEquipment.creatureId, userCreature.id))
+				.where(eq(creatureEquipment.creatureId, userCreature.id)),
+			db
+				.select({ activeDays: user.activeDays })
+				.from(user)
+				.where(eq(user.id, session.user.id))
+				.limit(1),
+			db
+				.select()
+				.from(userMilestone)
+				.where(eq(userMilestone.userId, session.user.id))
 		]);
 
 		const equipment = ownedEquipment.filter((row) => row.equipped === 1);
@@ -47,7 +62,9 @@ export const load = (async ({ locals }) => {
 				levelStatPointsSpent: 0
 			},
 			equipment,
-			inventoryCount: ownedEquipment.length
+			inventoryCount: ownedEquipment.length,
+			activeDays: userRows[0]?.activeDays ?? 0,
+			unlockedMilestones
 		};
 	} catch (e) {
 		if (isHttpError(e)) {

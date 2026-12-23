@@ -12,6 +12,18 @@ describe('Database Schema', () => {
         expect(schema.user.passwordHash).toBeDefined();
         expect(schema.user.age).toBeDefined();
         expect(schema.user.createdAt).toBeDefined();
+        expect(schema.user.activeDays).toBeDefined();
+        expect(schema.user.lastActiveDate).toBeDefined();
+        expect(schema.user.rewardDate).toBeDefined();
+        expect(schema.user.rewardedCompletions).toBeDefined();
+    });
+
+    it('has the user_milestone table structure', () => {
+        expect(schema.userMilestone).toBeDefined();
+        expect(schema.userMilestone.id).toBeDefined();
+        expect(schema.userMilestone.userId).toBeDefined();
+        expect(schema.userMilestone.milestoneKey).toBeDefined();
+        expect(schema.userMilestone.unlockedAt).toBeDefined();
     });
 
     it('has the correct habit table structure', () => {

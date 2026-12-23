@@ -2,6 +2,7 @@
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Progress } from '$lib/components/ui/progress';
+	import { DAILY_REWARDED_HABIT_LIMIT } from '$lib/shared/economy';
 	import { 
 		Trophy, 
 		Target, 
@@ -100,7 +101,7 @@
 						Creating Habits
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Build your daily routine by creating habits with customizable difficulties. Each habit you complete earns experience points (XP) to level up your creature. Choose from easy, medium, or hard difficulties based on your commitment level.
+						Build your daily routine by creating habits with customizable difficulties. Completed habits can earn experience points (XP) to level up your creature. Choose from easy, medium, or hard difficulties based on your commitment level.
 					</p>
 				</div>
 				<div class="space-y-2">
@@ -110,6 +111,9 @@
 					</h4>
 					<p class="text-sm text-muted-foreground">
 						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP), plus 5, 10, or 20 Gold. Maintain streaks to boost both: gain +5% per consecutive scheduled occurrence, up to a maximum 50% bonus at 10+ streak steps!
+					</p>
+					<p class="text-sm text-muted-foreground">
+						The first {DAILY_REWARDED_HABIT_LIMIT} completed habits each local day pay XP and Gold. Later completions that day still count for streaks and active days, but pay no habit XP or Gold. Activity milestone Gold is still paid in full.
 					</p>
 					<div class="bg-muted/50 p-3 rounded-lg">
 						<div class="flex justify-between text-sm mb-1">
@@ -147,6 +151,15 @@
 					</h4>
 					<p class="text-sm text-muted-foreground">
 						Earn 1 stat boost point every time you answer at least 3 of the 5 quest questions correctly, and grab a bonus point when your creature passes all five stat checks (max 2 per quest, up to 20 banked). Spend quest and level points together to raise any base stat up to your current level cap (15 + level).
+					</p>
+				</div>
+				<div class="space-y-2">
+					<h4 class="font-semibold flex items-center gap-2">
+						<Award class="h-4 w-4 text-primary" />
+						Activity Milestones
+					</h4>
+					<p class="text-sm text-muted-foreground">
+						Every day you complete at least one habit counts as an active day in your time zone. Reach 3, 7, 14, 30, 60, 100, 180, or 365 active days to unlock a permanent milestone badge and earn 25 to 1,000 Gold. Missing days never takes a milestone away. Track your progress on Character Details.
 					</p>
 				</div>
 				<div class="flex items-center gap-2 bg-primary/10 p-3 rounded-lg">

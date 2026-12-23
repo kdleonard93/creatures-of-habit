@@ -1,5 +1,6 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
+import { DAILY_REWARDED_HABIT_LIMIT, formatGold } from '$lib/shared/economy';
 
 export async function extractApiError(response: Response, fallback: string): Promise<string> {
 	try {
@@ -29,17 +30,31 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 		const result = (await response.json()) as {
 			experienceEarned: number;
 			goldEarned?: number;
+			rewardLimitReached?: boolean;
+			milestoneGoldEarned?: number;
+			unlockedMilestones?: Array<{ name: string; days: number; gold: number }>;
+			newGold?: number;
 			newLevel: number;
 			previousLevel: number;
 		};
 
-		const rewardMessage =
-			typeof result.goldEarned === 'number' && result.goldEarned > 0
+		const rewardMessage = result.rewardLimitReached
+			? `Habit completed! Daily limit of ${DAILY_REWARDED_HABIT_LIMIT} rewarded habits has been reached.`
+			: typeof result.goldEarned === 'number' && result.goldEarned > 0
 				? `Gained ${result.experienceEarned} XP and ${result.goldEarned} Gold!`
 				: `Gained ${result.experienceEarned} XP!`;
 		toast.success(rewardMessage);
 		if (result.newLevel > result.previousLevel) {
 			toast.success(`Level up! Now level ${result.newLevel}`);
+		}
+		if (result.unlockedMilestones && result.unlockedMilestones.length > 0) {
+			const milestoneGold =
+				result.milestoneGoldEarned ??
+				result.unlockedMilestones.reduce((sum, milestone) => sum + milestone.gold, 0);
+			const labels = result.unlockedMilestones
+				.map((milestone) => `${milestone.name} (${milestone.days} active days)`)
+				.join(', ');
+			toast.success(`Milestone unlocked: ${labels}! +${formatGold(milestoneGold)} Gold`);
 		}
 
 		await invalidateAll();

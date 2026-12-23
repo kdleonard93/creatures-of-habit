@@ -5,6 +5,7 @@ import {
 	buildGoldEarnedEvent,
 	calculateHabitGold,
 	calculateQuestGold,
+	DAILY_REWARDED_HABIT_LIMIT,
 	formatGold,
 	isEquipmentEligibleForClass
 } from '$lib/shared/economy';
@@ -30,6 +31,12 @@ describe('shared Gold economy & equipment helpers', () => {
 		it('handles negative or non-finite streak safely', () => {
 			expect(calculateHabitGold('medium', -5)).toBe(10);
 			expect(calculateHabitGold('medium', Number.NaN)).toBe(10);
+		});
+	});
+
+	describe('daily reward limit', () => {
+		it('pays for the first 10 completed habits per user per local day', () => {
+			expect(DAILY_REWARDED_HABIT_LIMIT).toBe(10);
 		});
 	});
 

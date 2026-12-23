@@ -21,6 +21,7 @@
 		EnhancedEquipment
 	} from '$lib/types';
 	import XPBar from '$lib/components/character/XPBar.svelte';
+	import MilestonesCard from '$lib/components/character/MilestonesCard.svelte';
 	import {
 		calculateStatModifier,
 		calculateHealth,
@@ -59,6 +60,13 @@
 	const classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
 
 	const equipmentData = $derived((data.equipment as EquipmentRecord[]) || []);
+
+	const activeDays = $derived(typeof data.activeDays === 'number' ? data.activeDays : 0);
+	const unlockedMilestoneKeys = $derived(
+		(
+			(data.unlockedMilestones as Array<{ milestoneKey: string }> | undefined) ?? []
+		).map((milestone) => milestone.milestoneKey)
+	);
 
 	const characterEquipment = $derived(
 		equipmentData.map((item): EnhancedEquipment => {
@@ -513,4 +521,6 @@
 			</CardContent>
 		</Card>
 	</div>
+
+	<MilestonesCard {activeDays} unlockedKeys={unlockedMilestoneKeys} />
 </div>

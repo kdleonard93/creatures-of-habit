@@ -12,7 +12,15 @@ import { parseSqliteUtcTimestamp } from '../src/lib/utils/date';
  */
 
 const EXPECTED: Record<string, string[]> = {
-	user: ['is_admin', 'timezone'],
+	user: [
+		'is_admin',
+		'timezone',
+		'active_days',
+		'last_active_date',
+		'reward_date',
+		'rewarded_completions'
+	],
+	user_milestone: ['id', 'user_id', 'milestone_key', 'unlocked_at'],
 	creature: ['gold'],
 	creature_stats: ['level_stat_points_spent'],
 	creature_equipment: ['acquired_at'],
@@ -54,7 +62,8 @@ const REQUIRED_INDEXES = [
 	'unique_creature_equipment_item',
 	'unique_habit_category_user_name',
 	'unique_habit_streak_habit',
-	'unique_quest_question_number'
+	'unique_quest_question_number',
+	'unique_user_milestone_key'
 ];
 
 const REDUNDANT_INDEXES = [
@@ -93,6 +102,10 @@ const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
 		label: 'duplicate quest_questions(quest_instance_id, question_number) rows',
 		sql: 'SELECT quest_instance_id, question_number, count() AS c FROM quest_questions GROUP BY quest_instance_id, question_number HAVING c > 1 LIMIT 5'
+	},
+	{
+		label: 'duplicate user_milestone(user_id, milestone_key) rows',
+		sql: 'SELECT user_id, milestone_key, count() AS c FROM user_milestone GROUP BY user_id, milestone_key HAVING c > 1 LIMIT 5'
 	}
 ];
 
