@@ -270,7 +270,9 @@ describe('class boss skills', () => {
 			todayHits: { actual: 0, planned: 0 },
 			currentDamage: 100
 		});
-		expect(ready.description).toContain('Restore 3% of planned hits as health.');
+		expect(ready.description).toContain(
+			'Restore 3% of planned hits as whole misses (rounded up), converted to health.'
+		);
 		expect(ready).toMatchObject({
 			key: 'finishing_blow',
 			name: 'Finishing Blow',
@@ -337,8 +339,10 @@ describe('class boss skills', () => {
 			currentDamage: 100
 		});
 		expect(legacy.effectText).toBe('Restore 1 miss. Strike for 60 damage.');
-		expect(legacy.description).toContain('Restore 3% of planned hits as misses.');
-		expect(legacy.description).not.toContain('as health');
+		expect(legacy.description).toContain(
+			'Restore 3% of planned hits as whole misses (rounded up).'
+		);
+		expect(legacy.description).not.toContain('converted to health');
 	});
 
 	it('builds a privacy-safe boss_skill_used analytics payload', () => {

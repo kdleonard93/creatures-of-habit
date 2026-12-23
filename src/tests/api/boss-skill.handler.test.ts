@@ -705,7 +705,8 @@ describe('boss skill handler (real endpoint + migrated DB)', () => {
 		});
 		expect(overview.encounter?.skill?.effectText).toMatch(/miss/i);
 		expect(overview.encounter?.skill?.effectText).not.toMatch(/health/i);
-		expect(overview.encounter?.skill?.description).toContain('as misses');
+		expect(overview.encounter?.skill?.description).toContain('as whole misses (rounded up)');
+		expect(overview.encounter?.skill?.description).not.toContain('converted to health');
 
 		const response = await useSkill(userRecord, { today: '2026-01-11', uses: 0 });
 		expect(response.status).toBe(200);

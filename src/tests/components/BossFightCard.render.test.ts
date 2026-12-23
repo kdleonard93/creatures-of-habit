@@ -140,7 +140,9 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
 		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent(/miss/i);
 		expect(screen.getByTestId('boss-skill-effect')).not.toHaveTextContent(/health/i);
-		expect(screen.getByText(/Restore 3% of planned hits as misses/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Restore 3% of planned hits as whole misses \(rounded up\)\./)
+		).toBeInTheDocument();
 	});
 
 	it('shows the real skill, charge progress, uses left, and a keyboard-focusable use button', async () => {
@@ -157,7 +159,9 @@ describe('BossFightCard (rendered)', () => {
 		});
 
 		expect(screen.getByText('Finishing Blow')).toBeInTheDocument();
-		expect(screen.getByText(/Restore 3% of planned hits as health/)).toBeInTheDocument();
+		expect(
+			screen.getByText(/Restore 3% of planned hits as whole misses \(rounded up\), converted to health/)
+		).toBeInTheDocument();
 		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent('Restore 6 health. Strike for 15 damage.');
 		expect(screen.getByTestId('boss-skill-charge')).toHaveTextContent('Charge: 0 / 2 hits');
 		expect(screen.getByText('Uses left: 2 / 2')).toBeInTheDocument();

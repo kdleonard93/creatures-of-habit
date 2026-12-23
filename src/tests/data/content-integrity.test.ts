@@ -159,7 +159,9 @@ describe('RPG content catalog integrity', () => {
 			const missesDescription = describeClassSkill(skill, { useMisses: true });
 			expect(description.trim().length).toBeGreaterThan(0);
 			expect(description).toContain(`${skill.restorePercent}%`);
-			expect(missesDescription).toContain('as misses');
+			expect(description).toContain('as whole misses (rounded up), converted to health');
+			expect(missesDescription).toContain('as whole misses (rounded up)');
+			expect(missesDescription).not.toContain('converted to health');
 			if (skill.strikePercent !== null) expect(description).toContain(`${skill.strikePercent}%`);
 			if (skill.bonus?.restorePercent !== undefined) {
 				expect(description).toContain(`${skill.bonus.restorePercent}%`);

@@ -153,12 +153,15 @@ export function describeClassSkill(
 	skill: ClassSkillDefinition,
 	options: { useMisses?: boolean } = {}
 ): string {
-	const unit = options.useMisses ? 'misses' : 'health';
-	const restore = (percent: number) => `Restore ${percent}% of planned hits as ${unit}`;
+	const conversion = options.useMisses ? '' : ', converted to health';
+	const restore = (percent: number, capitalize = true) => {
+		const text = `restore ${percent}% of planned hits as whole misses (rounded up)${conversion}`;
+		return capitalize ? `${text[0].toUpperCase()}${text.slice(1)}` : text;
+	};
 	const strike = (percent: number) => `Strike for ${percent}% of the fight's planned-hit damage`;
 	if (skill.bonus?.restorePercent !== undefined && skill.bonus.strikePercent !== undefined) {
 		const condition = describeCondition(skill.bonus.condition).replace(/^when /, '');
-		return `${restore(skill.restorePercent)} and ${strike(skill.strikePercent ?? 0).replace(/^Strike/, 'strike')}. If ${condition}, restore ${skill.bonus.restorePercent}% of planned hits as ${unit} and strike for ${skill.bonus.strikePercent}% of the fight's planned-hit damage instead.`;
+		return `${restore(skill.restorePercent)} and ${strike(skill.strikePercent ?? 0).replace(/^Strike/, 'strike')}. If ${condition}, ${restore(skill.bonus.restorePercent, false)} and strike for ${skill.bonus.strikePercent}% of the fight's planned-hit damage instead.`;
 	}
 	const parts = [`${restore(skill.restorePercent)}.`];
 	const bonus = skill.bonus;
