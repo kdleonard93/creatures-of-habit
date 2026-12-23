@@ -30,6 +30,9 @@ export const QUEST_PERFECT_STATS_BONUS_GOLD = 15;
 export const MAX_STREAK_GOLD_MULTIPLIER = 1.5;
 export const STREAK_GOLD_STEP = 0.05;
 
+/** First N habit completions per user per local day pay XP and Gold. */
+export const DAILY_REWARDED_HABIT_LIMIT = 10;
+
 /**
  * Gold awarded for completing a scheduled habit occurrence.
  * Uses the same capped streak bonus curve as XP (+5% per prior streak step, up to +50%).

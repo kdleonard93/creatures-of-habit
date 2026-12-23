@@ -2,6 +2,7 @@
 	import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '$lib/components/ui/card';
 	import { Button } from '$lib/components/ui/button';
 	import { Progress } from '$lib/components/ui/progress';
+	import { DAILY_REWARDED_HABIT_LIMIT } from '$lib/shared/economy';
 	import { 
 		Trophy, 
 		Target, 
@@ -100,7 +101,7 @@
 						Creating Habits
 					</h4>
 					<p class="text-sm text-muted-foreground">
-						Build your daily routine by creating habits with customizable difficulties. Each habit you complete earns experience points (XP) to level up your creature. Choose from easy, medium, or hard difficulties based on your commitment level.
+						Build your daily routine by creating habits with customizable difficulties. Completed habits can earn experience points (XP) to level up your creature. Choose from easy, medium, or hard difficulties based on your commitment level.
 					</p>
 				</div>
 				<div class="space-y-2">
@@ -110,6 +111,9 @@
 					</h4>
 					<p class="text-sm text-muted-foreground">
 						Complete habits to earn XP based on difficulty: Easy (10 XP), Medium (20 XP), or Hard (40 XP), plus 5, 10, or 20 Gold. Maintain streaks to boost both: gain +5% per consecutive scheduled occurrence, up to a maximum 50% bonus at 10+ streak steps!
+					</p>
+					<p class="text-sm text-muted-foreground">
+						The first {DAILY_REWARDED_HABIT_LIMIT} completed habits each local day pay XP and Gold. Later completions that day still count for streaks and active days, but pay no habit XP or Gold. Activity milestone Gold is still paid in full.
 					</p>
 					<div class="bg-muted/50 p-3 rounded-lg">
 						<div class="flex justify-between text-sm mb-1">

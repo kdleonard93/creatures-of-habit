@@ -186,15 +186,23 @@ export const POST: RequestHandler = async (event) => {
 				}
 			}
 
-			// Shift the active-day marker too so milestones can be triggered by hand.
+			// Shift the active-day and reward markers too so milestones and the daily reward
+			// limit can be triggered by hand.
 			const [userRow] = await tx
-				.select({ lastActiveDate: user.lastActiveDate })
+				.select({ lastActiveDate: user.lastActiveDate, rewardDate: user.rewardDate })
 				.from(user)
 				.where(eq(user.id, guard.user.id));
-			if (habitsUpdated > 0 && userRow?.lastActiveDate) {
+			if (habitsUpdated > 0 && userRow && (userRow.lastActiveDate || userRow.rewardDate)) {
 				await tx
 					.update(user)
-					.set({ lastActiveDate: addDays(userRow.lastActiveDate.slice(0, 10), -days) })
+					.set({
+						...(userRow.lastActiveDate
+							? { lastActiveDate: addDays(userRow.lastActiveDate.slice(0, 10), -days) }
+							: {}),
+						...(userRow.rewardDate
+							? { rewardDate: addDays(userRow.rewardDate.slice(0, 10), -days) }
+							: {})
+					})
 					.where(eq(user.id, guard.user.id));
 			}
 

@@ -14,7 +14,12 @@ import {
 } from '$lib/server/db/schema';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { calculateHabitXp, getLevelFromXp } from '$lib/shared/xp/calculations';
-import { buildGoldEarnedEvent, calculateHabitGold, formatGold } from '$lib/shared/economy';
+import {
+	buildGoldEarnedEvent,
+	calculateHabitGold,
+	DAILY_REWARDED_HABIT_LIMIT,
+	formatGold
+} from '$lib/shared/economy';
 import {
 	buildMilestoneUnlockedEvent,
 	getNewMilestonesForActiveDays
@@ -133,13 +138,37 @@ export const POST: RequestHandler = async (event) => {
 					}
 				});
 
+				const [progress] = await tx
+					.select({
+						activeDays: user.activeDays,
+						lastActiveDate: user.lastActiveDate,
+						rewardDate: user.rewardDate,
+						rewardedCompletions: user.rewardedCompletions
+					})
+					.from(user)
+					.where(eq(user.id, userId));
+
+				if (!progress) {
+					throw new Error('User not found');
+				}
+
+				// A later local day resets the daily reward counter; same or earlier days
+				// (after traveling west) keep the saved date and keep counting.
+				const rewardDayResets = !progress.rewardDate || today > progress.rewardDate.slice(0, 10);
+				const priorRewardedCompletions = rewardDayResets ? 0 : progress.rewardedCompletions;
+				const rewardLimitReached = priorRewardedCompletions >= DAILY_REWARDED_HABIT_LIMIT;
+
 				// Only award a streak bonus when the streak actually continues; a broken
 				// streak resets to 1, so the prior streak for XP and Gold is 0. Completing an
 				// earlier day after traveling west keeps the streak but earns no bonus.
 				const isEarlierDay = lastCompletedDate !== null && lastCompletedDate > today;
 				const effectivePriorStreak = isEarlierDay ? 0 : nextStreak.currentStreak - 1;
-				const experienceEarned = calculateHabitXp(habitData.difficulty, effectivePriorStreak);
-				const goldEarned = calculateHabitGold(habitData.difficulty, effectivePriorStreak);
+				const experienceEarned = rewardLimitReached
+					? 0
+					: calculateHabitXp(habitData.difficulty, effectivePriorStreak);
+				const goldEarned = rewardLimitReached
+					? 0
+					: calculateHabitGold(habitData.difficulty, effectivePriorStreak);
 
 				const [completion] = await tx
 					.insert(habitCompletion)
@@ -156,6 +185,14 @@ export const POST: RequestHandler = async (event) => {
 				if (!completion) {
 					throw new HabitServiceError('Habit already completed today', 'ALREADY_COMPLETED', 400);
 				}
+
+				await tx
+					.update(user)
+					.set({
+						rewardDate: rewardDayResets ? today : progress.rewardDate,
+						rewardedCompletions: priorRewardedCompletions + 1
+					})
+					.where(eq(user.id, userId));
 
 				if (existingStreak) {
 					await tx
@@ -176,18 +213,6 @@ export const POST: RequestHandler = async (event) => {
 						longestStreak: nextStreak.longestStreak,
 						lastCompletedAt: today
 					});
-				}
-
-				const [progress] = await tx
-					.select({
-						activeDays: user.activeDays,
-						lastActiveDate: user.lastActiveDate
-					})
-					.from(user)
-					.where(eq(user.id, userId));
-
-				if (!progress) {
-					throw new Error('User not found');
 				}
 
 				// A later local day counts once; same or earlier days (after traveling west) do not.
@@ -266,15 +291,16 @@ export const POST: RequestHandler = async (event) => {
 				}
 
 				const previousLevel = currentCreature.level || 1;
-				const newExperience = (currentCreature.experience || 0) + experienceEarned;
-				const newLevel = getLevelFromXp(newExperience);
+				const newExperience = rewardLimitReached
+					? currentCreature.experience || 0
+					: (currentCreature.experience || 0) + experienceEarned;
+				const newLevel = rewardLimitReached ? previousLevel : getLevelFromXp(newExperience);
 				const totalGoldEarned = goldEarned + milestoneGold;
 
 				const [updatedCreature] = await tx
 					.update(creature)
 					.set({
-						experience: newExperience,
-						level: newLevel,
+						...(rewardLimitReached ? {} : { experience: newExperience, level: newLevel }),
 						gold: sql`${creature.gold} + ${totalGoldEarned}`
 					})
 					.where(eq(creature.id, currentCreature.id))
@@ -288,6 +314,7 @@ export const POST: RequestHandler = async (event) => {
 					completion,
 					experienceEarned,
 					goldEarned,
+					rewardLimitReached,
 					milestoneGoldEarned: milestoneGold,
 					unlockedMilestones,
 					activeDays: newActiveDays,
@@ -361,6 +388,7 @@ export const POST: RequestHandler = async (event) => {
 					difficulty: result.habitDifficulty,
 					experience_earned: result.experienceEarned,
 					gold_earned: result.goldEarned,
+					reward_limited: result.rewardLimitReached,
 					new_level: result.newLevel,
 					leveled_up: result.newLevel > result.previousLevel,
 					nudged_within_24h: nudgedWithin24h,
@@ -370,14 +398,16 @@ export const POST: RequestHandler = async (event) => {
 				},
 				userId
 			);
-			const goldEvent = buildGoldEarnedEvent({
-				source: 'habit',
-				amount: result.goldEarned,
-				totalGold: result.newGold,
-				difficulty: result.habitDifficulty,
-				habitId
-			});
-			captureServerEvent(goldEvent.event, goldEvent.properties, userId);
+			if (result.goldEarned > 0) {
+				const goldEvent = buildGoldEarnedEvent({
+					source: 'habit',
+					amount: result.goldEarned,
+					totalGold: result.newGold,
+					difficulty: result.habitDifficulty,
+					habitId
+				});
+				captureServerEvent(goldEvent.event, goldEvent.properties, userId);
+			}
 
 			for (const milestone of result.unlockedMilestones) {
 				const milestoneEvent = buildMilestoneUnlockedEvent(milestone);
@@ -403,6 +433,7 @@ export const POST: RequestHandler = async (event) => {
 			completion: result.completion,
 			experienceEarned: result.experienceEarned,
 			goldEarned: result.goldEarned,
+			rewardLimitReached: result.rewardLimitReached,
 			milestoneGoldEarned: result.milestoneGoldEarned,
 			unlockedMilestones: result.unlockedMilestones,
 			activeDays: result.activeDays,

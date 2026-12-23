@@ -1,6 +1,6 @@
 import { invalidateAll } from '$app/navigation';
 import { toast } from 'svelte-sonner';
-import { formatGold } from '$lib/shared/economy';
+import { DAILY_REWARDED_HABIT_LIMIT, formatGold } from '$lib/shared/economy';
 
 export async function extractApiError(response: Response, fallback: string): Promise<string> {
 	try {
@@ -30,6 +30,7 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 		const result = (await response.json()) as {
 			experienceEarned: number;
 			goldEarned?: number;
+			rewardLimitReached?: boolean;
 			milestoneGoldEarned?: number;
 			unlockedMilestones?: Array<{ name: string; days: number; gold: number }>;
 			newGold?: number;
@@ -37,8 +38,9 @@ export async function completeHabitAction(habitId: string): Promise<boolean> {
 			previousLevel: number;
 		};
 
-		const rewardMessage =
-			typeof result.goldEarned === 'number' && result.goldEarned > 0
+		const rewardMessage = result.rewardLimitReached
+			? `Habit completed! Daily limit of ${DAILY_REWARDED_HABIT_LIMIT} rewarded habits has been reached.`
+			: typeof result.goldEarned === 'number' && result.goldEarned > 0
 				? `Gained ${result.experienceEarned} XP and ${result.goldEarned} Gold!`
 				: `Gained ${result.experienceEarned} XP!`;
 		toast.success(rewardMessage);

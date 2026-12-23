@@ -12,7 +12,14 @@ import { parseSqliteUtcTimestamp } from '../src/lib/utils/date';
  */
 
 const EXPECTED: Record<string, string[]> = {
-	user: ['is_admin', 'timezone', 'active_days', 'last_active_date'],
+	user: [
+		'is_admin',
+		'timezone',
+		'active_days',
+		'last_active_date',
+		'reward_date',
+		'rewarded_completions'
+	],
 	user_milestone: ['id', 'user_id', 'milestone_key', 'unlocked_at'],
 	creature: ['gold'],
 	creature_stats: ['level_stat_points_spent'],
