@@ -195,6 +195,18 @@ describe('bossService AI story generation', () => {
 		expect(requestBody).not.toMatch(/kyle/i);
 	});
 
+	it('also hides punctuation-only usernames from the prompt', async () => {
+		const { user } = await seedPlayer({ username: '---', name: '---' });
+		const fetchSpy = vi.fn().mockResolvedValue(aiEnvelope());
+		await startBossFight(user.id, {
+			now: NOW,
+			aiOptions: { config: { apiKey: 'sk-test' }, fetchImpl: fetchSpy as unknown as typeof fetch }
+		});
+		const requestBody = String((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body);
+		expect(requestBody).toContain('Creature name: Adventurer');
+		expect(requestBody).not.toContain('Creature name: ---');
+	});
+
 	it('uses the catalog fallback when no AI key is configured', async () => {
 		const { user } = await seedPlayer();
 		const encounter = await startBossFight(user.id, {

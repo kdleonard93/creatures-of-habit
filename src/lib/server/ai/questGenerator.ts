@@ -211,8 +211,11 @@ export function sanitizeCreatureName(name: string | null | undefined): string {
 
 /** Matches a username in any case, with any spacing or punctuation between its characters. */
 function usernamePattern(username: string | null | undefined): string | null {
-	const characters = (username ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-	return characters ? characters.split('').join('[^a-z0-9]*') : null;
+	const raw = username ?? '';
+	if (!raw) return null;
+	const characters = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
+	if (characters) return characters.split('').join('[^a-z0-9]*');
+	return raw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** Never send a creature name that contains the player's username. */

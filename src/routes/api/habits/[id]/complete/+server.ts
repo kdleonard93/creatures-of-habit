@@ -40,6 +40,7 @@ import { captureServerEvent, captureServerException } from '$lib/server/observab
 import { withUserWriteLock } from '$lib/server/db/userLock';
 import {
 	captureBossCompletionAnalytics,
+	reconcileAndSettleBossEncounters,
 	resolveBossOnCompletion
 } from '$lib/server/services/bossService';
 import { getUserToday } from '$lib/server/services/userDay';
@@ -62,6 +63,7 @@ export const POST: RequestHandler = async (event) => {
 			db.transaction(
 			async (tx) => {
 				const today = await getUserToday(tx, userId);
+				const settled = await reconcileAndSettleBossEncounters(tx, userId, today);
 				const [habitData] = await tx
 					.select()
 					.from(habit)
@@ -261,7 +263,7 @@ export const POST: RequestHandler = async (event) => {
 					}
 				}
 
-				const bossOutcome = await resolveBossOnCompletion(tx, { userId, today, habitId: habitData.id });
+				const bossOutcome = await resolveBossOnCompletion(tx, { userId, today, habitId: habitData.id, settled });
 
 				const [currentCreature] = await tx
 					.select()

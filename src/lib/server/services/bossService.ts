@@ -72,6 +72,8 @@ export interface BossCompletionOutcome {
 }
 export interface BossFightStartOptions {
 	now?: Date;
+	expectedToday?: string;
+	expectedWeekStart?: string;
 	aiOptions?: {
 		config?: Partial<AiClientConfig>;
 		fetchImpl?: typeof fetch;
@@ -84,6 +86,18 @@ interface BossPlanDay {
 	plannedHits: number;
 }
 const pendingBossStarts = new Map<string, Promise<BossEncounterView>>();
+function assertExpectedCalendar(
+	expected: { expectedToday?: string; expectedWeekStart?: string },
+	today: string,
+	weekStart: string
+) {
+	if (
+		(expected.expectedToday && expected.expectedToday !== today) ||
+		(expected.expectedWeekStart && expected.expectedWeekStart !== weekStart)
+	) {
+		throw new BossError('The date or time zone changed. Reload to continue.', 409, 'CALENDAR_CHANGED');
+	}
+}
 function bossName(key: string): string {
 	return getBossDefinition(key)?.name ?? key;
 }
@@ -147,7 +161,14 @@ async function hasSettlementWork(exec: BossDb, userId: string, today: string): P
 	);
 	return rows.length > 0;
 }
-async function settleActiveBossEncounters(exec: BossDb, userId: string, today: string) {
+async function hasReconciliationWork(exec: BossDb, userId: string, today: string): Promise<boolean> {
+	const rows = await exec.all<{ id: string }>(
+		sql`SELECT d.id FROM boss_encounter_day d JOIN boss_encounter e ON e.id = d.encounter_id WHERE e.user_id = ${userId} AND e.status = 'active' AND d.settled = 0 AND d.day <= ${today} AND d.actual_hits < d.planned_hits AND d.actual_hits < (SELECT count(DISTINCT c.habit_id) FROM habit_completion c WHERE c.user_id = ${userId} AND substr(c.completed_at, 1, 10) = d.day AND instr(d.planned_habit_ids, '"' || c.habit_id || '"') > 0) LIMIT 1`
+	);
+	return rows.length > 0;
+}
+/** Credits accepted completions and settles past days in calendar order, so an earlier miss can still end the fight before a later hit. */
+export async function reconcileAndSettleBossEncounters(exec: BossDb, userId: string, today: string): Promise<EndedEncounterInfo[]> {
 	const active = await exec.all<{
 		id: string;
 		weekStart: string;
@@ -158,25 +179,72 @@ async function settleActiveBossEncounters(exec: BossDb, userId: string, today: s
 		storySource: BossStorySource;
 	}>(sql`SELECT id, week_start AS weekStart, hearts, boss_health AS bossHealth, boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource FROM boss_encounter WHERE user_id = ${userId} AND status = 'active' ORDER BY week_start ASC`);
 	const ended: EndedEncounterInfo[] = [];
+	let damage: number | null | undefined;
 	for (const enc of active) {
-		const settledDays = await exec.all<{ plannedHits: number; actualHits: number }>(
-			sql`UPDATE boss_encounter_day SET settled = 1 WHERE encounter_id = ${enc.id} AND settled = 0 AND day < ${today} RETURNING planned_hits AS plannedHits, actual_hits AS actualHits`
-		);
-		const missed = settledDays.reduce((s, d) => s + calculateBossMissedHits(d.plannedHits, d.actualHits), 0);
-		const hearts = Math.max(0, enc.hearts - missed);
-		const sundayPassed = getBossWeekEnd(enc.weekStart) < today;
-		if (hearts > 0 && !(sundayPassed && enc.bossHealth > 0)) {
+		let bossHealth = enc.bossHealth;
+		let hearts = enc.hearts;
+		let finished = false;
+		const days = await exec.all<{
+			id: string;
+			day: string;
+			plannedHabitIds: string;
+			plannedHits: number;
+			actualHits: number;
+		}>(sql`SELECT id, day, planned_habit_ids AS plannedHabitIds, planned_hits AS plannedHits, actual_hits AS actualHits FROM boss_encounter_day WHERE encounter_id = ${enc.id} AND settled = 0 AND day <= ${today} ORDER BY day ASC`);
+		for (const day of days) {
+			if (day.actualHits < day.plannedHits) {
+				const completed = await exec.all<{ habitId: string }>(
+					sql`SELECT DISTINCT habit_id AS habitId FROM habit_completion WHERE user_id = ${userId} AND substr(completed_at, 1, 10) = ${day.day}`
+				);
+				const done = new Set(completed.map((row) => row.habitId));
+				const target = Math.min(day.plannedHits, parsePlannedHabitIds(day.plannedHabitIds).filter((id) => done.has(id)).length);
+				for (let hits = day.actualHits; hits < target; hits++) {
+					if (damage === undefined) {
+						const hero = await loadHero(exec, userId);
+						damage = hero ? calculateBossDamage(hero.stats, hero.classType) : null;
+					}
+					if (damage === null) break;
+					const [hit] = await exec.all<{ id: string }>(
+						sql`UPDATE boss_encounter_day SET actual_hits = actual_hits + 1 WHERE id = ${day.id} AND settled = 0 AND actual_hits < planned_hits RETURNING id`
+					);
+					if (!hit) break;
+					bossHealth = Math.max(0, bossHealth - damage);
+					if (bossHealth > 0) {
+						await exec.run(sql`UPDATE boss_encounter SET boss_health = ${bossHealth} WHERE id = ${enc.id} AND status = 'active'`);
+						continue;
+					}
+					const [row] = await exec.all<EndedRow>(
+						sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+					);
+					if (row) {
+						const actualHits = await sumActualHits(exec, enc.id);
+						const rewards = calculateBossRewards('won', actualHits);
+						ended.push({ ...row, bossHealth: 0, result: 'won', actualHits, rewards });
+					}
+					finished = true;
+					break;
+				}
+			}
+			if (finished) break;
+			if (day.day >= today) continue;
+			const [settled] = await exec.all<{ plannedHits: number; actualHits: number }>(
+				sql`UPDATE boss_encounter_day SET settled = 1 WHERE id = ${day.id} AND settled = 0 RETURNING planned_hits AS plannedHits, actual_hits AS actualHits`
+			);
+			if (settled) hearts = Math.max(0, hearts - calculateBossMissedHits(settled.plannedHits, settled.actualHits));
+			if (hearts <= 0 || (getBossWeekEnd(enc.weekStart) < today && bossHealth > 0)) {
+				const actualHits = await sumActualHits(exec, enc.id);
+				const rewards = calculateBossRewards('lost', actualHits);
+				const [row] = await exec.all<EndedRow>(
+					sql`UPDATE boss_encounter SET hearts = ${hearts}, status = 'lost', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+				);
+				if (row) ended.push({ ...row, bossHealth, result: 'lost', actualHits, rewards });
+				finished = true;
+				break;
+			}
 			if (hearts !== enc.hearts) {
 				await exec.run(sql`UPDATE boss_encounter SET hearts = ${hearts} WHERE id = ${enc.id} AND status = 'active'`);
 			}
-			continue;
 		}
-		const actualHits = await sumActualHits(exec, enc.id);
-		const rewards = calculateBossRewards('lost', actualHits);
-		const [row] = await exec.all<EndedRow>(
-			sql`UPDATE boss_encounter SET hearts = ${hearts}, status = 'lost', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
-		);
-		if (row) ended.push({ ...row, bossHealth: enc.bossHealth, result: 'lost', actualHits, rewards });
 	}
 	return ended;
 }
@@ -196,7 +264,7 @@ async function payBossRewards(exec: BossDb, userId: string, xp: number, gold: nu
 	return row?.gold ?? (current.gold || 0) + gold;
 }
 async function settleAndPay(exec: BossDb, userId: string, today: string) {
-	const ended = await settleActiveBossEncounters(exec, userId, today);
+	const ended = await reconcileAndSettleBossEncounters(exec, userId, today);
 	const xp = ended.reduce((s, item) => s + item.rewards.xp, 0);
 	const gold = ended.reduce((s, item) => s + item.rewards.gold, 0);
 	return { ended, finalGold: await payBossRewards(exec, userId, xp, gold) };
@@ -274,16 +342,15 @@ async function applyBossHit(exec: BossDb, params: { userId: string; today: strin
 }
 export async function resolveBossOnCompletion(
 	exec: BossDb,
-	params: { userId: string; today: string; habitId: string }
+	params: { userId: string; today: string; habitId: string; settled?: EndedEncounterInfo[] }
 ): Promise<BossCompletionOutcome> {
-	const settled = await settleActiveBossEncounters(exec, params.userId, params.today);
 	const hit = await applyBossHit(exec, params);
-	const ended = hit?.ended ? [...settled, hit.ended] : settled;
-	const lastLost = !hit && settled.length > 0 ? settled[settled.length - 1] : null;
+	const ended = [...(params.settled ?? []), ...(hit?.ended ? [hit.ended] : [])];
+	const lastEnded = !hit && ended.length > 0 ? ended[ended.length - 1] : null;
 	return {
-		boss: hit?.response ?? (lastLost ? {
-			bossKey: lastLost.bossKey, bossName: bossName(lastLost.bossKey), damage: 0,
-			remainingHealth: lastLost.bossHealth, result: 'lost', rewards: lastLost.rewards
+		boss: hit?.response ?? (lastEnded ? {
+			bossKey: lastEnded.bossKey, bossName: bossName(lastEnded.bossKey), damage: 0,
+			remainingHealth: lastEnded.bossHealth, result: lastEnded.result, rewards: lastEnded.rewards
 		} : null),
 		xp: ended.reduce((s, item) => s + item.rewards.xp, 0),
 		gold: ended.reduce((s, item) => s + item.rewards.gold, 0),
@@ -371,17 +438,25 @@ async function buildBossOverviewTx(exec: BossDb, userId: string, today: string):
 }
 export async function getBossOverview(
 	userId: string,
-	options: { now?: Date; settle?: boolean } = {}
+	options: { now?: Date; settle?: boolean; expectedToday?: string } = {}
 ): Promise<BossOverview> {
 	const today = await getUserToday(db, userId, options.now);
-	if (options.settle === false || !(await hasSettlementWork(db, userId, today))) {
+	assertExpectedCalendar(options, today, getBossWeekStart(today));
+	if (
+		options.settle === false ||
+		(!(await hasSettlementWork(db, userId, today)) && !(await hasReconciliationWork(db, userId, today)))
+	) {
 		return buildBossOverviewTx(db, userId, today);
 	}
 	const result = await withUserWriteLock(userId, () =>
 		db.transaction(
 			async (tx) => {
 				const txToday = await getUserToday(tx, userId, options.now);
-				const settled = (await hasSettlementWork(tx, userId, txToday))
+				assertExpectedCalendar(options, txToday, getBossWeekStart(txToday));
+				const needsWork =
+					(await hasSettlementWork(tx, userId, txToday)) ||
+					(await hasReconciliationWork(tx, userId, txToday));
+				const settled = needsWork
 					? await settleAndPay(tx, userId, txToday)
 					: { ended: [], finalGold: null };
 				const overview = await buildBossOverviewTx(tx, userId, txToday);
@@ -396,6 +471,7 @@ export async function getBossOverview(
 export async function startBossFight(userId: string, options: BossFightStartOptions = {}): Promise<BossEncounterView> {
 	const today = await getUserToday(db, userId, options.now);
 	const weekStart = getBossWeekStart(today);
+	assertExpectedCalendar(options, today, weekStart);
 	const inFlight = pendingBossStarts.get(userId);
 	if (inFlight) return await inFlight;
 	const startPromise = (async () => {
@@ -425,6 +501,7 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 				async (tx) => {
 					const txToday = await getUserToday(tx, userId, options.now);
 					const txWeekStart = getBossWeekStart(txToday);
+					assertExpectedCalendar(options, txToday, txWeekStart);
 					const settled = await settleAndPay(tx, userId, txToday);
 					const { latest: latestTx, plan } = await checkCanStart(tx, userId, txWeekStart, txToday);
 					if (latestTx?.status === 'active') throw new BossError('Finish your active boss fight first.', 409, 'ACTIVE_EXISTS');

@@ -35,6 +35,13 @@ export class TaskScheduler {
 		intervalMs: number,
 		options: RegisterTaskOptions = {}
 	): void {
+		const existing = this.tasks.find((task) => task.name === name);
+		if (existing) {
+			existing.fn = fn;
+			existing.interval = intervalMs;
+			existing.runOnStart = Boolean(options.runOnStart);
+			return;
+		}
 		this.tasks.push({
 			name,
 			fn,
@@ -70,7 +77,6 @@ export class TaskScheduler {
 	 */
 	start(): void {
 		if (this.isRunning) {
-			logger.warn('Scheduler is already running');
 			return;
 		}
 
@@ -122,8 +128,10 @@ export class TaskScheduler {
 	}
 }
 
-// Create singleton instance
-export const taskScheduler = new TaskScheduler();
+// Keep one scheduler across Vite hot reloads: a fresh module instance must not start more intervals.
+const schedulerStore = globalThis as typeof globalThis & { __habitTaskScheduler?: TaskScheduler };
+export const taskScheduler = schedulerStore.__habitTaskScheduler ?? new TaskScheduler();
+schedulerStore.__habitTaskScheduler = taskScheduler;
 
 // Register default tasks
 // Daily auth cleanup (expired sessions, password reset tokens, verification tokens)

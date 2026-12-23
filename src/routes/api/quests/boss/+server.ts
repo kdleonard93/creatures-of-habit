@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { rateLimit, RateLimitPresets, perUserKey } from '$lib/server/rateLimit';
-import { getBossOverview } from '$lib/server/services/bossService';
+import { BossError, getBossOverview } from '$lib/server/services/bossService';
 import { logger } from '$lib/utils/logger';
 import { captureServerException } from '$lib/server/observability';
 
@@ -12,8 +12,10 @@ export const GET: RequestHandler = async (event) => {
 	await rateLimit(event, RateLimitPresets.QUEST, perUserKey('boss'));
 
 	try {
-		return json(await getBossOverview(session.user.id));
+		const expectedToday = event.url.searchParams.get('today') ?? undefined;
+		return json(await getBossOverview(session.user.id, { expectedToday }));
 	} catch (error) {
+		if (error instanceof BossError) return json({ error: error.message }, { status: error.statusCode });
 		logger.error('Error loading boss fight', {
 			userId: session.user.id,
 			error: error instanceof Error ? error.message : String(error)

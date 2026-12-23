@@ -993,6 +993,156 @@ describe('weekly boss fight handlers (real endpoints + migrated DB)', () => {
 		expect((await readEncounter(chicagoUser.id)).status).toBe('won');
 	});
 
+	it('refuses to settle or start on a different local day than the client expects', async () => {
+		setTime('2026-01-11T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		await seedDailyHabits(userRecord.id, 5);
+		expect((await startFight(userRecord)).status).toBe(200);
+
+		// Another device saved a zone where it is already Monday, while the page still expects Sunday.
+		setTime('2026-01-12T06:00:00Z');
+		await testDb.db.update(user).set({ timezone: 'America/Chicago' }).where(eq(user.id, userRecord.id));
+		const earlySettle = await bossGet(
+			createRequestEvent({
+				method: 'GET',
+				url: '/api/quests/boss?today=2026-01-11',
+				user: userRecord
+			})
+		);
+		expect(earlySettle.status).toBe(409);
+		expect((await readEncounter(userRecord.id)).status).toBe('active');
+		expect((await readDays((await readEncounter(userRecord.id)).id))[0].settled).toBe(false);
+
+		const earlyStart = await startBossFightRoute(
+			createRequestEvent({
+				method: 'POST',
+				url: '/api/quests/boss/start?today=2026-01-11&weekStart=2026-01-05',
+				user: userRecord
+			})
+		);
+		expect(earlyStart.status).toBe(409);
+		expect(await testDb.db.select().from(bossEncounter)).toHaveLength(1);
+	});
+
+	it('credits a completion saved by an older server exactly once and lets it win on Sunday', async () => {
+		setTime('2026-01-11T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		const habits = await seedDailyHabits(userRecord.id, 5);
+		expect((await startFight(userRecord)).status).toBe(200);
+		for (const habit of habits.slice(0, 3)) {
+			expect((await complete(habit.id, userRecord)).status).toBe(200);
+		}
+		const before = await readCreature(userRecord.id);
+		await testDb.db.insert(habitCompletion).values({
+			habitId: habits[3].id,
+			userId: userRecord.id,
+			completedAt: '2026-01-11',
+			experienceEarned: 20
+		});
+
+		setTime('2026-01-12T12:00:00Z');
+		const first = await loadBossView(userRecord);
+		expect(first.encounter).toMatchObject({
+			status: 'won',
+			bossHealth: 0,
+			rewards: { xp: 150, gold: 100 }
+		});
+		expect(await readCreature(userRecord.id)).toMatchObject({
+			experience: before.experience + 150,
+			gold: before.gold + 100
+		});
+		await loadBossView(userRecord);
+		expect(await readCreature(userRecord.id)).toMatchObject({
+			experience: before.experience + 150,
+			gold: before.gold + 100
+		});
+	});
+
+	it('credits an older server completion on the same day without double counting', async () => {
+		setTime('2026-01-11T12:00:00Z');
+		const { user: userRecord } = await seedPlayer();
+		const habits = await seedDailyHabits(userRecord.id, 10);
+		expect((await startFight(userRecord)).status).toBe(200);
+		for (const habit of habits.slice(0, 2)) {
+			expect((await complete(habit.id, userRecord)).status).toBe(200);
+		}
+		await testDb.db.insert(habitCompletion).values({
+			habitId: habits[2].id,
+			userId: userRecord.id,
+			completedAt: '2026-01-11',
+			experienceEarned: 20
+		});
+		const first = await loadBossView(userRecord);
+		expect(first.encounter).toMatchObject({
+			status: 'active',
+			bossHealth: 700 - 3 * 102,
+			todayHits: { actual: 3, planned: 10 }
+		});
+		const again = await loadBossView(userRecord);
+		expect(again.encounter).toMatchObject({
+			bossHealth: 700 - 3 * 102,
+			todayHits: { actual: 3, planned: 10 }
+		});
+	});
+
+	it('settles an earlier missed day before applying later recovered hits', async () => {
+		setTime('2026-01-12T12:00:00Z');
+		const player = await seedPlayer({
+			stats: { constitution: 8, intelligence: 40, wisdom: 40 }
+		});
+		await testDb.db
+			.update(creature)
+			.set({ class: 'wizard' })
+			.where(eq(creature.id, player.creature!.id));
+		const [mondayFreq] = await testDb.db
+			.insert(habitFrequency)
+			.values({ name: 'custom', days: JSON.stringify([1]) })
+			.returning();
+		const [tuesdayFreq] = await testDb.db
+			.insert(habitFrequency)
+			.values({ name: 'custom', days: JSON.stringify([2]) })
+			.returning();
+		for (let i = 0; i < 2; i++) {
+			await seedHabit(testDb.db, player.user.id, {
+				title: `Monday ${i}`,
+				startDate: '2026-01-01',
+				frequencyId: mondayFreq.id
+			});
+		}
+		const tuesdayHabits = [];
+		for (let i = 0; i < 3; i++) {
+			tuesdayHabits.push(
+				await seedHabit(testDb.db, player.user.id, {
+					title: `Tuesday ${i}`,
+					startDate: '2026-01-01',
+					frequencyId: tuesdayFreq.id
+				})
+			);
+		}
+		expect((await startFight(player.user)).status).toBe(200);
+		expect(await readEncounter(player.user.id)).toMatchObject({
+			hearts: 2,
+			heartsMax: 2,
+			bossHealth: 350
+		});
+		for (const habit of tuesdayHabits) {
+			await testDb.db.insert(habitCompletion).values({
+				habitId: habit.id,
+				userId: player.user.id,
+				completedAt: '2026-01-13',
+				experienceEarned: 20
+			});
+		}
+
+		setTime('2026-01-13T12:00:00Z');
+		const overview = await loadBossView(player.user);
+		expect(overview.encounter).toMatchObject({
+			status: 'lost',
+			rewards: { xp: 0, gold: 0 }
+		});
+		expect(await readCreature(player.user.id)).toMatchObject({ experience: 0, gold: 0 });
+	});
+
 	it('still renders the quests page when the boss snapshot fails', async () => {
 		setTime('2026-01-11T12:00:00Z');
 		const { user: userRecord } = await seedPlayer();

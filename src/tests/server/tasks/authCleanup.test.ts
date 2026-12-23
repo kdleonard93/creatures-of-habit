@@ -68,6 +68,24 @@ describe('initializeScheduler ENABLE_SCHEDULER opt-out', () => {
 		vi.unstubAllEnvs();
 	});
 
+	it('keeps a single scheduler and task list across module reloads', async () => {
+		vi.resetModules();
+		const first = await import('$lib/server/tasks/scheduler');
+		vi.resetModules();
+		const second = await import('$lib/server/tasks/scheduler');
+		try {
+			expect(second.taskScheduler).toBe(first.taskScheduler);
+			const tasks = (second.taskScheduler as unknown as { tasks: Array<{ name: string }> }).tasks;
+			expect(tasks.map((task) => task.name)).toEqual([
+				'auth-cleanup',
+				'habit-nudges',
+				'habit-reminders'
+			]);
+		} finally {
+			second.taskScheduler.stop();
+		}
+	});
+
 	it('does not start when ENABLE_SCHEDULER is false even under NODE_ENV=production', async () => {
 		vi.stubEnv('VITEST', '');
 		vi.stubEnv('NODE_ENV', 'production');

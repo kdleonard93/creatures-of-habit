@@ -9,7 +9,9 @@ export const POST: RequestHandler = async (event) => {
 	if (!session?.user) return json({ error: 'Unauthorized' }, { status: 401 });
 	await rateLimit(event, RateLimitPresets.QUEST, perUserKey('boss-start'));
 	try {
-		const encounter = await startBossFight(session.user.id);
+		const expectedToday = event.url.searchParams.get('today') ?? undefined;
+		const expectedWeekStart = event.url.searchParams.get('weekStart') ?? undefined;
+		const encounter = await startBossFight(session.user.id, { expectedToday, expectedWeekStart });
 		return json({ success: true, encounter });
 	} catch (error) {
 		if (error instanceof BossError) return json({ error: error.message }, { status: error.statusCode });

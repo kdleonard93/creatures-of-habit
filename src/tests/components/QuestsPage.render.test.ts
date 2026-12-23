@@ -473,6 +473,18 @@ describe('/quests/+page.svelte (rendered)', () => {
 
 	it('renders a single QuestTimer and hides the redundant creature stats card when quest is completed', async () => {
 		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') return Promise.resolve(Response.json({ success: true }));
+			if (path === '/api/quests/boss') {
+				return Promise.resolve(Response.json({
+					state: 'not_enough',
+					weekStart: '2026-01-05',
+					weekEnd: '2026-01-11',
+					minPlannedHits: 5,
+					preview: { totalPlannedHits: 0 },
+					encounter: null
+				}));
+			}
 			if (url === '/api/quests/daily') {
 				return Promise.resolve(
 					new Response(
@@ -522,14 +534,25 @@ describe('/quests/+page.svelte (rendered)', () => {
 
 		expect(screen.getByText('5/5 stat checks passed')).toBeInTheDocument();
 		expect(screen.getAllByText(/Next quest in/i)).toHaveLength(1);
-		expect(screen.getByText('Stat Points')).toBeInTheDocument();
+		expect(await screen.findByText('Stat Points')).toBeInTheDocument();
 		expect(screen.queryByText('Your Creature Stats')).not.toBeInTheDocument();
 	});
 
 	it('renders the weekly boss section and starts a fight from the button', async () => {
 		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-			if (url === '/api/user/timezone') {
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') {
 				return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+			}
+			if (path === '/api/quests/boss') {
+				return Promise.resolve(Response.json({
+					state: 'not_started',
+					weekStart: '2026-01-05',
+					weekEnd: '2026-01-11',
+					minPlannedHits: 5,
+					preview: { totalPlannedHits: 12 },
+					encounter: null
+				}));
 			}
 			if (url === '/api/quests/daily') {
 				return Promise.resolve(
@@ -569,7 +592,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 					)
 				);
 			}
-			if (url === '/api/quests/boss/start' && init?.method === 'POST') {
+			if (path === '/api/quests/boss/start' && init?.method === 'POST') {
 				return Promise.resolve(
 					new Response(
 						JSON.stringify({
@@ -638,7 +661,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 		expect(screen.getByText('14 / 20 HP')).toBeInTheDocument();
 		expect(screen.getByText(/You can miss 2 more/)).toBeInTheDocument();
 		expect(fetchMock).toHaveBeenCalledWith(
-			'/api/quests/boss/start',
+			expect.stringContaining('/api/quests/boss/start?'),
 			expect.objectContaining({ method: 'POST' })
 		);
 	});
@@ -702,18 +725,19 @@ describe('/quests/+page.svelte (rendered)', () => {
 		let resolveFirstBoss!: (response: Response) => void;
 		let dailyCalls = 0;
 		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-			if (url === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
 			if (url === '/api/quests/daily') {
 				dailyCalls++;
 				return Promise.resolve(Response.json(questPayload));
 			}
-			if (url === '/api/quests/boss') {
+			if (path === '/api/quests/boss') {
 				return new Promise<Response>((resolve) => {
 					resolveFirstBoss = resolve;
 				});
 			}
 			if (url === '/api/character/stat-boost-points') return Promise.resolve(Response.json(statsPayload));
-			if (url === '/api/quests/boss/start' && init?.method === 'POST') {
+			if (path === '/api/quests/boss/start' && init?.method === 'POST') {
 				return Promise.resolve(Response.json({ success: true, encounter: activeEncounter }));
 			}
 			return Promise.resolve(new Response('{}', { status: 404 }));
@@ -776,7 +800,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 			const calls: string[] = [];
 			globalThis.fetch = vi.fn().mockImplementation((url: string) => {
 				calls.push(url);
-				const handler = handlers[url];
+				const handler = handlers[url.split('?')[0]];
 				return Promise.resolve(handler ? handler() : new Response('{}', { status: 404 }));
 			}) as unknown as typeof fetch;
 			return calls;
@@ -847,7 +871,9 @@ describe('/quests/+page.svelte (rendered)', () => {
 			});
 			expect(await screen.findByText('Active')).toBeInTheDocument();
 			expect(calls.indexOf('/api/user/timezone')).toBeGreaterThanOrEqual(0);
-			expect(calls.indexOf('/api/user/timezone')).toBeLessThan(calls.indexOf('/api/quests/boss'));
+			expect(calls.indexOf('/api/user/timezone')).toBeLessThan(
+				calls.findIndex((url) => url.startsWith('/api/quests/boss'))
+			);
 		});
 
 		it('loads the boss after its server snapshot failed', async () => {

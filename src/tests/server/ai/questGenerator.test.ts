@@ -109,7 +109,9 @@ describe('questGenerator', () => {
 		expect(getAiCreatureName('Kyle Hero', 'kyle-hero')).toBe('Adventurer');
 		expect(getAiCreatureName('Sir PrivateAlias', 'privatealias')).toBe('Adventurer');
 		expect(getAiCreatureName('SirPrivate Alias', 'private_alias')).toBe('Adventurer');
-		expect(getAiCreatureName('Alden', '---')).toBe('Alden');
+		expect(getAiCreatureName('---', '---')).toBe('Adventurer');
+		expect(getAiCreatureName('Sir ---', '---')).toBe('Adventurer');
+		expect(getAiCreatureName('Alden', '')).toBe('Alden');
 		expect(getAiCreatureName('Alden', 'kyle')).toBe('Alden');
 		expect(getAiCreatureName('Alden', null)).toBe('Alden');
 		expect(getAiCreatureName(null, 'kyle')).toBe('Adventurer');
@@ -119,6 +121,7 @@ describe('questGenerator', () => {
 		expect(removeUsername("Private-Alias's walk", 'private_alias')).toBe("'s walk");
 		expect(removeUsername('Read the earth map', 'art')).toBe('Read the earth map');
 		expect(removeUsername('Morning run', null)).toBe('Morning run');
+		expect(removeUsername('---', '---')).toBe('');
 	});
 
 	it('builds prompts with creature context and template while excluding personal account data', () => {

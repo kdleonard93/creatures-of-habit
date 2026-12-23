@@ -118,7 +118,7 @@
 
 	onMount(() => {
 		void loadQuestData();
-		void loadBoss();
+		if (data?.boss !== undefined) void loadBoss();
 
 		if (!dev) return;
 
@@ -153,17 +153,18 @@
 	async function loadBoss() {
 		const myBossGen = ++bossLoadGeneration;
 		bossLoadError = '';
+		// Without a snapshot to compare, assume an ended fight may have just paid out.
+		const wasActiveBeforeRequest = !boss || boss.encounter?.status === 'active';
 		try {
 			await requireTimeZone();
-			const response = await fetch('/api/quests/boss');
+			const today = browserToday();
+			const response = await fetch(`/api/quests/boss${today ? `?today=${today}` : ''}`);
 			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to load boss fight'));
 			const loadedBoss = (await response.json()) as BossOverview;
 			if (myBossGen !== bossLoadGeneration) return;
 
 			const changed = JSON.stringify(loadedBoss) !== JSON.stringify(boss);
-			// Without a snapshot to compare, assume an ended fight may have just paid out.
-			const wasActive = !boss || boss.encounter?.status === 'active';
-			const fightEnded = wasActive && loadedBoss.encounter?.status !== 'active';
+			const fightEnded = wasActiveBeforeRequest && loadedBoss.encounter?.status !== 'active';
 			bossOverride = loadedBoss;
 			if (changed) refreshPageData();
 			// The payout can add a level, and with it a stat point.
@@ -175,12 +176,17 @@
 		}
 	}
 
-	/** Settling and starting cannot be undone, so stop unless the saved time zone is known to be right. */
+	function browserToday(): string | null {
+		const timeZone = getBrowserTimeZone();
+		return timeZone ? getDateOnlyInTimeZone(new Date(), timeZone) : null;
+	}
+
+	/** Settling and starting cannot be undone, so stop unless the server confirms the browser's time zone. */
 	async function requireTimeZone() {
 		if (data?.userTimezone === undefined) {
 			await waitForPendingTimeZoneSync();
-		} else if (!(await confirmBrowserTimeZone(data.userTimezone))) {
-			throw new Error('Your time zone could not be updated, so the boss fight was not refreshed. Please try again.');
+		} else if (!(await confirmBrowserTimeZone())) {
+			throw new Error('Your time zone could not be saved. Please check your connection and try again.');
 		}
 	}
 
@@ -503,7 +509,12 @@
 		let status: number | null = null;
 		try {
 			await requireTimeZone();
-			const response = await fetch('/api/quests/boss/start', { method: 'POST' });
+			const query = new URLSearchParams();
+			const today = browserToday();
+			if (today) query.set('today', today);
+			if (boss?.weekStart) query.set('weekStart', boss.weekStart);
+			const suffix = query.size > 0 ? `?${query}` : '';
+			const response = await fetch(`/api/quests/boss/start${suffix}`, { method: 'POST' });
 			status = response.status;
 			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to start boss fight'));
 			const { encounter } = (await response.json()) as { encounter?: BossEncounterView };
