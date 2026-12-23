@@ -214,9 +214,10 @@ export const bossEncounter = sqliteTable('boss_encounter', {
     totalPlannedHits: integer('total_planned_hits').notNull(),
     bossHealth: integer('boss_health').notNull(),
     bossHealthMax: integer('boss_health_max').notNull(),
-    // Misses left before defeat. Shown to the player as a share of playerHealthMax.
+    // Misses left before defeat. Displayed as the same fraction of current max HP.
     hearts: integer('hearts').notNull(),
     heartsMax: integer('hearts_max').notNull(),
+    // Max HP at the start of the fight. A zero marks encounters saved before HP was tracked.
     playerHealthMax: integer('player_health_max').notNull().default(0),
     skillUses: integer('skill_uses').notNull().default(0),
     empoweredHits: integer('empowered_hits').notNull().default(0),

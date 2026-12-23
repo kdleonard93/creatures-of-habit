@@ -10,7 +10,7 @@
 	import { raceDefinitions } from '$lib/data/races';
 	import { classDefinitions } from '$lib/data/classes';
 	import { describeClassSkill, getClassSkill } from '$lib/data/classSkills';
-	import { equipmentDefinitions } from '$lib/data/equipment';
+	import { equipmentDefinitions, getEquipmentBonuses } from '$lib/data/equipment';
 	import { raceIcons } from '$lib/assets/raceIcons';
 	import { classIcons } from '$lib/assets/classIcons';
 	import type { PageData } from './$types';
@@ -87,10 +87,7 @@
 			baseStats,
 			creature.race as CreatureRaceType,
 			creature.class as CreatureClassType,
-			characterEquipment.map((item) => ({
-				slot: item.slot,
-				bonuses: item.details?.bonuses
-			}))
+			getEquipmentBonuses(equipmentData)
 		)
 	);
 
@@ -233,7 +230,7 @@
 						class="inline-flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-1 font-mono text-xs font-semibold text-destructive tabular-nums"
 					>
 						<Heart class="h-3.5 w-3.5" fill="currentColor" />
-						{health} HP
+						{health} max HP
 					</span>
 					<a
 						href="/character/shop"
@@ -416,7 +413,7 @@
 					<div class="flex items-center justify-between">
 						<h3 class="flex items-center gap-2 text-sm font-semibold text-destructive">
 							<Heart class="h-4 w-4" fill="currentColor" />
-							Health
+							Max health
 						</h3>
 						<span class="font-mono text-2xl font-bold text-destructive tabular-nums">{health}</span>
 					</div>

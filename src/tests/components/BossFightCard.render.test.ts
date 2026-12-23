@@ -118,7 +118,7 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.getByText('Days left: 4')).toBeInTheDocument();
 		expect(screen.getByText("Today's hits: 1 / 5")).toBeInTheDocument();
 		expect(screen.getByLabelText('Boss health')).toBeInTheDocument();
-		expect(screen.getByLabelText('Your health')).toBeInTheDocument();
+		expect(screen.getByLabelText('Health remaining')).toBeInTheDocument();
 	});
 
 	it('shows only the misses left for a fight saved before health was tracked', () => {
@@ -135,7 +135,7 @@ describe('BossFightCard (rendered)', () => {
 			}
 		});
 		expect(screen.queryByText(/ HP/)).toBeNull();
-		expect(screen.queryByLabelText('Your health')).toBeNull();
+		expect(screen.queryByLabelText('Health remaining')).toBeNull();
 		expect(screen.getByText('Misses left: 1')).toBeInTheDocument();
 		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
 		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent(/miss/i);

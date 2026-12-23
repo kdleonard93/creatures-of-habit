@@ -61,10 +61,10 @@
 				</div>
 				<div class="space-y-1.5">
 					<div class="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
-						<span class="flex items-center gap-1.5"><Heart class="h-4 w-4 text-destructive" aria-hidden="true" />Your health</span>
+						<span class="flex items-center gap-1.5"><Heart class="h-4 w-4 text-destructive" aria-hidden="true" />Health remaining</span>
 						{#if encounter.playerHealthMax > 0}<span class="font-mono tabular-nums">{encounter.playerHealth} / {encounter.playerHealthMax} HP</span>{:else}<span class="font-mono tabular-nums">Misses left: {Math.max(0, encounter.hearts - 1)}</span>{/if}
 					</div>
-					{#if encounter.playerHealthMax > 0}<Progress value={encounter.playerHealth} max={encounter.playerHealthMax} aria-label="Your health" class="h-2.5" />{/if}
+					{#if encounter.playerHealthMax > 0}<Progress value={encounter.playerHealth} max={encounter.playerHealthMax} aria-label="Health remaining" class="h-2.5" />{/if}
 					{#if encounter.hearts <= 1}<p class="break-words text-xs font-medium text-destructive">Your next missed hit will end the fight.</p>{/if}
 				</div>
 				<div class="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
