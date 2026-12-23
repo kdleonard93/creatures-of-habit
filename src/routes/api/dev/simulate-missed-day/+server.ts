@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { habit, habitCompletion, habitFrequency, habitStreak } from '$lib/server/db/schema';
+import { habit, habitCompletion, habitFrequency, habitStreak, user } from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
 import {
 	addDays,
@@ -184,6 +184,18 @@ export const POST: RequestHandler = async (event) => {
 						.set({ lastCompletedAt: shiftedDate })
 						.where(eq(habitStreak.id, item.id));
 				}
+			}
+
+			// Shift the active-day marker too so milestones can be triggered by hand.
+			const [userRow] = await tx
+				.select({ lastActiveDate: user.lastActiveDate })
+				.from(user)
+				.where(eq(user.id, guard.user.id));
+			if (habitsUpdated > 0 && userRow?.lastActiveDate) {
+				await tx
+					.update(user)
+					.set({ lastActiveDate: addDays(userRow.lastActiveDate.slice(0, 10), -days) })
+					.where(eq(user.id, guard.user.id));
 			}
 
 			return {

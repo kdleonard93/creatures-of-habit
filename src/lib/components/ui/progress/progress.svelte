@@ -11,6 +11,8 @@
 </script>
 
 <ProgressPrimitive.Root
+	{value}
+	{max}
 	class={cn("bg-muted relative h-2.5 w-full overflow-hidden rounded-full", className)}
 	{...$$restProps}
 >
