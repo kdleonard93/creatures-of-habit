@@ -98,7 +98,14 @@ pnpm db:backfill:quest-dates -- --remote         # dry run
 pnpm db:backfill:quest-dates -- --remote --apply # execute
 ```
 
-7. Browse production only if needed:
+7. After the release containing `0009_cool_dreadnoughts.sql` is live and the old version has stopped, count active days completed between the migration and the deploy (dry run first, then apply). Run it once, as soon as the deploy finishes. It never lowers a total, but running it later can add a day the app skipped on purpose after westward travel, and it can miss a day for anyone who permanently deleted habit history in between:
+
+```bash
+pnpm db:reconcile:active-days --remote         # dry run
+pnpm db:reconcile:active-days --remote --apply # execute
+```
+
+8. Browse production only if needed:
 
 ```bash
 pnpm db:studio:remote

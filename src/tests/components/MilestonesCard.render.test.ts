@@ -63,6 +63,7 @@ describe('MilestonesCard', () => {
 		expect(
 			screen.getByLabelText('Progress to next milestone').querySelector('div')?.getAttribute('style')
 		).toContain('translateX(-100%)');
+		expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0');
 	});
 
 	it('shows unlocked badges, the current count, and progress to the next milestone', () => {
@@ -90,6 +91,7 @@ describe('MilestonesCard', () => {
 		expect(
 			screen.getByLabelText('Progress to next milestone').querySelector('div')?.getAttribute('style')
 		).toContain('translateX(-86%)');
+		expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '14');
 	});
 
 	it('handles all eight milestones unlocked and uses text labels rather than color alone', () => {
@@ -107,6 +109,7 @@ describe('MilestonesCard', () => {
 		expect(
 			screen.getByLabelText('Progress to next milestone').querySelector('div')?.getAttribute('style')
 		).toContain('translateX(-0%)');
+		expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '100');
 	});
 
 	it.each([
