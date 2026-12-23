@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 
 const toastMocks = vi.hoisted(() => ({
 	success: vi.fn(),
-	error: vi.fn()
+	error: vi.fn(),
+	info: vi.fn()
 }));
 
 vi.mock('svelte-sonner', () => ({ toast: toastMocks }));
@@ -27,6 +28,7 @@ describe('completeHabitAction milestone toast', () => {
 		clearRateLimitStore();
 		toastMocks.success.mockClear();
 		toastMocks.error.mockClear();
+		toastMocks.info.mockClear();
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(new Date('2026-01-10T12:00:00Z'));
 	});
@@ -181,5 +183,69 @@ describe('completeHabitAction milestone toast', () => {
 		await completeHabitAction('habit-1');
 
 		expect(toastMocks.success).toHaveBeenCalledWith(expect.stringContaining('+2,275 Gold'));
+	});
+
+	it('describes boss hits and results inside the habit toast and never exceeds three toasts', async () => {
+		globalThis.fetch = async () =>
+			Response.json({
+				experienceEarned: 20,
+				goldEarned: 10,
+				newLevel: 2,
+				previousLevel: 1,
+				boss: {
+					bossName: 'Ironhorn the Minotaur',
+					damage: 102,
+					remainingHealth: 248,
+					result: null,
+					rewards: null
+				}
+			});
+		await completeHabitAction('habit-1');
+		expect(toastMocks.success).toHaveBeenLastCalledWith('Gained 20 XP and 10 Gold!', {
+			description: 'Ironhorn the Minotaur takes 102 damage! 248 health left.'
+		});
+
+		globalThis.fetch = async () =>
+			Response.json({
+				experienceEarned: 20,
+				goldEarned: 10,
+				newLevel: 3,
+				previousLevel: 1,
+				milestoneGoldEarned: 25,
+				unlockedMilestones: [{ name: 'First Steps', days: 3, gold: 25 }],
+				boss: {
+					bossName: 'Ironhorn the Minotaur',
+					damage: 102,
+					remainingHealth: 0,
+					result: 'won',
+					rewards: { xp: 150, gold: 100 }
+				}
+			});
+		toastMocks.success.mockClear();
+		await completeHabitAction('habit-2');
+		expect(toastMocks.success).toHaveBeenCalledTimes(3);
+		expect(toastMocks.success).toHaveBeenLastCalledWith('Gained 20 XP and 10 Gold!', {
+			description:
+				'Ironhorn the Minotaur takes 102 damage and is defeated! +150 XP and +100 Gold.'
+		});
+
+		globalThis.fetch = async () =>
+			Response.json({
+				experienceEarned: 20,
+				goldEarned: 10,
+				newLevel: 1,
+				previousLevel: 1,
+				boss: {
+					bossName: 'Ironhorn the Minotaur',
+					damage: 0,
+					remainingHealth: 248,
+					result: 'lost',
+					rewards: { xp: 50, gold: 25 }
+				}
+			});
+		await completeHabitAction('habit-3');
+		expect(toastMocks.success).toHaveBeenCalledWith('Gained 20 XP and 10 Gold!', {
+			description: 'Your fight with Ironhorn the Minotaur has ended. +50 XP and +25 Gold.'
+		});
 	});
 });
