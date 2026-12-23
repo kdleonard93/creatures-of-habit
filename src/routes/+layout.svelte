@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../app.css';
 	import Header from '$lib/components/Header.svelte';
+	import MobileTabBar from '$lib/components/MobileTabBar.svelte';
 	import Footer from '$lib/components/Footer.svelte';
 	import { Toaster } from 'svelte-sonner';
 	import type { Snippet } from 'svelte';
@@ -14,6 +15,9 @@
 	import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 
 	const { data, children }: { data: LayoutData; children?: Snippet } = $props();
+
+	const isVerified = $derived(Boolean(data.user?.emailVerified));
+	const showTabBar = $derived(isVerified && !$focusMode);
 
 	let themeInitialized = false;
 
@@ -53,7 +57,11 @@
 	<meta name="twitter:image" content={`${$page.url.origin}/logo.png`} />
 </svelte:head>
 
-<div class="flex min-h-screen flex-col">
+<div
+	class="flex min-h-screen flex-col {showTabBar
+		? 'pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'
+		: 'pb-[env(safe-area-inset-bottom)]'}"
+>
 	<!-- `contents` keeps the header sticky to the page instead of this wrapper. -->
 	<div class={$focusMode ? 'hidden' : 'contents'}><Header /></div>
 
@@ -63,8 +71,12 @@
 		{@render children?.()}
 	</main>
 
-	<div class={$focusMode ? 'hidden' : 'contents'}><Footer /></div>
+	<div class={$focusMode ? 'hidden' : isVerified ? 'hidden md:contents' : 'contents'}>
+		<Footer />
+	</div>
 </div>
+
+{#if showTabBar}<MobileTabBar path={$page.url.pathname} />{/if}
 
 <Toaster richColors closeButton position="top-center" theme={$theme.mode} />
 

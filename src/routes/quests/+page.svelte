@@ -140,7 +140,7 @@
 		if (questionId === shownQuestionId) return;
 		shownQuestionId = questionId;
 		void tick().then(() => {
-			window.scrollTo(0, 0);
+			window.scrollTo({ top: 0, behavior: 'instant' });
 			const heading = questionId ? document.getElementById('quest-question-heading') : pageHeading;
 			heading?.focus({ preventScroll: true });
 		});
@@ -648,7 +648,7 @@
 					</span>
 				{/if}
 			</SheetTrigger>
-			<SheetContent side="bottom" class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pt-12">
+			<SheetContent side="bottom" class="max-h-[85dvh] overflow-y-auto rounded-t-2xl p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-12">
 				<SheetTitle class="sr-only">Creature stats</SheetTitle>
 				{@render statsPanel()}
 			</SheetContent>

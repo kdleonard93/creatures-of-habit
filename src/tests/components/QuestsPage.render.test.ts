@@ -843,7 +843,7 @@ describe('/quests/+page.svelte (rendered)', () => {
 				expect(screen.getByRole('heading', { name: 'Question 1 of 5' })).toHaveFocus()
 			);
 			expect(window.scrollTo).toHaveBeenCalledTimes(1);
-			expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+			expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: 'instant' });
 
 			const announcer = screen.getByRole('status');
 			expect(announcer.textContent).toBe('');
