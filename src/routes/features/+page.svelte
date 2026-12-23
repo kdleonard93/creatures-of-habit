@@ -6,7 +6,6 @@
 		Trophy,
 		Target, 
 		Zap, 
-		Award, 
 		TrendingUp, 
 		CheckCircle,
 		Sword,
@@ -248,6 +247,10 @@
 							<CheckCircle class="h-4 w-4 text-success" />
 							Email notification preferences
 						</li>
+						<li class="flex items-center gap-2">
+							<CheckCircle class="h-4 w-4 text-success" />
+							Activity Milestones: earn badges and Gold for 3 to 365 active days
+						</li>
 					</ul>
 				</div>
 				<div class="space-y-4">
@@ -312,15 +315,6 @@
 					</div>
 					<p class="text-sm text-muted-foreground">
 						Habit strength analysis, predictions, and personalized insights.
-					</p>
-				</div>
-				<div class="p-4 rounded-lg bg-muted/30 border border-muted">
-					<div class="flex items-center gap-2 mb-2">
-						<Award class="h-5 w-5 text-primary" />
-						<h4 class="font-semibold">Achievement System</h4>
-					</div>
-					<p class="text-sm text-muted-foreground">
-						Unlock badges and achievements for completing milestones.
 					</p>
 				</div>
 				<div class="rounded-xl border border-border/80 bg-surface/60 p-4">

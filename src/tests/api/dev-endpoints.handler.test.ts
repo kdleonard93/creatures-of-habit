@@ -32,6 +32,7 @@ import {
 	notification,
 	questInstances,
 	questTemplates,
+	user,
 	userPreferences
 } from '$lib/server/db/schema';
 import {
@@ -567,6 +568,69 @@ describe('/api/dev/* endpoints (real handlers + real migrated DB)', () => {
 					today
 				)
 			).toBe(4);
+		});
+
+		it('moves last_active_date back by the same number of calendar days', async () => {
+			envState.dev = true;
+			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
+			const userRecord = await seedUser(testDb.db, {
+				email: 'active-day@example.com',
+				username: 'activeday',
+				emailVerified: true,
+				timezone: 'UTC',
+				activeDays: 5,
+				lastActiveDate: today
+			});
+			await seedCreature(testDb.db, userRecord.id);
+			await seedHabit(testDb.db, userRecord.id, { startDate: addDays(today, -1) });
+
+			const res = await postSimulateMissedDay(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/simulate-missed-day',
+					user: userRecord,
+					body: { days: 2 }
+				})
+			);
+			expect(res.status).toBe(200);
+
+			const [updated] = await testDb.db
+				.select()
+				.from(user)
+				.where(eq(user.id, userRecord.id));
+			expect(updated.lastActiveDate).toBe(addDays(today, -2));
+			expect(updated.activeDays).toBe(5);
+		});
+
+		it('leaves last_active_date alone when no habit could be shifted', async () => {
+			envState.dev = true;
+			const today = getDateOnlyInTimeZone(new Date(), 'UTC');
+			const userRecord = await seedUser(testDb.db, {
+				timezone: 'UTC',
+				activeDays: 5,
+				lastActiveDate: today
+			});
+			const [noDays] = await testDb.db
+				.insert(habitFrequency)
+				.values({ name: 'custom', days: '[]' })
+				.returning();
+			await seedHabit(testDb.db, userRecord.id, { frequencyId: noDays.id });
+
+			const res = await postSimulateMissedDay(
+				createRequestEvent({
+					method: 'POST',
+					url: '/api/dev/simulate-missed-day',
+					user: userRecord,
+					body: { days: 2 }
+				})
+			);
+			expect(res.status).toBe(404);
+
+			const [updated] = await testDb.db
+				.select()
+				.from(user)
+				.where(eq(user.id, userRecord.id));
+			expect(updated.lastActiveDate).toBe(today);
 		});
 	});
 

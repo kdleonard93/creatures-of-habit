@@ -149,6 +149,15 @@
 						Earn 1 stat boost point every time you answer at least 3 of the 5 quest questions correctly, and grab a bonus point when your creature passes all five stat checks (max 2 per quest, up to 20 banked). Spend quest and level points together to raise any base stat up to your current level cap (15 + level).
 					</p>
 				</div>
+				<div class="space-y-2">
+					<h4 class="font-semibold flex items-center gap-2">
+						<Award class="h-4 w-4 text-primary" />
+						Activity Milestones
+					</h4>
+					<p class="text-sm text-muted-foreground">
+						Every day you complete at least one habit counts as an active day in your time zone. Reach 3, 7, 14, 30, 60, 100, 180, or 365 active days to unlock a permanent milestone badge and earn 25 to 1,000 Gold. Missing days never takes a milestone away. Track your progress on Character Details.
+					</p>
+				</div>
 				<div class="flex items-center gap-2 bg-primary/10 p-3 rounded-lg">
 					<Award class="h-5 w-5 text-primary" />
 					<div>

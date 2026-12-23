@@ -3,7 +3,7 @@ import { load } from '../../routes/character/details/+page.server';
 import { createTestDb, type TestDb } from '../db/test-db';
 import { seedUser, seedCreature } from '../db/fixtures';
 import { createRequestEvent } from '../helpers/requestEvent';
-import { creatureStats, creatureEquipment } from '$lib/server/db/schema';
+import { creatureStats, creatureEquipment, userMilestone } from '$lib/server/db/schema';
 
 describe('character/details/+page.server.ts', () => {
 	let testDb: TestDb;
@@ -60,5 +60,37 @@ describe('character/details/+page.server.ts', () => {
 		expect(data.stats.strength).toBe(13);
 		expect(data.equipment).toHaveLength(1);
 		expect(data.equipment[0].itemId).toBe('common-sword');
+	});
+
+	it('returns active days and only the signed-in user unlocked milestones', async () => {
+		const owner = await seedUser(testDb.db, { activeDays: 14, lastActiveDate: '2026-01-10' });
+		const other = await seedUser(testDb.db, {
+			email: 'other@example.com',
+			username: 'otheruser',
+			activeDays: 30
+		});
+		await seedCreature(testDb.db, owner.id);
+		await seedCreature(testDb.db, other.id);
+		await testDb.db.insert(userMilestone).values([
+			{ userId: owner.id, milestoneKey: 'active_days_3' },
+			{ userId: owner.id, milestoneKey: 'active_days_7' },
+			{ userId: other.id, milestoneKey: 'active_days_3' },
+			{ userId: other.id, milestoneKey: 'active_days_7' },
+			{ userId: other.id, milestoneKey: 'active_days_14' },
+			{ userId: other.id, milestoneKey: 'active_days_30' }
+		]);
+
+		const data = (await load(
+			createRequestEvent({ url: '/character/details', user: owner }) as never
+		)) as {
+			activeDays: number;
+			unlockedMilestones: Array<{ milestoneKey: string }>;
+		};
+
+		expect(data.activeDays).toBe(14);
+		expect(data.unlockedMilestones.map((row) => row.milestoneKey).sort()).toEqual([
+			'active_days_3',
+			'active_days_7'
+		]);
 	});
 });

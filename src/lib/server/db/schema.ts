@@ -13,6 +13,24 @@ export const user = sqliteTable('user', {
     emailVerifiedAt: text('email_verified_at'),
     isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
     timezone: text('timezone'),
+    activeDays: integer('active_days', { mode: 'number' }).notNull().default(0),
+    lastActiveDate: text('last_active_date'),
+});
+
+export const userMilestone = sqliteTable('user_milestone', {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+        .notNull()
+        .references(() => user.id, { onDelete: 'cascade' }),
+    milestoneKey: text('milestone_key').notNull(),
+    unlockedAt: text('unlocked_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+}, (table) => {
+    return {
+        uniqueUserMilestoneKey: unique('unique_user_milestone_key').on(
+            table.userId,
+            table.milestoneKey
+        ),
+    };
 });
 
 export const creature = sqliteTable('creature', {
