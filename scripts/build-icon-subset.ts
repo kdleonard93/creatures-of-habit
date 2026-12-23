@@ -28,7 +28,9 @@ export const ICON_NAMES = [
 	'bandana',
 	'orc-head',
 	'woman-elf-face',
-	'dwarf-face'
+	'dwarf-face',
+	// Bosses
+	'dragon-head', 'minotaur', 'goblin-head', 'wyvern', 'hydra', 'cyclops', 'giant', 'medusa-head'
 ];
 
 const subset = getIcons(gameIcons, ICON_NAMES);

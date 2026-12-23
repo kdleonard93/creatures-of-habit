@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
+import { buildBossSkillView, type BossOverview } from '$lib/shared/boss';
 import QuestsPage from '../../routes/quests/+page.svelte';
-import { resetTimeZoneSyncState } from '$lib/client/timezone';
+import { resetTimeZoneSyncState, syncBrowserTimeZone } from '$lib/client/timezone';
 
 describe('/quests/+page.svelte (rendered)', () => {
 	const originalFetch = globalThis.fetch;
@@ -472,6 +473,18 @@ describe('/quests/+page.svelte (rendered)', () => {
 
 	it('renders a single QuestTimer and hides the redundant creature stats card when quest is completed', async () => {
 		globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') return Promise.resolve(Response.json({ success: true }));
+			if (path === '/api/quests/boss') {
+				return Promise.resolve(Response.json({
+					state: 'not_enough',
+					weekStart: '2026-01-05',
+					weekEnd: '2026-01-11',
+					minPlannedHits: 5,
+					preview: { totalPlannedHits: 0 },
+					encounter: null
+				}));
+			}
 			if (url === '/api/quests/daily') {
 				return Promise.resolve(
 					new Response(
@@ -521,7 +534,652 @@ describe('/quests/+page.svelte (rendered)', () => {
 
 		expect(screen.getByText('5/5 stat checks passed')).toBeInTheDocument();
 		expect(screen.getAllByText(/Next quest in/i)).toHaveLength(1);
-		expect(screen.getByText('Stat Points')).toBeInTheDocument();
+		expect(await screen.findByText('Stat Points')).toBeInTheDocument();
 		expect(screen.queryByText('Your Creature Stats')).not.toBeInTheDocument();
+	});
+
+	it('renders the weekly boss section and starts a fight from the button', async () => {
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') {
+				return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+			}
+			if (path === '/api/quests/boss') {
+				return Promise.resolve(Response.json({
+					state: 'not_started',
+					weekStart: '2026-01-05',
+					weekEnd: '2026-01-11',
+					minPlannedHits: 5,
+					preview: { totalPlannedHits: 12 },
+					encounter: null
+				}));
+			}
+			if (url === '/api/quests/daily') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							id: 'q-boss',
+							title: 'Boss Week Quest',
+							description: 'Test quest.',
+							narrative: 'Story.',
+							difficulty: 'easy',
+							status: 'available',
+							currentQuestion: 0,
+							totalQuestions: 5,
+							correctAnswers: 0,
+							statChecksPassed: 0,
+							expRewardBase: 50,
+							expRewardBonus: 100
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (url === '/api/character/stat-boost-points') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							strength: 10,
+							dexterity: 10,
+							constitution: 10,
+							intelligence: 10,
+							wisdom: 10,
+							charisma: 10,
+							statBoostPoints: 0,
+							availableLevelPoints: 0
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			if (path === '/api/quests/boss/start' && init?.method === 'POST') {
+				return Promise.resolve(
+					new Response(
+						JSON.stringify({
+							success: true,
+							encounter: {
+								id: 'enc-1',
+								weekStart: '2026-01-05',
+								weekEnd: '2026-01-11',
+								bossKey: 'ironhorn',
+								bossName: 'Ironhorn the Minotaur',
+								bossIcon: 'minotaur',
+								bossTheme: 'a labyrinth of rusted iron and echoing hoofbeats',
+								story: {
+									intro: 'Ironhorn waits at the center of the rusted maze.',
+									win: 'The gate swings wide.',
+									loss: 'The maze stays quiet.'
+								},
+								storySource: 'fallback',
+								totalPlannedHits: 5,
+								bossHealth: 350,
+								bossHealthMax: 350,
+								hearts: 3,
+								heartsMax: 3,
+								playerHealth: 14,
+								playerHealthMax: 20,
+								status: 'active',
+								createdAt: '2026-01-05 12:00:00',
+								endedAt: null,
+								daysLeft: 2,
+								todayHits: { actual: 0, planned: 5 },
+								totalActualHits: 0,
+								rewards: null
+							}
+						}),
+						{ status: 200 }
+					)
+				);
+			}
+			return Promise.resolve(new Response('{}', { status: 404 }));
+		}) as unknown as typeof fetch;
+		globalThis.fetch = fetchMock;
+
+		render(QuestsPage, {
+			props: {
+				data: {
+					userTimezone: 'UTC',
+					boss: {
+						state: 'not_started',
+						weekStart: '2026-01-05',
+						weekEnd: '2026-01-11',
+						minPlannedHits: 5,
+						preview: { totalPlannedHits: 12 },
+						encounter: null
+					}
+				}
+			}
+		});
+
+		const startButton = await screen.findByRole('button', { name: 'Start Weekly Boss Fight' });
+		await fireEvent.click(startButton);
+
+		await waitFor(() => {
+			expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
+		});
+		expect(screen.getByText('Boss health')).toBeInTheDocument();
+		expect(screen.getByText('14 / 20 HP')).toBeInTheDocument();
+		expect(screen.getByText(/You can miss 2 more/)).toBeInTheDocument();
+		expect(fetchMock).toHaveBeenCalledWith(
+			expect.stringContaining('/api/quests/boss/start?'),
+			expect.objectContaining({ method: 'POST' })
+		);
+	});
+
+	it('ignores an earlier delayed boss response after a start and leaves daily quest progress alone', async () => {
+		resetTimeZoneSyncState();
+		const activeEncounter = {
+			id: 'enc-race',
+			weekStart: '2026-01-05',
+			weekEnd: '2026-01-11',
+			bossKey: 'ironhorn',
+			bossName: 'Ironhorn the Minotaur',
+			bossIcon: 'minotaur',
+			bossTheme: 'a labyrinth of rusted iron and echoing hoofbeats',
+			story: { intro: 'Ironhorn waits.', win: 'Gate opens.', loss: 'Maze stays quiet.' },
+			storySource: 'fallback',
+			totalPlannedHits: 5,
+			bossHealth: 350,
+			bossHealthMax: 350,
+			hearts: 3,
+			heartsMax: 3,
+			playerHealth: 14,
+			playerHealthMax: 20,
+			status: 'active',
+			daysLeft: 1,
+			todayHits: { actual: 0, planned: 5 },
+			rewards: null
+		};
+		const staleBoss = {
+			state: 'not_started' as const,
+			weekStart: '2026-01-05',
+			weekEnd: '2026-01-11',
+			minPlannedHits: 5,
+			preview: { totalPlannedHits: 5 },
+			encounter: null
+		};
+		const questPayload = {
+			id: 'q-race',
+			title: 'Boss Week Quest',
+			description: 'Test quest.',
+			narrative: 'Story.',
+			difficulty: 'easy',
+			status: 'available',
+			currentQuestion: 0,
+			totalQuestions: 5,
+			correctAnswers: 0,
+			statChecksPassed: 0,
+			expRewardBase: 50,
+			expRewardBonus: 100
+		};
+		const statsPayload = {
+			strength: 10,
+			dexterity: 10,
+			constitution: 10,
+			intelligence: 10,
+			wisdom: 10,
+			charisma: 10,
+			statBoostPoints: 0,
+			availableLevelPoints: 0
+		};
+		let resolveFirstBoss!: (response: Response) => void;
+		let dailyCalls = 0;
+		const fetchMock = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+			const path = url.split('?')[0];
+			if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+			if (url === '/api/quests/daily') {
+				dailyCalls++;
+				return Promise.resolve(Response.json(questPayload));
+			}
+			if (path === '/api/quests/boss') {
+				return new Promise<Response>((resolve) => {
+					resolveFirstBoss = resolve;
+				});
+			}
+			if (url === '/api/character/stat-boost-points') return Promise.resolve(Response.json(statsPayload));
+			if (path === '/api/quests/boss/start' && init?.method === 'POST') {
+				return Promise.resolve(Response.json({ success: true, encounter: activeEncounter }));
+			}
+			return Promise.resolve(new Response('{}', { status: 404 }));
+		}) as unknown as typeof fetch;
+		globalThis.fetch = fetchMock;
+
+		render(QuestsPage, {
+			props: { data: { userTimezone: 'UTC', boss: staleBoss } }
+		});
+		await fireEvent.click(await screen.findByRole('button', { name: 'Start Weekly Boss Fight' }));
+		await waitFor(() => expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument());
+		expect(dailyCalls).toBe(1);
+
+		resolveFirstBoss(Response.json(staleBoss));
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		await waitFor(() => {
+			expect(screen.getByText('Ironhorn the Minotaur')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+	});
+
+	describe('boss loading', () => {
+		const activeBoss: BossOverview = {
+			state: 'active',
+			weekStart: '2026-01-05',
+			weekEnd: '2026-01-11',
+			minPlannedHits: 5,
+			preview: null,
+			encounter: {
+				id: 'enc-load',
+				today: '2026-01-05',
+				weekStart: '2026-01-05',
+				weekEnd: '2026-01-11',
+				bossKey: 'ironhorn',
+				bossName: 'Ironhorn the Minotaur',
+				bossIcon: 'minotaur',
+				bossTheme: 'a labyrinth',
+				story: { intro: 'Ironhorn waits.', win: 'Gate opens.', loss: 'Maze stays quiet.' },
+				storySource: 'fallback',
+				totalPlannedHits: 5,
+				bossHealth: 248,
+				bossHealthMax: 350,
+				hearts: 3,
+				heartsMax: 3,
+				playerHealth: 14,
+				playerHealthMax: 20,
+				status: 'active',
+				daysLeft: 0,
+				todayHits: { actual: 0, planned: 0 },
+				rewards: null,
+				skill: null
+			}
+		};
+		const lostBoss: BossOverview = {
+			...activeBoss,
+			state: 'not_started',
+			preview: { totalPlannedHits: 35 },
+			encounter: { ...activeBoss.encounter!, status: 'lost', rewards: { xp: 50, gold: 25 } }
+		};
+
+		function mockApi(handlers: Record<string, () => Response>) {
+			const calls: string[] = [];
+			globalThis.fetch = vi.fn().mockImplementation((url: string) => {
+				calls.push(url);
+				const handler = handlers[url.split('?')[0]];
+				return Promise.resolve(handler ? handler() : new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			return calls;
+		}
+		const failed = () => Response.json({ error: 'Internal server error' }, { status: 500 });
+		const countStats = (calls: string[]) =>
+			calls.filter((url) => url === '/api/character/stat-boost-points').length;
+
+		it('shows a settled fight when the daily quest fails, and reloads stats for the payout', async () => {
+			resetTimeZoneSyncState();
+			const calls = mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/daily': failed,
+				'/api/quests/boss': () => Response.json(lostBoss)
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: activeBoss } } });
+			expect(await screen.findByText('Defeat')).toBeInTheDocument();
+			expect(await screen.findByText('Error loading quest')).toBeInTheDocument();
+			await waitFor(() => expect(countStats(calls)).toBe(2));
+		});
+
+		it('offers a retry when only the boss fails to load', async () => {
+			resetTimeZoneSyncState();
+			let fail = true;
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => (fail ? failed() : Response.json(lostBoss))
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: activeBoss } } });
+			const retry = await screen.findByRole('button', { name: 'Reload boss fight' });
+			fail = false;
+			await fireEvent.click(retry);
+			expect(await screen.findByText('Defeat')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Reload boss fight' })).toBeNull();
+		});
+
+		it('never settles or starts a fight when the time zone could not be saved', async () => {
+			resetTimeZoneSyncState();
+			let saved = false;
+			const calls = mockApi({
+				'/api/user/timezone': () => (saved ? Response.json({ success: true }) : failed()),
+				'/api/quests/boss': () => Response.json(activeBoss),
+				'/api/quests/boss/start': () => Response.json({ success: true })
+			});
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'Asia/Tokyo', boss: lostBoss } }
+			});
+			const retry = await screen.findByRole('button', { name: 'Reload boss fight' });
+			await fireEvent.click(screen.getByRole('button', { name: 'Start Weekly Boss Fight' }));
+			await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(2));
+			expect(calls.filter((url) => url.startsWith('/api/quests/boss'))).toEqual([]);
+
+			saved = true;
+			await fireEvent.click(retry);
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+		});
+
+		it('saves the time zone again when an earlier sync no longer matches the page data', async () => {
+			resetTimeZoneSyncState();
+			const calls = mockApi({
+				'/api/user/timezone': () => Response.json({ success: true }),
+				'/api/quests/boss': () => Response.json(activeBoss)
+			});
+			await syncBrowserTimeZone('Asia/Tokyo');
+			calls.length = 0;
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'Asia/Tokyo', boss: lostBoss } }
+			});
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+			expect(calls.indexOf('/api/user/timezone')).toBeGreaterThanOrEqual(0);
+			expect(calls.indexOf('/api/user/timezone')).toBeLessThan(
+				calls.findIndex((url) => url.startsWith('/api/quests/boss'))
+			);
+		});
+
+		it('loads the boss after its server snapshot failed', async () => {
+			resetTimeZoneSyncState();
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(activeBoss)
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: null } } });
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+		});
+
+		it('refreshes the plan when a start is rejected for too few habits', async () => {
+			resetTimeZoneSyncState();
+			let rejected = false;
+			const tooFew: BossOverview = {
+				...lostBoss,
+				state: 'not_enough',
+				preview: { totalPlannedHits: 4 },
+				encounter: null
+			};
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(rejected ? tooFew : lostBoss),
+				'/api/quests/boss/start': () => {
+					rejected = true;
+					return Response.json({ error: 'Not enough' }, { status: 400 });
+				}
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: lostBoss } } });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Start Weekly Boss Fight' })
+			);
+			expect(await screen.findByText(/This week has 4 planned hits/)).toBeInTheDocument();
+			expect(await screen.findByRole('alert')).toHaveTextContent('Not enough');
+			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+
+		it('reloads the boss when a start conflicts with another tab', async () => {
+			resetTimeZoneSyncState();
+			let started = false;
+			mockApi({
+				'/api/user/timezone': () => Response.json({ ok: true }),
+				'/api/quests/boss': () => Response.json(started ? activeBoss : lostBoss),
+				'/api/quests/boss/start': () => {
+					started = true;
+					return Response.json({ error: 'Already started' }, { status: 409 });
+				}
+			});
+			render(QuestsPage, { props: { data: { userTimezone: 'UTC', boss: lostBoss } } });
+			await fireEvent.click(
+				await screen.findByRole('button', { name: 'Start Weekly Boss Fight' })
+			);
+			expect(await screen.findByText('Active')).toBeInTheDocument();
+			expect(screen.queryByRole('button', { name: 'Start Weekly Boss Fight' })).toBeNull();
+		});
+
+		const readySkill = buildBossSkillView({
+			classType: 'warrior',
+			plannedHits: 5,
+			bossHealth: 248,
+			bossHealthMax: 350,
+			hearts: 3,
+			heartsMax: 3,
+			playerHealthMax: 20,
+			landedHits: 2,
+			skillUses: 0,
+			todayHits: { actual: 1, planned: 5 },
+			currentDamage: 102
+		});
+		const skillBoss: BossOverview = {
+			...activeBoss,
+			encounter: { ...activeBoss.encounter!, skill: readySkill }
+		};
+		const questPayload = {
+			id: 'q-skill',
+			title: 'Boss Skill Quest',
+			description: 'Test quest.',
+			narrative: 'Story.',
+			difficulty: 'easy',
+			status: 'available',
+			currentQuestion: 0,
+			totalQuestions: 5,
+			correctAnswers: 0,
+			statChecksPassed: 0,
+			expRewardBase: 50,
+			expRewardBonus: 100
+		};
+		const statsPayload = {
+			strength: 10,
+			dexterity: 10,
+			constitution: 10,
+			intelligence: 10,
+			wisdom: 10,
+			charisma: 10,
+			statBoostPoints: 0,
+			availableLevelPoints: 0
+		};
+
+		it('posts today and the seen uses when using a boss skill and updates the card', async () => {
+			resetTimeZoneSyncState();
+			const updatedSkill = buildBossSkillView({
+				classType: 'warrior',
+				plannedHits: 5,
+				bossHealth: 233,
+				bossHealthMax: 350,
+				hearts: 3,
+				heartsMax: 3,
+				playerHealthMax: 20,
+				landedHits: 2,
+				skillUses: 1,
+				todayHits: { actual: 1, planned: 5 },
+				currentDamage: 102
+			});
+			const updatedEncounter = {
+				...skillBoss.encounter!,
+				bossHealth: 233,
+				skill: updatedSkill
+			};
+			const calls: Array<{ url: string; init?: RequestInit }> = [];
+			globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				calls.push({ url, init });
+				const path = url.split('?')[0];
+				if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+				if (path === '/api/quests/boss') return Promise.resolve(Response.json(skillBoss));
+				if (url === '/api/quests/daily') return Promise.resolve(Response.json(questPayload));
+				if (url === '/api/character/stat-boost-points') {
+					return Promise.resolve(Response.json(statsPayload));
+				}
+				if (path === '/api/quests/boss/skill' && init?.method === 'POST') {
+					return Promise.resolve(
+						Response.json({
+							success: true,
+							skillKey: 'finishing_blow',
+							skillName: 'Finishing Blow',
+							damage: 15,
+							missesRestored: 0,
+							healthRestored: 0,
+							empoweredHitsAdded: 0,
+							remainingHealth: 233,
+							result: null,
+							rewards: null,
+							encounter: updatedEncounter
+						})
+					);
+				}
+				return Promise.resolve(new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'UTC', boss: skillBoss } }
+			});
+			await fireEvent.click(await screen.findByRole('button', { name: 'Use Skill' }));
+			await waitFor(() => {
+				expect(screen.getByText('Uses left: 1 / 2')).toBeInTheDocument();
+			});
+			const skillCall = calls.find((call) => call.url === '/api/quests/boss/skill');
+			expect(skillCall?.init?.method).toBe('POST');
+			const body = JSON.parse(String(skillCall?.init?.body)) as {
+				today: string;
+				uses: number;
+				encounterId: string;
+				expectedDamage: number;
+				expectedRestoredMisses: number;
+				expectedRestoredHealth: number;
+			};
+			expect(body.uses).toBe(0);
+			expect(body.today).toBe(skillBoss.encounter?.today);
+			expect(body.encounterId).toBe(skillBoss.encounter?.id);
+			expect(body.expectedDamage).toBe(readySkill.strikeDamage);
+			expect(body.expectedRestoredMisses).toBe(readySkill.restoredMisses);
+			expect(body.expectedRestoredHealth).toBe(readySkill.restoredHealth);
+			expect(screen.getByText('233 / 350')).toBeInTheDocument();
+		});
+
+		it('reloads the boss when a skill use conflicts and refreshes stats after a skill win', async () => {
+			resetTimeZoneSyncState();
+			let bossLoads = 0;
+			const calls: string[] = [];
+			globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				calls.push(url);
+				const path = url.split('?')[0];
+				if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+				if (path === '/api/quests/boss') {
+					bossLoads++;
+					return Promise.resolve(Response.json(bossLoads === 1 ? skillBoss : lostBoss));
+				}
+				if (url === '/api/quests/daily') return Promise.resolve(Response.json(questPayload));
+				if (url === '/api/character/stat-boost-points') {
+					return Promise.resolve(Response.json(statsPayload));
+				}
+				if (path === '/api/quests/boss/skill' && init?.method === 'POST') {
+					return Promise.resolve(
+						Response.json({ error: 'The fight changed. Reload and try again.' }, { status: 409 })
+					);
+				}
+				return Promise.resolve(new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'UTC', boss: skillBoss } }
+			});
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Use Skill' })).not.toBeDisabled()
+			);
+			await fireEvent.click(screen.getByRole('button', { name: 'Use Skill' }));
+			expect(await screen.findByText('Defeat')).toBeInTheDocument();
+			expect(bossLoads).toBeGreaterThanOrEqual(2);
+
+			resetTimeZoneSyncState();
+			calls.length = 0;
+			const wonEncounter = {
+				...skillBoss.encounter!,
+				status: 'won' as const,
+				bossHealth: 0,
+				rewards: { xp: 150, gold: 100 },
+				skill: null
+			};
+			globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				calls.push(url);
+				const path = url.split('?')[0];
+				if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+				if (path === '/api/quests/boss') return Promise.resolve(Response.json(skillBoss));
+				if (url === '/api/quests/daily') return Promise.resolve(Response.json(questPayload));
+				if (url === '/api/character/stat-boost-points') {
+					return Promise.resolve(Response.json(statsPayload));
+				}
+				if (path === '/api/quests/boss/skill' && init?.method === 'POST') {
+					return Promise.resolve(
+						Response.json({
+							success: true,
+							skillKey: 'finishing_blow',
+							skillName: 'Finishing Blow',
+							damage: 350,
+							missesRestored: 0,
+							healthRestored: 0,
+							empoweredHitsAdded: 0,
+							remainingHealth: 0,
+							result: 'won',
+							rewards: { xp: 150, gold: 100 },
+							encounter: wonEncounter
+						})
+					);
+				}
+				return Promise.resolve(new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'UTC', boss: skillBoss } }
+			});
+			await fireEvent.click(await screen.findByRole('button', { name: 'Use Skill' }));
+			expect(await screen.findByText('Victory')).toBeInTheDocument();
+			expect(screen.getByText(/150 XP, 100 Gold/)).toBeInTheDocument();
+			await waitFor(() =>
+				expect(calls.filter((url) => url === '/api/character/stat-boost-points')).toHaveLength(2)
+			);
+		});
+
+		it('reloads the boss after an ambiguous skill response without retrying the mutation', async () => {
+			resetTimeZoneSyncState();
+			let bossLoads = 0;
+			const calls: Array<{ url: string; method?: string }> = [];
+			const wonBoss: BossOverview = {
+				state: 'won',
+				weekStart: '2026-01-05',
+				weekEnd: '2026-01-11',
+				minPlannedHits: 5,
+				preview: null,
+				encounter: {
+					...skillBoss.encounter!,
+					status: 'won',
+					bossHealth: 0,
+					rewards: { xp: 150, gold: 100 },
+					skill: null
+				}
+			};
+			globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+				calls.push({ url, method: init?.method });
+				const path = url.split('?')[0];
+				if (path === '/api/user/timezone') return Promise.resolve(Response.json({ ok: true }));
+				if (path === '/api/quests/boss') {
+					bossLoads++;
+					return Promise.resolve(Response.json(bossLoads === 1 ? skillBoss : wonBoss));
+				}
+				if (url === '/api/quests/daily') return Promise.resolve(Response.json(questPayload));
+				if (url === '/api/character/stat-boost-points') {
+					return Promise.resolve(Response.json(statsPayload));
+				}
+				if (path === '/api/quests/boss/skill' && init?.method === 'POST') {
+					return Promise.reject(new Error('network down'));
+				}
+				return Promise.resolve(new Response('{}', { status: 404 }));
+			}) as unknown as typeof fetch;
+			render(QuestsPage, {
+				props: { data: { userTimezone: 'UTC', boss: skillBoss } }
+			});
+			await waitFor(() =>
+				expect(screen.getByRole('button', { name: 'Use Skill' })).not.toBeDisabled()
+			);
+			await fireEvent.click(screen.getByRole('button', { name: 'Use Skill' }));
+			expect(await screen.findByText('Victory')).toBeInTheDocument();
+			expect(screen.getByText(/150 XP, 100 Gold/)).toBeInTheDocument();
+			expect(
+				calls.filter((call) => call.url === '/api/quests/boss/skill' && call.method === 'POST')
+			).toHaveLength(1);
+			expect(bossLoads).toBeGreaterThanOrEqual(2);
+		});
 	});
 });

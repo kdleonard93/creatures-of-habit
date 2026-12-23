@@ -199,6 +199,56 @@ export const habitStreak = sqliteTable('habit_streak', {
     };
 });
 
+// Weekly Boss Fight Tables
+export const bossEncounter = sqliteTable('boss_encounter', {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    userId: text('user_id')
+        .notNull()
+        .references(() => user.id, { onDelete: 'cascade' }),
+    weekStart: text('week_start').notNull(),
+    bossKey: text('boss_key').notNull(),
+    storyIntro: text('story_intro').notNull(),
+    storyWin: text('story_win').notNull(),
+    storyLoss: text('story_loss').notNull(),
+    storySource: text('story_source', { enum: ['ai', 'fallback'] }).notNull().default('fallback'),
+    totalPlannedHits: integer('total_planned_hits').notNull(),
+    bossHealth: integer('boss_health').notNull(),
+    bossHealthMax: integer('boss_health_max').notNull(),
+    // Misses left before defeat. Shown to the player as a share of playerHealthMax.
+    hearts: integer('hearts').notNull(),
+    heartsMax: integer('hearts_max').notNull(),
+    playerHealthMax: integer('player_health_max').notNull().default(0),
+    skillUses: integer('skill_uses').notNull().default(0),
+    empoweredHits: integer('empowered_hits').notNull().default(0),
+    status: text('status', { enum: ['active', 'won', 'lost'] }).notNull().default('active'),
+    createdAt: text('created_at').default(sql`CURRENT_TIMESTAMP`).notNull(),
+    endedAt: text('ended_at'),
+}, (table) => {
+    return {
+        uniqueUserBossWeek: unique('unique_boss_encounter_user_week').on(
+            table.userId,
+            table.weekStart
+        ),
+        userStatusIdx: index('idx_boss_encounter_user_status').on(table.userId, table.status),
+    };
+});
+
+export const bossEncounterDay = sqliteTable('boss_encounter_day', {
+    id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),
+    encounterId: text('encounter_id')
+        .notNull()
+        .references(() => bossEncounter.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(),
+    plannedHabitIds: text('planned_habit_ids').notNull(),
+    plannedHits: integer('planned_hits').notNull(),
+    actualHits: integer('actual_hits').notNull().default(0),
+    settled: integer('settled', { mode: 'boolean' }).notNull().default(false),
+}, (table) => {
+    return {
+        uniqueEncounterDay: unique('unique_boss_encounter_day').on(table.encounterId, table.day),
+    };
+});
+
 // Quest System Tables
 export const questTemplates = sqliteTable('quest_templates', {
     id: text('id').primaryKey().$defaultFn(() => crypto.randomUUID()),

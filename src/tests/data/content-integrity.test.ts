@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { CreatureClass, CreatureRace, type CreatureClassType, type CreatureStats } from '$lib/types';
 import { raceDefinitions } from '$lib/data/races';
 import { classDefinitions } from '$lib/data/classes';
+import { classSkills, describeClassSkill } from '$lib/data/classSkills';
 import { equipmentDefinitions } from '$lib/data/equipment';
+import { bossCatalog, getBossDefinition, pickBossAvoiding } from '$lib/data/bosses';
 import { raceIcons } from '$lib/assets/raceIcons';
 import { classIcons } from '$lib/assets/classIcons';
 import gameIconsSubset from '$lib/assets/game-icons.json';
@@ -88,14 +90,6 @@ describe('RPG content catalog integrity', () => {
 				expect(skill.trim().length).toBeGreaterThan(0);
 			}
 
-			expect(def.abilities.length).toBeGreaterThan(0);
-			for (const ability of def.abilities) {
-				expect(ability.name.trim().length).toBeGreaterThan(0);
-				expect(ability.description.trim().length).toBeGreaterThan(0);
-				expect(Number.isInteger(ability.levelRequired)).toBe(true);
-				expect(ability.levelRequired).toBeGreaterThanOrEqual(1);
-			}
-
 			const usedSlots = new Set<string>();
 			for (const startingItem of def.startingEquipment) {
 				const item = equipmentDefinitions[startingItem.itemId];
@@ -121,6 +115,75 @@ describe('RPG content catalog integrity', () => {
 
 			const iconSvg = classIcons[classKey];
 			expect(iconSvg, `missing SVG icon for class ${classKey}`).toContain('<svg');
+		}
+	});
+
+	it('defines one complete, valid boss skill for every CreatureClass', () => {
+		expect(Object.keys(classSkills).sort()).toEqual([...allClasses].sort());
+		const seenKeys = new Set<string>();
+		const seenNames = new Set<string>();
+		const validConditions = new Set([
+			'boss_health_at_or_below',
+			'boss_health_above',
+			'misses_at_or_below_half',
+			'today_perfect'
+		]);
+		for (const classKey of allClasses) {
+			const skill = classSkills[classKey];
+			expect(skill, `missing boss skill for ${classKey}`).toBeDefined();
+			expect(skill.key.trim().length).toBeGreaterThan(0);
+			expect(seenKeys.has(skill.key), `duplicate skill key "${skill.key}"`).toBe(false);
+			seenKeys.add(skill.key);
+			expect(skill.name.trim().length).toBeGreaterThan(0);
+			expect(seenNames.has(skill.name), `duplicate skill name "${skill.name}"`).toBe(false);
+			seenNames.add(skill.name);
+			expect(skill.chargePercent).toBe(classKey === 'engineer' ? 20 : 25);
+			expect(skill.maxUses).toBe(classKey === 'engineer' ? 3 : 2);
+			expect(Number.isInteger(skill.restorePercent)).toBe(true);
+			expect(skill.restorePercent).toBeGreaterThan(0);
+			if (skill.strikePercent !== null) {
+				expect(skill.strikePercent).toBeGreaterThan(0);
+			}
+			if (skill.empower) {
+				expect(skill.empower.percent).toBe(50);
+				expect(skill.empower.hitsDivisor).toBe(10);
+			}
+			expect(Boolean(skill.strikePercent !== null || skill.empower)).toBe(true);
+			if (skill.bonus) {
+				expect(validConditions.has(skill.bonus.condition.type)).toBe(true);
+				expect(
+					Boolean(skill.bonus.restorePercent !== undefined || skill.bonus.strikePercent !== undefined)
+				).toBe(true);
+			}
+			const description = describeClassSkill(skill);
+			const missesDescription = describeClassSkill(skill, { useMisses: true });
+			expect(description.trim().length).toBeGreaterThan(0);
+			expect(description).toContain(`${skill.restorePercent}%`);
+			expect(description).toContain('as whole misses (rounded up), converted to health');
+			expect(missesDescription).toContain('as whole misses (rounded up)');
+			expect(missesDescription).not.toContain('converted to health');
+			if (skill.strikePercent !== null) expect(description).toContain(`${skill.strikePercent}%`);
+			if (skill.bonus?.restorePercent !== undefined) {
+				expect(description).toContain(`${skill.bonus.restorePercent}%`);
+			}
+			if (skill.bonus?.strikePercent !== undefined) {
+				expect(description).toContain(`${skill.bonus.strikePercent}%`);
+			}
+			if (skill.empower) expect(description).toContain(`${skill.empower.percent}%`);
+			if (skill.bonus) {
+				switch (skill.bonus.condition.type) {
+					case 'boss_health_at_or_below':
+					case 'boss_health_above':
+						expect(description).toContain(`${skill.bonus.condition.percent}%`);
+						break;
+					case 'misses_at_or_below_half':
+						expect(description).toContain('half or fewer of your misses');
+						break;
+					case 'today_perfect':
+						expect(description).toContain("today's planned hits");
+						break;
+				}
+			}
 		}
 	});
 
@@ -168,6 +231,32 @@ describe('RPG content catalog integrity', () => {
 		}
 	});
 
+	it('defines at least 6 valid weekly bosses with bundled icons and never repeats the previous boss', () => {
+		expect(bossCatalog.length).toBeGreaterThanOrEqual(6);
+		const seenKeys = new Set<string>();
+		const seenNames = new Set<string>();
+		for (const boss of bossCatalog) {
+			expect(boss.key.trim().length).toBeGreaterThan(0);
+			expect(seenKeys.has(boss.key), `duplicate boss key "${boss.key}"`).toBe(false);
+			seenKeys.add(boss.key);
+			expect(boss.name.trim().length).toBeGreaterThan(0);
+			expect(seenNames.has(boss.name), `duplicate boss name "${boss.name}"`).toBe(false);
+			seenNames.add(boss.name);
+			expect(boss.theme.trim().length).toBeGreaterThan(0);
+			expect(boss.intro.trim().length).toBeGreaterThan(0);
+			expect(boss.win.trim().length).toBeGreaterThan(0);
+			expect(boss.loss.trim().length).toBeGreaterThan(0);
+			expect(getBossDefinition(boss.key)).toEqual(boss);
+			expect(getSvg(boss.icon), `missing boss icon "${boss.icon}"`).toContain('<svg');
+		}
+
+		for (const previous of bossCatalog) {
+			for (let roll = 0; roll < 10; roll++) {
+				expect(pickBossAvoiding(previous.key, () => roll / 10).key).not.toBe(previous.key);
+			}
+		}
+	});
+
 	it('bundles all required stat icons and valid SVG data in game-icons.json', () => {
 		for (const slug of STAT_ICON_SLUGS) {
 			expect(getSvg(slug), `missing bundled stat icon "${slug}"`).toContain('<svg');
@@ -175,7 +264,7 @@ describe('RPG content catalog integrity', () => {
 
 		const bundledKeys = Object.keys(gameIconsSubset.icons);
 		expect(bundledKeys.length).toBeGreaterThanOrEqual(
-			STAT_ICON_SLUGS.length + allRaces.length + allClasses.length
+			STAT_ICON_SLUGS.length + allRaces.length + allClasses.length + bossCatalog.length
 		);
 		for (const slug of bundledKeys) {
 			expect(getSvg(slug), `bundled icon "${slug}" failed to render`).toContain('<svg');

@@ -1,9 +1,17 @@
 import { json } from '@sveltejs/kit';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { RequestHandler } from './$types';
 import { db } from '$lib/server/db';
-import { habit, habitCompletion, habitFrequency, habitStreak, user } from '$lib/server/db/schema';
+import {
+	bossEncounter,
+	bossEncounterDay,
+	habit,
+	habitCompletion,
+	habitFrequency,
+	habitStreak,
+	user
+} from '$lib/server/db/schema';
 import { requireDevUser } from '$lib/server/devGuard';
 import {
 	addDays,
@@ -90,11 +98,12 @@ export const POST: RequestHandler = async (event) => {
 				.where(and(...conditions));
 
 			if (targetHabits.length === 0) {
-				return { habitsUpdated: 0, completionsShifted: 0 };
+				return { habitsUpdated: 0, completionsShifted: 0, bossEncountersShifted: 0 };
 			}
 
 			let habitsUpdated = 0;
 			let completionsShifted = 0;
+			let bossEncountersShifted = 0;
 
 			for (const row of targetHabits) {
 				const frequency = (row.frequencyName as HabitFrequencyName | null) ?? 'daily';
@@ -206,10 +215,21 @@ export const POST: RequestHandler = async (event) => {
 					.where(eq(user.id, guard.user.id));
 			}
 
-			return {
-				habitsUpdated,
-				completionsShifted
-			};
+			// Shift fights and days only when a habit was shifted; the prefix avoids unique collisions.
+			if (habitsUpdated > 0) {
+				const userEncounters = eq(bossEncounter.userId, guard.user.id);
+				const offset = `-${days} days`;
+				const [countRow] = await tx.all<{ count: number }>(
+					sql`SELECT count(*) AS count FROM boss_encounter WHERE user_id = ${guard.user.id}`
+				);
+				bossEncountersShifted = Number(countRow?.count ?? 0);
+				await tx.update(bossEncounter).set({ weekStart: sql`'~' || ${bossEncounter.weekStart}` }).where(userEncounters);
+				await tx.update(bossEncounter).set({ weekStart: sql`date(substr(${bossEncounter.weekStart}, 2), ${offset})` }).where(userEncounters);
+				const dayScope = sql`${bossEncounterDay.encounterId} IN (SELECT id FROM boss_encounter WHERE user_id = ${guard.user.id})`;
+				await tx.update(bossEncounterDay).set({ day: sql`'~' || ${bossEncounterDay.day}` }).where(dayScope);
+				await tx.update(bossEncounterDay).set({ day: sql`date(substr(${bossEncounterDay.day}, 2), ${offset})` }).where(dayScope);
+			}
+			return { habitsUpdated, completionsShifted, bossEncountersShifted };
 		});
 
 		if (result.habitsUpdated === 0) {

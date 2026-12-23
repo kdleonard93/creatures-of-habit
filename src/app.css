@@ -390,3 +390,10 @@
 		background-image: linear-gradient(90deg, hsl(var(--xp-from)), hsl(var(--xp-to)));
 	}
 }
+
+/* Keep collapsed toast stacks visibly layered so multiple notifications are discoverable. */
+[data-sonner-toaster] [data-sonner-toast][data-expanded='false'][data-front='false'] {
+	--y: translateY(calc(var(--lift) * 22px * var(--toasts-before)))
+		scale(calc(1 - var(--toasts-before) * 0.05));
+	border-color: color-mix(in srgb, currentColor 22%, transparent);
+}

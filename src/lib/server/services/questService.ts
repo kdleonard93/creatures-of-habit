@@ -23,6 +23,8 @@ import { EMPTY_AI_USAGE, getAiConfig, isAiConfigured } from '$lib/server/ai/clie
 import {
 	buildQuestAiAnalyticsEvent,
 	generateQuestContent,
+	getAiCreatureName,
+	removeUsername,
 	QuestGenerationError,
 	type QuestGenerationOptions,
 	type QuestStatName
@@ -299,9 +301,11 @@ async function generateDailyQuest(
 			race: creature.race,
 			class: creature.class,
 			level: creature.level,
-			background: creature.background
+			background: creature.background,
+			username: user.username
 		})
 		.from(creature)
+		.innerJoin(user, eq(user.id, creature.userId))
 		.where(eq(creature.userId, userId))
 		.limit(1);
 
@@ -326,6 +330,8 @@ async function generateDailyQuest(
 	let questionDrafts: QuestionDraft[] | null = null;
 
 	if (isAiConfigured(options.aiOptions?.config)) {
+		// Older quests may quote a creature name that contains the username.
+		const isSafeHistory = (text: string) => removeUsername(text, creatureRow?.username) === text;
 		try {
 			const generated = await generateQuestContent(
 				{
@@ -336,15 +342,15 @@ async function generateDailyQuest(
 						difficulty: template.difficulty
 					},
 					creature: {
-						name: creatureRow?.name ?? 'Adventurer',
+						name: getAiCreatureName(creatureRow?.name, creatureRow?.username),
 						race: creatureRow?.race ?? 'human',
 						class: creatureRow?.class ?? 'warrior',
 						level: creatureRow?.level ?? 1,
 						background: resolvedBackground
 					},
 					stats,
-					recentQuestions,
-					recentTitles: recentQuests.map((q) => q.title)
+					recentQuestions: recentQuestions.filter(isSafeHistory),
+					recentTitles: recentQuests.map((q) => q.title).filter(isSafeHistory)
 				},
 				options.aiOptions
 			);

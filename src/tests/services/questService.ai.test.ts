@@ -16,7 +16,8 @@ import {
 	creatureStats,
 	questInstances,
 	questQuestions,
-	questTemplates
+	questTemplates,
+	user
 } from '$lib/server/db/schema';
 import { asc, eq } from 'drizzle-orm';
 import type { GeneratedQuestContent } from '$lib/server/ai/questGenerator';
@@ -190,6 +191,42 @@ describe('AI quest generation, timezone quest_date, deduplication, and correctne
 		expect(answerResult.outcome).toBe(aiPayload.questions[0].choiceAOutcome);
 		expect(answerResult.nextQuestion).not.toHaveProperty('choiceAOutcome');
 		expect(answerResult.nextQuestion).not.toHaveProperty('choiceBOutcome');
+	});
+
+	it('sends a generic creature name when it matches the username', async () => {
+		const { owner } = await seedPlayer();
+		await seedTemplates(1);
+		// An earlier quest quotes the creature name from before the username changed.
+		const earlier = await getDailyQuest(owner.id, {
+			timeZone: 'UTC',
+			now: new Date('2026-06-13T12:00:00Z'),
+			aiOptions: { config: { apiKey: '' } }
+		});
+		await testDb.db
+			.update(questInstances)
+			.set({ title: 'Alden and the Lost Bell' })
+			.where(eq(questInstances.id, earlier.id));
+		await testDb.db
+			.update(questQuestions)
+			.set({ questionText: 'Alden, which path do you take?' })
+			.where(eq(questQuestions.questInstanceId, earlier.id));
+		await testDb.db.update(user).set({ username: 'alden' }).where(eq(user.id, owner.id));
+		await testDb.db
+			.update(creature)
+			.set({ name: 'Sir Alden' })
+			.where(eq(creature.userId, owner.id));
+		const fetchSpy = vi.fn().mockRejectedValue(new Error('offline'));
+		await getDailyQuest(owner.id, {
+			timeZone: 'UTC',
+			now: new Date('2026-06-14T12:00:00Z'),
+			aiOptions: {
+				config: { apiKey: 'sk-test' },
+				fetchImpl: fetchSpy as unknown as typeof fetch
+			}
+		});
+		const requestBody = String((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body);
+		expect(requestBody).toContain('Creature name: Adventurer');
+		expect(requestBody).not.toMatch(/alden/i);
 	});
 
 	it('falls back cleanly to static questions when OpenRouter fails or returns invalid data', async () => {

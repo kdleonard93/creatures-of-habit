@@ -123,7 +123,14 @@ describe('habits sub-routes and quests/+page.server.ts', () => {
 		it('allows authenticated users', async () => {
 			const user = await seedUser(testDb.db);
 			const data = await loadQuests(createRequestEvent({ url: '/quests', user }) as never);
-			expect(data).toEqual({ userTimezone: null });
+			expect(data).toMatchObject({
+				userTimezone: null,
+				boss: {
+					state: 'not_enough',
+					minPlannedHits: 5,
+					preview: { totalPlannedHits: 0 }
+				}
+			});
 		});
 	});
 });

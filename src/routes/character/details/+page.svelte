@@ -9,6 +9,7 @@
 	} from '$lib/components/ui/card';
 	import { raceDefinitions } from '$lib/data/races';
 	import { classDefinitions } from '$lib/data/classes';
+	import { describeClassSkill, getClassSkill } from '$lib/data/classSkills';
 	import { equipmentDefinitions } from '$lib/data/equipment';
 	import { raceIcons } from '$lib/assets/raceIcons';
 	import { classIcons } from '$lib/assets/classIcons';
@@ -58,6 +59,8 @@
 	const baseStats = $derived(pickCoreStats(data.stats));
 	const raceInfo = $derived(raceDefinitions[creature.race as CreatureRaceType]);
 	const classInfo = $derived(classDefinitions[creature.class as CreatureClassType]);
+	const classSkill = $derived(getClassSkill(creature.class as CreatureClassType));
+	const classSkillDescription = $derived(describeClassSkill(classSkill));
 
 	const equipmentData = $derived((data.equipment as EquipmentRecord[]) || []);
 
@@ -366,30 +369,17 @@
 
 					<div class="mt-3.5">
 						<h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-							Class Abilities
+							Boss Skill
 						</h4>
-						<ul class="mt-2 space-y-2">
-							{#each classInfo?.abilities ?? [] as ability}
-								{@const locked = creatureLevel < ability.levelRequired}
-								<li
-									class="rounded-xl border p-3 text-sm {locked
-										? 'border-border/60 bg-muted/40'
-										: 'border-border/70 bg-surface/60'}"
-								>
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-semibold text-foreground">{ability.name}</span>
-										{#if locked}
-											<Badge variant="outline" class="font-mono text-[11px]">
-												Lvl {ability.levelRequired}
-											</Badge>
-										{/if}
-									</div>
-									<span class="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
-										{ability.description}
-									</span>
-								</li>
-							{/each}
-						</ul>
+						<div class="mt-2 rounded-xl border border-border/70 bg-surface/60 p-3 text-sm">
+							<span class="block font-semibold text-foreground">{classSkill.name}</span>
+							<span class="mt-0.5 block text-xs leading-relaxed text-muted-foreground">
+								{classSkillDescription}
+							</span>
+							<span class="mt-1 block text-xs leading-relaxed text-muted-foreground">
+								Available from level 1 on the weekly boss fight card. Land planned hits to charge it.
+							</span>
+						</div>
 					</div>
 				</div>
 
@@ -414,11 +404,11 @@
 			</CardContent>
 		</Card>
 
-		<!-- Equipment and Skills -->
+		<!-- Equipment and Vitality -->
 		<Card class="overflow-hidden">
 			<CardHeader class="border-b border-border/70 bg-surface/40 pb-4">
-				<CardTitle>Equipment & Skills</CardTitle>
-				<CardDescription>Vitality, gear bonuses, and proficiencies</CardDescription>
+				<CardTitle>Equipment & Vitality</CardTitle>
+				<CardDescription>Vitality, gear bonuses, and affinities</CardDescription>
 			</CardHeader>
 			<CardContent class="space-y-6 pt-5">
 				<!-- Health -->
@@ -478,18 +468,6 @@
 						<ShoppingBag class="h-3.5 w-3.5" />
 						Manage Inventory &amp; Buy Gear
 					</Button>
-				</div>
-
-				<!-- Skills -->
-				<div class="border-t border-border/70 pt-5">
-					<h3 class="mb-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-						Skills
-					</h3>
-					<div class="flex flex-wrap gap-1.5">
-						{#each classInfo.startingSkills as skill}
-							<Badge variant="secondary" class="capitalize">{skill}</Badge>
-						{/each}
-					</div>
 				</div>
 
 				<!-- Racial Bonuses -->

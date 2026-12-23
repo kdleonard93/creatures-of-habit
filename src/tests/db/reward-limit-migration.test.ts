@@ -86,6 +86,16 @@ describe('0010 daily reward limit migration', () => {
 			await client.execute(statement);
 		}
 
+		// Apply any later migrations so the full drift checker can see the current schema.
+		for (const laterName of files.slice(targetIndex + 1)) {
+			const laterStatements = splitStatements(
+				readFileSync(join(migrationsDir, laterName), 'utf8')
+			);
+			for (const statement of laterStatements) {
+				await client.execute(statement);
+			}
+		}
+
 		const columns = await client.execute('PRAGMA table_info("user")');
 		const names = columns.rows.map((row) => String(row.name));
 		expect(names).toEqual(expect.arrayContaining(['reward_date', 'rewarded_completions']));

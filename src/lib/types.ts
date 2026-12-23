@@ -52,11 +52,6 @@ export interface ClassAttributes {
 		name: string;
 	}>;
 	startingSkills: string[];
-	abilities: Array<{
-		name: string;
-		description: string;
-		levelRequired: number;
-	}>;
 	primaryStats: Array<keyof CreatureStats>;
 }
 

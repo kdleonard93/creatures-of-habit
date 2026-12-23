@@ -29,6 +29,8 @@ const EXPECTED: Record<string, string[]> = {
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
 	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
+	boss_encounter: ['id', 'user_id', 'week_start', 'boss_key', 'story_intro', 'story_win', 'story_loss', 'story_source', 'total_planned_hits', 'boss_health', 'boss_health_max', 'hearts', 'hearts_max', 'player_health_max', 'skill_uses', 'empowered_hits', 'status', 'created_at', 'ended_at'],
+	boss_encounter_day: ['id', 'encounter_id', 'day', 'planned_habit_ids', 'planned_hits', 'actual_hits', 'settled'],
 	notification: [
 		'user_id',
 		'type',
@@ -63,7 +65,8 @@ const REQUIRED_INDEXES = [
 	'unique_habit_category_user_name',
 	'unique_habit_streak_habit',
 	'unique_quest_question_number',
-	'unique_user_milestone_key'
+	'unique_user_milestone_key',
+	'unique_boss_encounter_user_week', 'unique_boss_encounter_day', 'idx_boss_encounter_user_status'
 ];
 
 const REDUNDANT_INDEXES = [
@@ -74,7 +77,7 @@ const REDUNDANT_INDEXES = [
 
 const REMOVED_TABLES = ['daily_habit_tracker', 'user_key'];
 
-const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
+const DUPLICATE_CHECKS: Array<{ label: string; sql: string; table?: string }> = [
 	{
 		label: 'duplicate (habit_id, completed_at) rows',
 		sql: 'SELECT habit_id, completed_at, count() AS c FROM habit_completion GROUP BY habit_id, completed_at HAVING c > 1 LIMIT 5'
@@ -106,7 +109,9 @@ const DUPLICATE_CHECKS: Array<{ label: string; sql: string }> = [
 	{
 		label: 'duplicate user_milestone(user_id, milestone_key) rows',
 		sql: 'SELECT user_id, milestone_key, count() AS c FROM user_milestone GROUP BY user_id, milestone_key HAVING c > 1 LIMIT 5'
-	}
+	},
+	{ label: 'duplicate boss_encounter(user_id, week_start) rows', sql: 'SELECT user_id, week_start, count() AS c FROM boss_encounter GROUP BY user_id, week_start HAVING c > 1 LIMIT 5', table: 'boss_encounter' },
+	{ label: 'duplicate boss_encounter_day(encounter_id, day) rows', sql: 'SELECT encounter_id, day, count() AS c FROM boss_encounter_day GROUP BY encounter_id, day HAVING c > 1 LIMIT 5', table: 'boss_encounter_day' }
 ];
 
 async function main() {
@@ -158,6 +163,10 @@ async function main() {
 		}
 
 		for (const check of DUPLICATE_CHECKS) {
+			if (check.table && !tableColumns.get(check.table)?.length) {
+				console.log(`${check.label}: skipped (table missing)`);
+				continue;
+			}
 			const dupes = await client.execute(check.sql);
 			if (dupes.rows.length > 0) drift = true;
 			console.log(`${check.label}: ${dupes.rows.length}`);
