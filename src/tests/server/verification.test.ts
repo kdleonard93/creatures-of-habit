@@ -31,6 +31,7 @@ describe('getVerificationGate', () => {
 			'/api/habits/123/complete',
 			'/api/quests/daily',
 			'/api/quests/boss/start',
+			'/api/quests/boss/skill',
 			'/api/character/boost-stat',
 			'/api/notifications',
 			'/api/categories/defaults'

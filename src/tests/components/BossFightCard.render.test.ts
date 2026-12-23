@@ -1,11 +1,29 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/svelte';
 import BossFightCard from '$lib/components/quests/BossFightCard.svelte';
-import type { BossEncounterView, BossOverview } from '$lib/shared/boss';
+import { buildBossSkillView, type BossEncounterView, type BossOverview } from '$lib/shared/boss';
+
+function buildSkill(overrides: Partial<Parameters<typeof buildBossSkillView>[0]> = {}) {
+	return buildBossSkillView({
+		classType: 'warrior',
+		plannedHits: 5,
+		bossHealth: 350,
+		bossHealthMax: 350,
+		hearts: 2,
+		heartsMax: 3,
+		playerHealthMax: 20,
+		landedHits: 1,
+		skillUses: 0,
+		todayHits: { actual: 0, planned: 5 },
+		currentDamage: 102,
+		...overrides
+	});
+}
 
 function buildEncounter(overrides: Partial<BossEncounterView> = {}): BossEncounterView {
 	return {
 		id: 'enc-1',
+		today: '2026-01-05',
 		weekStart: '2026-01-05',
 		weekEnd: '2026-01-11',
 		bossKey: 'ironhorn',
@@ -29,6 +47,7 @@ function buildEncounter(overrides: Partial<BossEncounterView> = {}): BossEncount
 		daysLeft: 4,
 		todayHits: { actual: 1, planned: 5 },
 		rewards: null,
+		skill: buildSkill(),
 		...overrides
 	};
 }
@@ -106,7 +125,11 @@ describe('BossFightCard (rendered)', () => {
 		render(BossFightCard, {
 			props: {
 				boss: buildOverview('active', {
-					encounter: buildEncounter({ playerHealth: 0, playerHealthMax: 0 }),
+					encounter: buildEncounter({
+						playerHealth: 0,
+						playerHealthMax: 0,
+						skill: buildSkill({ playerHealthMax: 0, landedHits: 2, bossHealth: 350 })
+					}),
 					preview: null
 				})
 			}
@@ -115,6 +138,75 @@ describe('BossFightCard (rendered)', () => {
 		expect(screen.queryByLabelText('Your health')).toBeNull();
 		expect(screen.getByText('Misses left: 1')).toBeInTheDocument();
 		expect(screen.getByText(/You can miss 1 more/)).toBeInTheDocument();
+		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent(/miss/i);
+		expect(screen.getByTestId('boss-skill-effect')).not.toHaveTextContent(/health/i);
+		expect(screen.getByText(/Restore 3% of planned hits as misses/)).toBeInTheDocument();
+	});
+
+	it('shows the real skill, charge progress, uses left, and a keyboard-focusable use button', async () => {
+		const onUseSkill = vi.fn();
+		const skill = buildSkill({ landedHits: 2 });
+		render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', {
+					encounter: buildEncounter({ skill }),
+					preview: null
+				}),
+				onUseSkill
+			}
+		});
+
+		expect(screen.getByText('Finishing Blow')).toBeInTheDocument();
+		expect(screen.getByText(/Restore 3% of planned hits as health/)).toBeInTheDocument();
+		expect(screen.getByTestId('boss-skill-effect')).toHaveTextContent('Restore 6 health. Strike for 15 damage.');
+		expect(screen.getByTestId('boss-skill-charge')).toHaveTextContent('Charge: 0 / 2 hits');
+		expect(screen.getByText('Uses left: 2 / 2')).toBeInTheDocument();
+		expect(screen.getByText('Charge ready')).toBeInTheDocument();
+		const button = screen.getByRole('button', { name: 'Use Skill' });
+		expect(button).not.toBeDisabled();
+		expect(button).toHaveClass('hover:bg-primary');
+		button.focus();
+		expect(document.activeElement).toBe(button);
+		await fireEvent.click(button);
+		expect(onUseSkill).toHaveBeenCalledTimes(1);
+	});
+
+	it('disables the skill button with a visible reason when no charge is ready', () => {
+		const skill = buildSkill({ landedHits: 1 });
+		render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', {
+					encounter: buildEncounter({ skill }),
+					preview: null
+				})
+			}
+		});
+		expect(screen.getByTestId('boss-skill-charge')).toHaveTextContent('Charge: 1 / 2 hits');
+		expect(
+			screen.getByText('Not charged yet. Land 1 more planned hit.')
+		).toBeInTheDocument();
+		const button = screen.getByRole('button', { name: 'Use Skill' });
+		expect(button).toBeDisabled();
+		expect(button).toHaveAttribute('aria-describedby', 'boss-skill-status');
+	});
+
+	it('wraps the skill layout at 320px without relying on color alone', () => {
+		const originalWidth = window.innerWidth;
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+		render(BossFightCard, {
+			props: {
+				boss: buildOverview('active', {
+					encounter: buildEncounter({ skill: buildSkill({ landedHits: 2 }) }),
+					preview: null
+				})
+			}
+		});
+		const skillBox = screen.getByTestId('boss-skill');
+		expect(skillBox).toHaveClass('min-w-0');
+		expect(skillBox.querySelector('.flex-wrap')).not.toBeNull();
+		expect(screen.getByText('Charge ready')).toBeInTheDocument();
+		expect(screen.getByTestId('boss-skill-effect')).toHaveClass('break-words');
+		Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth });
 	});
 
 	it('warns when the next missed hit ends the fight', () => {

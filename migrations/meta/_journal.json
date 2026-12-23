@@ -92,6 +92,13 @@
       "when": 1798005072455,
       "tag": "0012_boss_player_health",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798014638717,
+      "tag": "0013_sloppy_mentor",
+      "breakpoints": true
     }
   ]
 }

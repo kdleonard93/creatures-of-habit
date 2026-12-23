@@ -84,6 +84,9 @@ describe('0011 weekly boss fight migration', () => {
 		await client.execute(
 			`INSERT INTO boss_encounter (id, user_id, week_start, boss_key, story_intro, story_win, story_loss, total_planned_hits, boss_health, boss_health_max, hearts, hearts_max) VALUES ('old', 'u1', '2026-01-05', 'ironhorn', 'i', 'w', 'l', 10, 500, 700, 4, 5)`
 		);
+		await client.execute(
+			`INSERT INTO boss_encounter_day (id, encounter_id, day, planned_habit_ids, planned_hits, actual_hits, settled) VALUES ('old-day', 'old', '2026-01-05', '[]', 5, 2, 0)`
+		);
 		for (const laterName of files.slice(targetIndex + 1)) {
 			const laterStatements = splitStatements(
 				readFileSync(join(migrationsDir, laterName), 'utf8')
@@ -94,14 +97,20 @@ describe('0011 weekly boss fight migration', () => {
 		}
 
 		const old = await client.execute(
-			`SELECT status, hearts, hearts_max, player_health_max FROM boss_encounter WHERE id = 'old'`
+			`SELECT status, hearts, hearts_max, player_health_max, skill_uses, empowered_hits FROM boss_encounter WHERE id = 'old'`
 		);
 		expect(old.rows[0]).toMatchObject({
 			status: 'active',
 			hearts: 4,
 			hearts_max: 5,
-			player_health_max: 0
+			player_health_max: 0,
+			skill_uses: 0,
+			empowered_hits: 0
 		});
+		const oldDay = await client.execute(
+			`SELECT planned_hits, actual_hits, settled FROM boss_encounter_day WHERE id = 'old-day'`
+		);
+		expect(oldDay.rows[0]).toMatchObject({ planned_hits: 5, actual_hits: 2, settled: 0 });
 
 		const encounterColumns = await client.execute('PRAGMA table_info("boss_encounter")');
 		expect(encounterColumns.rows.map((row) => String(row.name))).toEqual(
@@ -118,6 +127,8 @@ describe('0011 weekly boss fight migration', () => {
 				'hearts',
 				'hearts_max',
 				'player_health_max',
+				'skill_uses',
+				'empowered_hits',
 				'status',
 				'created_at',
 				'ended_at'

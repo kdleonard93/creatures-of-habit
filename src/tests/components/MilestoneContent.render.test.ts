@@ -37,4 +37,18 @@ describe('milestone marketing copy', () => {
 			)
 		).toBeInTheDocument();
 	});
+
+	it('/how-to-play and /features explain class boss skills briefly', () => {
+		const howTo = render(HowToPlayPage);
+		expect(screen.getByText(/Every class also has a boss skill/i)).toHaveTextContent(
+			/level 1 on the boss card/i
+		);
+		expect(screen.getByText(/using one never counts as a hit/i)).toBeInTheDocument();
+		howTo.unmount();
+
+		render(FeaturesPage);
+		expect(screen.getByText(/Each class also has a skill on the boss card/i)).toHaveTextContent(
+			/charged by landed hits/i
+		);
+	});
 });

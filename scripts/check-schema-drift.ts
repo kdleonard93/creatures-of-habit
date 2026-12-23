@@ -29,7 +29,7 @@ const EXPECTED: Record<string, string[]> = {
 	user_waitlist: ['status', 'flagged'],
 	quest_instances: ['quest_date'],
 	quest_questions: ['choice_a_outcome', 'choice_b_outcome'],
-	boss_encounter: ['id', 'user_id', 'week_start', 'boss_key', 'story_intro', 'story_win', 'story_loss', 'story_source', 'total_planned_hits', 'boss_health', 'boss_health_max', 'hearts', 'hearts_max', 'player_health_max', 'status', 'created_at', 'ended_at'],
+	boss_encounter: ['id', 'user_id', 'week_start', 'boss_key', 'story_intro', 'story_win', 'story_loss', 'story_source', 'total_planned_hits', 'boss_health', 'boss_health_max', 'hearts', 'hearts_max', 'player_health_max', 'skill_uses', 'empowered_hits', 'status', 'created_at', 'ended_at'],
 	boss_encounter_day: ['id', 'encounter_id', 'day', 'planned_habit_ids', 'planned_hits', 'actual_hits', 'settled'],
 	notification: [
 		'user_id',

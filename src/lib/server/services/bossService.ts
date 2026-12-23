@@ -1,6 +1,6 @@
 import { db } from '$lib/server/db';
 import { bossEncounter, bossEncounterDay, creature, creatureStats } from '$lib/server/db/schema';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { getEquipmentBonuses } from '$lib/data/equipment';
 import { bossCatalog, getBossDefinition, pickBossAvoiding } from '$lib/data/bosses';
 import {
@@ -15,12 +15,17 @@ import {
 	BOSS_MIN_PLANNED_HITS,
 	buildBossFightEndedEvent,
 	buildBossFightStartedEvent,
+	buildBossSkillUsedEvent,
+	buildBossSkillView,
 	calculateBossDamage,
+	calculateBossEmpoweredDamage,
 	calculateBossHealth,
 	calculateBossHearts,
 	calculateBossMissedHits,
 	calculateBossPlayerHealth,
 	calculateBossRewards,
+	calculateBossSkillChargesAvailable,
+	calculateBossSkillChargesEarned,
 	getBossWeekEnd,
 	getBossWeekStart,
 	type BossCompletionResponse,
@@ -28,6 +33,7 @@ import {
 	type BossOverview,
 	type BossResult,
 	type BossRewards,
+	type BossSkillUseResult,
 	type BossStatus,
 	type BossStorySource
 } from '$lib/shared/boss';
@@ -61,8 +67,9 @@ interface EndedEncounterInfo {
 	result: BossResult;
 	actualHits: number;
 	rewards: BossRewards;
+	skillUses: number;
 }
-type EndedRow = { bossKey: string; plannedHits: number; storySource: BossStorySource };
+type EndedRow = { bossKey: string; plannedHits: number; storySource: BossStorySource; skillUses: number };
 type PlanHabitRow = { id: string; startDate: string; endDate: string | null; frequency: HabitFrequencyName | null; days: string | null };
 export interface BossCompletionOutcome {
 	boss: BossCompletionResponse | null;
@@ -177,12 +184,15 @@ export async function reconcileAndSettleBossEncounters(exec: BossDb, userId: str
 		bossKey: string;
 		plannedHits: number;
 		storySource: BossStorySource;
-	}>(sql`SELECT id, week_start AS weekStart, hearts, boss_health AS bossHealth, boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource FROM boss_encounter WHERE user_id = ${userId} AND status = 'active' ORDER BY week_start ASC`);
+		skillUses: number;
+		empoweredHits: number;
+	}>(sql`SELECT id, week_start AS weekStart, hearts, boss_health AS bossHealth, boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource, skill_uses AS skillUses, empowered_hits AS empoweredHits FROM boss_encounter WHERE user_id = ${userId} AND status = 'active' ORDER BY week_start ASC`);
 	const ended: EndedEncounterInfo[] = [];
-	let damage: number | null | undefined;
+	let baseDamage: number | null | undefined;
 	for (const enc of active) {
 		let bossHealth = enc.bossHealth;
 		let hearts = enc.hearts;
+		let empoweredHits = enc.empoweredHits;
 		let finished = false;
 		const days = await exec.all<{
 			id: string;
@@ -199,22 +209,25 @@ export async function reconcileAndSettleBossEncounters(exec: BossDb, userId: str
 				const done = new Set(completed.map((row) => row.habitId));
 				const target = Math.min(day.plannedHits, parsePlannedHabitIds(day.plannedHabitIds).filter((id) => done.has(id)).length);
 				for (let hits = day.actualHits; hits < target; hits++) {
-					if (damage === undefined) {
+					if (baseDamage === undefined) {
 						const hero = await loadHero(exec, userId);
-						damage = hero ? calculateBossDamage(hero.stats, hero.classType) : null;
+						baseDamage = hero ? calculateBossDamage(hero.stats, hero.classType) : null;
 					}
-					if (damage === null) break;
+					if (baseDamage === null) break;
 					const [hit] = await exec.all<{ id: string }>(
 						sql`UPDATE boss_encounter_day SET actual_hits = actual_hits + 1 WHERE id = ${day.id} AND settled = 0 AND actual_hits < planned_hits RETURNING id`
 					);
 					if (!hit) break;
+					const empowered = empoweredHits > 0;
+					const damage = empowered ? calculateBossEmpoweredDamage(baseDamage) : baseDamage;
+					if (empowered) empoweredHits--;
 					bossHealth = Math.max(0, bossHealth - damage);
 					if (bossHealth > 0) {
-						await exec.run(sql`UPDATE boss_encounter SET boss_health = ${bossHealth} WHERE id = ${enc.id} AND status = 'active'`);
+						await exec.run(sql`UPDATE boss_encounter SET boss_health = ${bossHealth}, empowered_hits = ${empoweredHits} WHERE id = ${enc.id} AND status = 'active'`);
 						continue;
 					}
 					const [row] = await exec.all<EndedRow>(
-						sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+						sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()}, empowered_hits = ${empoweredHits} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource, skill_uses AS skillUses`
 					);
 					if (row) {
 						const actualHits = await sumActualHits(exec, enc.id);
@@ -235,7 +248,7 @@ export async function reconcileAndSettleBossEncounters(exec: BossDb, userId: str
 				const actualHits = await sumActualHits(exec, enc.id);
 				const rewards = calculateBossRewards('lost', actualHits);
 				const [row] = await exec.all<EndedRow>(
-					sql`UPDATE boss_encounter SET hearts = ${hearts}, status = 'lost', ended_at = ${formatSqliteTimestamp()} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+					sql`UPDATE boss_encounter SET hearts = ${hearts}, status = 'lost', ended_at = ${formatSqliteTimestamp()}, empowered_hits = ${empoweredHits} WHERE id = ${enc.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource, skill_uses AS skillUses`
 				);
 				if (row) ended.push({ ...row, bossHealth, result: 'lost', actualHits, rewards });
 				finished = true;
@@ -297,9 +310,14 @@ async function loadHero(exec: BossDb, userId: string) {
 	return { stats, classType, level: hero.creature.level ?? 1 };
 }
 async function applyBossHit(exec: BossDb, params: { userId: string; today: string; habitId: string }) {
-	const [encounter] = await exec.all<{ id: string; bossKey: string; bossHealth: number }>(
-		sql`SELECT id, boss_key AS bossKey, boss_health AS bossHealth FROM boss_encounter WHERE user_id = ${params.userId} AND status = 'active' ORDER BY week_start DESC LIMIT 1`
-	);
+	const [encounter] = await exec.all<{
+		id: string;
+		bossKey: string;
+		bossHealth: number;
+		totalPlannedHits: number;
+		skillUses: number;
+		empoweredHits: number;
+	}>(sql`SELECT id, boss_key AS bossKey, boss_health AS bossHealth, total_planned_hits AS totalPlannedHits, skill_uses AS skillUses, empowered_hits AS empoweredHits FROM boss_encounter WHERE user_id = ${params.userId} AND status = 'active' ORDER BY week_start DESC LIMIT 1`);
 	if (!encounter) return null;
 	const [day] = await exec.all<{
 		id: string;
@@ -312,29 +330,36 @@ async function applyBossHit(exec: BossDb, params: { userId: string; today: strin
 	if (!parsePlannedHabitIds(day.plannedHabitIds).includes(params.habitId)) return null;
 	const hero = await loadHero(exec, params.userId);
 	if (!hero) throw new Error('Creature not found for user');
-	const damage = calculateBossDamage(hero.stats, hero.classType);
+	const baseDamage = calculateBossDamage(hero.stats, hero.classType);
+	const empowered = encounter.empoweredHits > 0;
+	const damage = empowered ? calculateBossEmpoweredDamage(baseDamage) : baseDamage;
+	const nextEmpoweredHits = Math.max(0, encounter.empoweredHits - (empowered ? 1 : 0));
 	const [updated] = await exec.all<{ id: string }>(
 		sql`UPDATE boss_encounter_day SET actual_hits = actual_hits + 1 WHERE id = ${day.id} AND settled = 0 AND actual_hits < planned_hits RETURNING id`
 	);
 	if (!updated) return null;
+	const actualHits = await sumActualHits(exec, encounter.id);
+	const earnedBefore = calculateBossSkillChargesEarned(actualHits - 1, encounter.totalPlannedHits, hero.classType);
+	const earnedAfter = calculateBossSkillChargesEarned(actualHits, encounter.totalPlannedHits, hero.classType);
 	const remainingHealth = Math.max(0, encounter.bossHealth - damage);
+	const skillChargeReady = remainingHealth > 0 && earnedAfter > earnedBefore;
 	const response: BossCompletionResponse = {
 		bossKey: encounter.bossKey,
 		bossName: bossName(encounter.bossKey),
 		damage,
 		remainingHealth,
 		result: null,
-		rewards: null
+		rewards: null,
+		skillChargeReady
 	};
 	if (remainingHealth > 0) {
-		await exec.run(sql`UPDATE boss_encounter SET boss_health = ${remainingHealth} WHERE id = ${encounter.id} AND status = 'active'`);
+		await exec.run(sql`UPDATE boss_encounter SET boss_health = ${remainingHealth}, empowered_hits = ${nextEmpoweredHits} WHERE id = ${encounter.id} AND status = 'active'`);
 		return { response, ended: null };
 	}
 	const [row] = await exec.all<EndedRow>(
-		sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()} WHERE id = ${encounter.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource`
+		sql`UPDATE boss_encounter SET boss_health = 0, status = 'won', ended_at = ${formatSqliteTimestamp()}, empowered_hits = ${nextEmpoweredHits} WHERE id = ${encounter.id} AND status = 'active' RETURNING boss_key AS bossKey, total_planned_hits AS plannedHits, story_source AS storySource, skill_uses AS skillUses`
 	);
 	if (!row) throw new Error('Boss encounter changed concurrently');
-	const actualHits = await sumActualHits(exec, encounter.id);
 	const rewards = calculateBossRewards('won', actualHits);
 	response.result = 'won';
 	response.rewards = rewards;
@@ -350,7 +375,8 @@ export async function resolveBossOnCompletion(
 	return {
 		boss: hit?.response ?? (lastEnded ? {
 			bossKey: lastEnded.bossKey, bossName: bossName(lastEnded.bossKey), damage: 0,
-			remainingHealth: lastEnded.bossHealth, result: lastEnded.result, rewards: lastEnded.rewards
+			remainingHealth: lastEnded.bossHealth, result: lastEnded.result, rewards: lastEnded.rewards,
+			skillChargeReady: false
 		} : null),
 		xp: ended.reduce((s, item) => s + item.rewards.xp, 0),
 		gold: ended.reduce((s, item) => s + item.rewards.gold, 0),
@@ -366,7 +392,8 @@ export function captureBossCompletionAnalytics(userId: string, ended: EndedEncou
 				result: item.result,
 				plannedHits: item.plannedHits,
 				actualHits: item.actualHits,
-				storySource: item.storySource
+				storySource: item.storySource,
+				skillUses: item.skillUses
 			});
 			captureServerEvent(event.event, event.properties, userId);
 		}
@@ -381,7 +408,12 @@ export function captureBossCompletionAnalytics(userId: string, ended: EndedEncou
 		});
 	}
 }
-async function buildEncounterView(exec: BossDb, encounter: EncounterRow, today: string): Promise<BossEncounterView> {
+async function buildEncounterView(
+	exec: BossDb,
+	encounter: EncounterRow,
+	today: string,
+	heroOverride?: Awaited<ReturnType<typeof loadHero>>
+): Promise<BossEncounterView> {
 	const days = await exec.all<{ day: string; actualHits: number; plannedHits: number; settled: number }>(
 		sql`SELECT day, actual_hits AS actualHits, planned_hits AS plannedHits, settled FROM boss_encounter_day WHERE encounter_id = ${encounter.id} ORDER BY day ASC`
 	);
@@ -389,8 +421,29 @@ async function buildEncounterView(exec: BossDb, encounter: EncounterRow, today: 
 	const todayRow = days.find((d) => d.day === today);
 	const def = getBossDefinition(encounter.bossKey) ?? bossCatalog[0];
 	const status = encounter.status as BossStatus;
+	const todayHits = { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 };
+	let skill: BossEncounterView['skill'] = null;
+	if (status === 'active') {
+		const hero = heroOverride ?? (await loadHero(exec, encounter.userId));
+		if (hero) {
+			skill = buildBossSkillView({
+				classType: hero.classType,
+				plannedHits: encounter.totalPlannedHits,
+				bossHealth: encounter.bossHealth,
+				bossHealthMax: encounter.bossHealthMax,
+				hearts: encounter.hearts,
+				heartsMax: encounter.heartsMax,
+				playerHealthMax: encounter.playerHealthMax,
+				landedHits: totalActualHits,
+				skillUses: encounter.skillUses,
+				todayHits,
+				currentDamage: calculateBossDamage(hero.stats, hero.classType)
+			});
+		}
+	}
 	return {
 		id: encounter.id,
+		today,
 		weekStart: encounter.weekStart,
 		weekEnd: getBossWeekEnd(encounter.weekStart),
 		bossKey: encounter.bossKey,
@@ -408,8 +461,9 @@ async function buildEncounterView(exec: BossDb, encounter: EncounterRow, today: 
 		playerHealthMax: encounter.playerHealthMax,
 		status,
 		daysLeft: status === 'active' ? days.filter((d) => !d.settled && d.day >= today).length : 0,
-		todayHits: { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 },
-		rewards: status === 'active' ? null : calculateBossRewards(status, totalActualHits)
+		todayHits,
+		rewards: status === 'active' ? null : calculateBossRewards(status, totalActualHits),
+		skill
 	};
 }
 async function buildBossOverviewTx(exec: BossDb, userId: string, today: string): Promise<BossOverview> {
@@ -549,4 +603,154 @@ export async function startBossFight(userId: string, options: BossFightStartOpti
 	try { return await startPromise; } finally {
 		if (pendingBossStarts.get(userId) === startPromise) pendingBossStarts.delete(userId);
 	}
+}
+export interface BossSkillUseOptions {
+	expectedToday: string;
+	expectedUses: number;
+	expectedEncounterId: string;
+	expectedDamage: number;
+	expectedRestoredMisses: number;
+	expectedRestoredHealth: number;
+	now?: Date;
+}
+export async function useBossSkill(
+	userId: string,
+	options: BossSkillUseOptions
+): Promise<BossSkillUseResult> {
+	const outcome = await withUserWriteLock(userId, () =>
+		db.transaction(
+			async (tx) => {
+				const today = await getUserToday(tx, userId, options.now);
+				if (options.expectedToday !== today) {
+					throw new BossError('The date or time zone changed. Reload to continue.', 409, 'CALENDAR_CHANGED');
+				}
+				const settled = await reconcileAndSettleBossEncounters(tx, userId, today);
+				if (settled.length > 0) {
+					throw new BossError('The fight ended while past days settled. Reload to continue.', 409, 'FIGHT_ENDED');
+				}
+				const [encounter] = await tx
+					.select()
+					.from(bossEncounter)
+					.where(and(eq(bossEncounter.userId, userId), eq(bossEncounter.status, 'active')))
+					.orderBy(desc(bossEncounter.weekStart))
+					.limit(1);
+				if (!encounter) {
+					throw new BossError('You do not have an active boss fight.', 409, 'NO_ACTIVE_FIGHT');
+				}
+				if (encounter.id !== options.expectedEncounterId) {
+					throw new BossError('The fight changed. Reload and try again.', 409, 'ENCOUNTER_CHANGED');
+				}
+				if (encounter.skillUses !== options.expectedUses) {
+					throw new BossError('The fight changed. Reload and try again.', 409, 'SKILL_USES_CHANGED');
+				}
+				const hero = await loadHero(tx, userId);
+				if (!hero) throw new Error('Creature not found for user');
+				const landedHits = await sumActualHits(tx, encounter.id);
+				const chargesAvailable = calculateBossSkillChargesAvailable(
+					landedHits,
+					encounter.totalPlannedHits,
+					encounter.skillUses,
+					hero.classType
+				);
+				if (chargesAvailable <= 0) {
+					throw new BossError('This skill has no charge ready. Land more planned hits first.', 409, 'NO_SKILL_CHARGE');
+				}
+				const [todayRow] = await tx.all<{ plannedHits: number; actualHits: number }>(
+					sql`SELECT planned_hits AS plannedHits, actual_hits AS actualHits FROM boss_encounter_day WHERE encounter_id = ${encounter.id} AND day = ${today} LIMIT 1`
+				);
+				const currentDamage = calculateBossDamage(hero.stats, hero.classType);
+				const preview = buildBossSkillView({
+					classType: hero.classType,
+					plannedHits: encounter.totalPlannedHits,
+					bossHealth: encounter.bossHealth,
+					bossHealthMax: encounter.bossHealthMax,
+					hearts: encounter.hearts,
+					heartsMax: encounter.heartsMax,
+					playerHealthMax: encounter.playerHealthMax,
+					landedHits,
+					skillUses: encounter.skillUses,
+					todayHits: { actual: todayRow?.actualHits ?? 0, planned: todayRow?.plannedHits ?? 0 },
+					currentDamage
+				});
+				if (
+					options.expectedDamage !== preview.strikeDamage ||
+					options.expectedRestoredMisses !== preview.restoredMisses ||
+					options.expectedRestoredHealth !== preview.restoredHealth
+				) {
+					throw new BossError('The skill preview changed. Reload and try again.', 409, 'SKILL_PREVIEW_CHANGED');
+				}
+				const newHearts = encounter.hearts + preview.restoredMisses;
+				const newBossHealth = Math.max(0, encounter.bossHealth - preview.strikeDamage);
+				const newSkillUses = encounter.skillUses + 1;
+				const newEmpoweredHits = encounter.empoweredHits + preview.empowerHits;
+				const won = newBossHealth <= 0;
+				let rewards: BossRewards | null = null;
+				let ended: EndedEncounterInfo | null = null;
+				let finalGold: number | null = null;
+				const updates = won
+					? { bossHealth: 0, hearts: newHearts, skillUses: newSkillUses, empoweredHits: newEmpoweredHits, status: 'won' as const, endedAt: formatSqliteTimestamp() }
+					: { bossHealth: newBossHealth, hearts: newHearts, skillUses: newSkillUses, empoweredHits: newEmpoweredHits };
+				const [updated] = await tx
+					.update(bossEncounter)
+					.set(updates)
+					.where(and(eq(bossEncounter.id, encounter.id), eq(bossEncounter.status, 'active')))
+					.returning();
+				if (!updated) throw new Error('Boss encounter changed concurrently');
+				if (won) {
+					rewards = calculateBossRewards('won', landedHits);
+					finalGold = await payBossRewards(tx, userId, rewards.xp, rewards.gold);
+					ended = {
+						bossKey: updated.bossKey,
+						plannedHits: updated.totalPlannedHits,
+						storySource: updated.storySource as BossStorySource,
+						bossHealth: 0,
+						result: 'won',
+						actualHits: landedHits,
+						rewards,
+						skillUses: newSkillUses
+					};
+				}
+				const encounterView = await buildEncounterView(tx, updated, today, hero);
+				return {
+					result: {
+						skillName: preview.name,
+						damage: preview.strikeDamage,
+						missesRestored: preview.restoredMisses,
+						healthRestored: preview.restoredHealth,
+						empoweredHitsAdded: preview.empowerHits,
+						remainingHealth: newBossHealth,
+						result: won ? ('won' as const) : null,
+						rewards,
+						encounter: encounterView
+					} satisfies BossSkillUseResult,
+					creatureClass: hero.classType,
+					skillKey: preview.key,
+					useNumber: newSkillUses,
+					conditionMet: preview.conditionMet,
+					won,
+					ended,
+					finalGold
+				};
+			},
+			{ behavior: 'immediate' }
+		)
+	);
+	try {
+		const skillEvent = buildBossSkillUsedEvent({
+			creatureClass: outcome.creatureClass,
+			skillKey: outcome.skillKey,
+			useNumber: outcome.useNumber,
+			bonusConditionMet: outcome.conditionMet,
+			won: outcome.won
+		});
+		captureServerEvent(skillEvent.event, skillEvent.properties, userId);
+	} catch (error) {
+		logger.warn('Failed to capture boss skill analytics', {
+			error: error instanceof Error ? error.message : String(error)
+		});
+	}
+	if (outcome.ended) {
+		captureBossCompletionAnalytics(userId, [outcome.ended], outcome.finalGold);
+	}
+	return outcome.result;
 }

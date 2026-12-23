@@ -19,9 +19,10 @@
 		waitForPendingTimeZoneSync
 	} from '$lib/client/timezone';
 	import { extractApiError } from '$lib/client/habitActions';
+	import { describeBossSkillResult } from '$lib/client/bossSkill';
 	import { getDateOnlyInTimeZone } from '$lib/shared/streaks/schedule';
 	import type { CreatureStats } from '$lib/types';
-	import type { BossEncounterView, BossOverview } from '$lib/shared/boss';
+	import type { BossEncounterView, BossOverview, BossSkillUseResult } from '$lib/shared/boss';
 	import BossFightCard from '$lib/components/quests/BossFightCard.svelte';
 
 	const { data = {} } = $props<{
@@ -32,6 +33,8 @@
 	const boss = $derived(bossOverride !== undefined ? bossOverride : (data?.boss ?? null));
 	let startingBoss = $state(false);
 	let bossError = $state('');
+	let usingSkill = $state(false);
+	let skillError = $state('');
 	let bossLoadError = $state('');
 	$effect(() => { if (data?.boss) bossOverride = undefined; });
 
@@ -534,6 +537,65 @@
 			bossError = message;
 		} finally { startingBoss = false; }
 	}
+
+	async function useSkill() {
+		const encounter = boss?.encounter;
+		const skill = encounter?.skill;
+		if (!encounter || !skill || usingSkill) return;
+		usingSkill = true;
+		skillError = '';
+		let status: number | null = null;
+		let sent = false;
+		let decoded = false;
+		try {
+			await requireTimeZone();
+			sent = true;
+			const response = await fetch('/api/quests/boss/skill', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					today: encounter.today,
+					uses: skill.uses,
+					encounterId: encounter.id,
+					expectedDamage: skill.strikeDamage,
+					expectedRestoredMisses: skill.restoredMisses,
+					expectedRestoredHealth: skill.restoredHealth
+				})
+			});
+			status = response.status;
+			if (!response.ok) throw new Error(await extractApiError(response, 'Failed to use skill'));
+			const result = (await response.json()) as BossSkillUseResult;
+			decoded = true;
+			const updated = result.encounter;
+			bossOverride = {
+				state: updated.status,
+				weekStart: updated.weekStart,
+				weekEnd: updated.weekEnd,
+				minPlannedHits: boss?.minPlannedHits ?? 5,
+				preview: null,
+				encounter: updated
+			};
+			bossLoadGeneration++;
+			bossLoadError = '';
+			toast.success(describeBossSkillResult(result));
+			refreshPageData();
+			if (result.result === 'won') await reloadUserStats();
+		} catch (err) {
+			const ambiguous =
+				sent && (status === null || status >= 500 || (status >= 200 && status < 300 && !decoded));
+			let message = err instanceof Error ? err.message : 'Failed to use skill';
+			if (status === 409) {
+				await loadBoss();
+			} else if (ambiguous) {
+				message = 'The skill result could not be confirmed. Reloading the fight.';
+				await loadBoss();
+			}
+			skillError = message;
+			toast.error(message);
+		} finally {
+			usingSkill = false;
+		}
+	}
 </script>
 
 <svelte:head>
@@ -562,7 +624,7 @@
 		{/if}
 	</div>
 
-	{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} />{/if}
+	{#if boss}<BossFightCard {boss} onStart={startBoss} starting={startingBoss} error={bossError} onUseSkill={useSkill} {usingSkill} {skillError} />{/if}
 	{#if bossLoadError}
 		<div role="alert" class="flex flex-wrap items-center gap-3 text-sm text-destructive">
 			<p>{bossLoadError}</p>
@@ -675,7 +737,7 @@
 			<!-- Sidebar -->
 			<div class="space-y-6 lg:col-span-5">
 				{#if showStatBoostPanel && userStats}
-					<StatBoostPanel stats={userStats} onBoosted={reloadUserStats} />
+					<StatBoostPanel stats={userStats} onBoosted={() => { void reloadUserStats(); void loadBoss(); }} />
 				{:else if userStats}
 					<Card>
 						<CardHeader class="border-b border-border/70 pb-4">

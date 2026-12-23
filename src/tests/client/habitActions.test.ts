@@ -248,4 +248,27 @@ describe('completeHabitAction milestone toast', () => {
 			description: 'Your fight with Ironhorn the Minotaur has ended. +50 XP and +25 Gold.'
 		});
 	});
+
+	it('mentions a newly ready boss skill charge in the habit toast', async () => {
+		globalThis.fetch = async () =>
+			Response.json({
+				experienceEarned: 20,
+				goldEarned: 10,
+				newLevel: 1,
+				previousLevel: 1,
+				boss: {
+					bossName: 'Ironhorn the Minotaur',
+					damage: 102,
+					remainingHealth: 248,
+					result: null,
+					rewards: null,
+					skillChargeReady: true
+				}
+			});
+		await completeHabitAction('habit-charge');
+		expect(toastMocks.success).toHaveBeenLastCalledWith('Gained 20 XP and 10 Gold!', {
+			description:
+				'Ironhorn the Minotaur takes 102 damage! 248 health left. Your class skill is charged.'
+		});
+	});
 });
