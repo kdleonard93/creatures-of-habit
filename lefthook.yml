@@ -1,0 +1,23 @@
+# Git hooks, installed by `pnpm install`. Skip once with --no-verify or LEFTHOOK=0.
+
+pre-commit:
+  # One at a time, stopping at the first failure.
+  piped: true
+  jobs:
+    - name: types
+      run: pnpm check
+      fail_text: The type check failed. Run pnpm check to see why.
+    - name: lint
+      run: pnpm lint
+      fail_text: Linting failed. Run pnpm lint to see why.
+    - name: tests
+      run: pnpm test
+      env:
+        CI: "true"
+      fail_text: A test failed. Run pnpm test to see which.
+
+pre-push:
+  jobs:
+    - name: build
+      run: pnpm build
+      fail_text: The build failed. Run pnpm build to see why.

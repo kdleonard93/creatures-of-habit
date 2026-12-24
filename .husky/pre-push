@@ -1,4 +1,0 @@
-echo "🏗️ Building project..."
-pnpm run build || { echo "❌ Build failed"; exit 1; }
-
-echo "✅ Pre-push checks passed!"
