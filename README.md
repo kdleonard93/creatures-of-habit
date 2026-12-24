@@ -22,7 +22,7 @@
 | Email | Resend (verification, welcome, password reset, username recovery, contact, reminders) |
 | Observability | PostHog (`posthog-js` + `posthog-node`) with same-origin `/ingest` proxy and release source maps |
 | Hosting | `@sveltejs/adapter-node` on Railway |
-| Testing & Quality | Vitest, Testing Library for Svelte, V8 coverage, Biome, `svelte-check`, Husky, GitHub Actions |
+| Testing & Quality | Vitest, Testing Library for Svelte, V8 coverage, Biome, `svelte-check`, Lefthook, GitHub Actions |
 
 ## Prerequisites
 
@@ -32,7 +32,7 @@
 ## Quick Start
 
 ```bash
-# 1. Clone and install (also installs Husky Git hooks)
+# 1. Clone and install (also installs Lefthook Git hooks)
 git clone https://github.com/kdleonard93/creatures-of-habit.git
 cd creatures-of-habit
 pnpm install
@@ -150,7 +150,7 @@ creatures-of-habit/
 
 ## Testing & CI
 
-- **Local Git hooks (Husky):** `pre-commit` runs `pnpm check`, `pnpm lint`, and `pnpm test`; `pre-push` runs `pnpm build`.
+- **Local Git hooks (Lefthook, `lefthook.yml`):** `pre-commit` runs `pnpm check`, `pnpm lint`, and `pnpm test`; `pre-push` runs `pnpm build`. `pnpm install` sets them up.
 - **GitHub Actions (`.github/workflows/ci.yml`):** Runs `Test` (`check`, `format:check`, `test`) and `Build` (`vite build`) on every pull request and push to `master`.
 - **Test isolation:** Tests override database env vars to per-worker files in `.test-artifacts/` and never touch `local.db` or Turso.
 

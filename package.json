@@ -44,7 +44,7 @@
 		"format:check": "biome check",
 		"lint": "biome lint .",
 		"lint:fix": "biome lint --write .",
-		"prepare": "husky",
+		"prepare": "lefthook install --reset-hooks-path || echo 'Git hooks not installed'",
 		"icons:subset": "tsx scripts/build-icon-subset.ts",
 		"release:pr": "tsx scripts/open-release-pr.ts"
 	},
@@ -64,8 +64,8 @@
 		"bits-ui": "^0.21.16",
 		"clsx": "^2.1.1",
 		"drizzle-kit": "^0.31.11",
-		"husky": "^9.1.7",
 		"jsdom": "^26.0.0",
+		"lefthook": "^2.3.3",
 		"svelte": "^5.59.2",
 		"svelte-check": "^4.0.6",
 		"tailwind-merge": "^2.5.4",
